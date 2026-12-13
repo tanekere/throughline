@@ -17,6 +17,12 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: a task page, column, project status or filter whose name contains
   `"` or `\` made a widget lookup throw "not a valid selector", so changing
   that card's state, dragging it or redrawing its chips did nothing (#8).
+- Fixed: setting a project status added a second frontmatter block when the
+  page's frontmatter was empty, ended the file without a newline after the
+  closing `---`, or used CRLF line ends. A `status:` written as an indented
+  list is now replaced whole (#6).
+- Fixed: deleting a task page also removed the blank lines above each of its
+  projections (#5).
 - Fixed: with two boards on one page, dragging a card on the second board
   put the drop line and the card on the first board and reordered the project
   page with the wrong neighbours; a card dropped on another project's board
