@@ -9,6 +9,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Documented the `status` and `showCompleted` options of
+  `throughline.projects()` and a board for another project,
+  `throughline.board("Projects/Name")`, in the README (#19).
 - Fixed: a linked list item such as `- [[Projects/Website]] context` or
   `- [text](url)` was treated as a task by `taskLineIn`, `subtaskBlocks`,
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
