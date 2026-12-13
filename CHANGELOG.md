@@ -9,6 +9,18 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Documented the `status` and `showCompleted` options of
+  `throughline.projects()` and a board for another project,
+  `throughline.board("Projects/Name")`, in the README (#19).
+- Fixed: `/task` and Throughline: Make task page wrote at offsets taken
+  before their prompt, so an edit from another client while the prompt was
+  open (Hermes, another tab) made them overwrite other text. They now find
+  the task line again by its content after the prompt, and write nothing if
+  it is gone, changed or appears twice (#42).
+- Fixed: on SilverBullet 3, a write rebuilt the board, the projects overview
+  and the Focus list, closing the open card, project card, Done column or
+  Focus section and dropping keyboard focus. They are now drawn as the user
+  left them, and the pressed button or edited field gets focus back (#36).
 - Changed: only a passed due date makes a task overdue. A task whose
   scheduled date is today or has passed goes to Today in the Focus list, or
   stays in Doing when it is active; its scheduled chip is no longer red, and
@@ -37,6 +49,17 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   such as `ProjectsOld/`. The folders are now trimmed and get the slash
   added. New project refuses an empty name and names containing `/`, `|`,
   `[` or `]` (#7).
+- Fixed: deleting a task page deleted the page before making its subtasks
+  tasks of their own, so a failed write lost them. It now makes the subtasks
+  tasks first, then removes the projections, and deletes the page last; if a
+  step fails it stops, keeps the page, and says what was already done (#4).
+- Requires SilverBullet 3.0.1. The Edit task bar is a page-top view instead
+  of a `hooks:renderTopWidgets` listener, so it appears once the index has the
+  task: on a fresh client it was missing on most loads. Deleting a task page
+  finds projections through `index.relations("mention")`, and the dark
+  colours key off `data-sb-scheme`; `index.links` and `data-theme` are
+  deprecated in 3.0. The README describes installing, updating and settings on
+  3.0 (`Workbench: Libraries`, `Library/Config`) (#35).
 
 ## 0.2.0 (2026-11-17)
 
