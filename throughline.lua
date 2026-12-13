@@ -47,14 +47,14 @@ config.defineCategory {
 }
 
 config.define("throughline.taskFolder", {
-  description = "Folder holding task pages, with a trailing slash.",
+  description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",
   type = "string",
   default = "Tasks/",
   ui = { category = "Throughline", label = "Task folder", priority = 5 },
 })
 
 config.define("throughline.projectFolder", {
-  description = "Folder holding project pages, with a trailing slash.",
+  description = "Folder holding project pages, such as Projects/. The trailing slash is optional.",
   type = "string",
   default = "Projects/",
   ui = { category = "Throughline", label = "Project folder", priority = 4 },
@@ -111,8 +111,24 @@ config.define("throughline.theme", {
   ui = { category = "Throughline", label = "Theme", priority = 6 },
 })
 
-function tl.taskFolder() return config.get("throughline.taskFolder", "Tasks/") end
-function tl.projectFolder() return config.get("throughline.projectFolder", "Projects/") end
+-- A folder setting, trimmed and with its trailing slash, so "Projects" cannot
+-- match ProjectsOld/. These run on every render and tick: the normalised value
+-- is kept until the setting itself changes.
+local function folderSetting(key, default)
+  local raw, value
+  return function()
+    local v = config.get(key, default)
+    if v ~= raw then
+      raw = v
+      value = string.match(tostring(v or ""), "^%s*(.-)%s*$")
+      if value == "" then value = default
+      elseif string.sub(value, -1) ~= "/" then value = value .. "/" end
+    end
+    return value
+  end
+end
+tl.taskFolder = folderSetting("throughline.taskFolder", "Tasks/")
+tl.projectFolder = folderSetting("throughline.projectFolder", "Projects/")
 function tl.states() return config.get("throughline.states", {}) end
 function tl.projectStatuses() return config.get("throughline.projectStatuses", {}) end
 function tl.updateDays() return config.get("throughline.updateDays", 7) end
@@ -1832,8 +1848,17 @@ end
 -- Throughline: New project, and the overview's New project button
 function tl.newProject()
   local name = editor.prompt("New project name", "")
-  if not name or trim(name) == "" then return end
-  local page = tl.projectFolder() .. trim(name)
+  if not name then return end
+  name = trim(name)
+  if name == "" then
+    editor.flashNotification("Give the project a name", "error")
+    return
+  end
+  if string.find(name, "[/|%[%]]") then
+    editor.flashNotification("A project name cannot contain / | [ or ]", "error")
+    return
+  end
+  local page = tl.projectFolder() .. name
   if pageExists(page) then
     editor.flashNotification(page .. " already exists", "error")
     return
@@ -3034,8 +3059,9 @@ local function subtaskBlocks(text)
 end
 
 -- Make each subtask block a task page of its own, linked to `project` and
--- listed on the project page, as Make task page would.
-local function promoteSubtasks(blocks, project)
+-- listed on the project page, as Make task page would. Each write that
+-- succeeds is noted in `done`, so a caller can say what happened if one throws.
+local function promoteSubtasks(blocks, project, done)
   local folder = tl.taskFolder()
   local projections = {}
   for _, b in ipairs(blocks) do
@@ -3046,12 +3072,14 @@ local function promoteSubtasks(blocks, project)
     local target = folder .. tl.slugFor(b.title)
     space.writePage(target, TASK_PAGE_FRONTMATTER .. table.concat(lines, "\n") .. "\n")
     tl.noteState(target, string.match(lines[1], "^[-*] %[([^%]]*)%]"))
+    table.insert(done, "created " .. target)
     table.insert(projections, "- [[" .. target .. "|" .. b.title .. "]]")
   end
   if project and #projections > 0 and pageExists(project) then
     local ls = splitLines(tl.read(project))
     for _, pr in ipairs(projections) do appendToList(ls, pr) end
     tl.write(project, table.concat(ls, "\n") .. "\n")
+    table.insert(done, "listed them on " .. project)
   end
 end
 
@@ -3126,19 +3154,39 @@ function tl.deleteTaskPage(target)
     if projections ~= "" then msg = msg .. "\n\nThis also removes " .. projections end
     if not editor.confirm(msg, { destructive = true }) then return end
   end
-  for _, p in ipairs(pages) do
-    local text = string.gsub("\n" .. tl.read(p.page), pattern, "")
-    tl.write(p.page, string.sub(text, 2))
+  -- the work that loses nothing comes first and the page goes last, so a
+  -- failed write stops the delete while the page and its subtasks still exist
+  local done = {}
+  local function stopped(err)
+    local msg = "Did not delete " .. target .. ": " .. tostring(err) .. ". The page is still there" ..
+      (#blocks > 0 and ", with its subtasks." or ".")
+    if #done > 0 then msg = msg .. " Already done: " .. table.concat(done, ", ") .. "." end
+    if keep and #done > 0 then
+      msg = msg .. " The new task pages stay; remove them before deleting again, or it makes -2 copies."
+    end
+    editor.flashNotification(msg, "error")
   end
-  if editor.getCurrentPage() == target then editor.navigate("index") end
+  if keep then
+    local ok, err = pcall(promoteSubtasks, blocks, project, done)
+    if not ok then return stopped(err) end
+  end
+  for _, p in ipairs(pages) do
+    local ok, err = pcall(function()
+      local text = string.gsub("\n" .. tl.read(p.page), pattern, "")
+      tl.write(p.page, string.sub(text, 2))
+    end)
+    if not ok then return stopped(err) end
+    table.insert(done, "removed its projection(s) on " .. p.page)
+  end
+  local here = editor.getCurrentPage() == target
+  if here then editor.navigate("index") end
   -- the deletion reaches the server with the next sync, not instantly
   local ok, err = pcall(space.deletePage, target)
   if not ok then
-    editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err), "error")
-    return
+    if here then editor.navigate(target) end
+    return stopped(err)
   end
   tl.noteState(target, nil)
-  if keep then promoteSubtasks(blocks, project) end
   editor.flashNotification("Deleted " .. target .. (keep and (", kept " .. #blocks .. " subtask(s) as tasks") or ""))
 end
 
