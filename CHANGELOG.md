@@ -14,6 +14,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
   the line when changing the task's state or attributes or running task
   commands (#2).
+- Fixed: deleting a task page also removed the blank lines above each of its
+  projections (#5).
 
 ## 0.2.0 (2026-11-17)
 

@@ -3095,7 +3095,8 @@ function tl.deleteTaskPage(target)
     editor.flashNotification("No task page to delete here", "error")
     return
   end
-  local pattern = "\n%s*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
+  -- [ \t]* for the indent, not %s*, which would also eat blank lines above
+  local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
   local pages, count, seen = {}, 0, {}
   for _, l in ipairs(query[[from index.links()]]) do
     if l.toPage == target and not seen[l.page] then
