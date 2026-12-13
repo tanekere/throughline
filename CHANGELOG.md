@@ -23,6 +23,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   list is now replaced whole (#6).
 - Fixed: deleting a task page also removed the blank lines above each of its
   projections (#5).
+- Fixed: deleting a task page deleted the page before making its subtasks
+  tasks of their own, so a failed write lost them. It now makes the subtasks
+  tasks first, then removes the projections, and deletes the page last; if a
+  step fails it stops, keeps the page, and says what was already done (#4).
 
 ## 0.2.0 (2026-11-17)
 
