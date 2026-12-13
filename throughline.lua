@@ -874,8 +874,9 @@ end
 -- its projections; dragging a card rewrites that list.
 ---------------------------------------------------------------------------
 
--- The due and scheduled chips of a task, red when past and amber when today,
--- unless the task is finished. The stylesheet draws a flag before a due date
+-- The due and scheduled chips of a task, amber when today and, for a due
+-- date, red when past, unless the task is finished. A past scheduled date is
+-- not late: it only means the task can start. The stylesheet draws a flag before a due date
 -- and a calendar before a scheduled one. Shared with the Focus list.
 local function dateChips(t, now)
   local closed = isClosed(t)
@@ -884,7 +885,7 @@ local function dateChips(t, now)
     if not date then return end
     date = tostring(date)
     local cls = "tl-chip tl-d-" .. what
-    if not closed and date < now then cls = cls .. " tl-overdue"
+    if not closed and what == "due" and date < now then cls = cls .. " tl-overdue"
     elseif not closed and date == now then cls = cls .. " tl-today" end
     local text = date == now and "Today" or shortDate(date)
     table.insert(chips, dom.span { class = cls, title = what .. " " .. date, text })
@@ -1948,14 +1949,17 @@ local function earliest(a, b)
 end
 
 -- The section a task belongs to. Dates come first, so a backlog task that is
--- due still shows up when it is due. `horizon` is the end of Upcoming.
+-- due still shows up when it is due. Only a passed due date is overdue; a
+-- scheduled date that has come means the task is ready to start, so it goes
+-- to Today unless the task is already being worked on. `horizon` is the end
+-- of Upcoming.
 local function focusSection(t, now, horizon)
   local cat = tl.categoryOf(t.state)
   local due = t.due and tostring(t.due) or nil
   local sch = t.scheduled and tostring(t.scheduled) or nil
-  if (due and due < now) or (sch and sch < now) then return "overdue" end
+  if due and due < now then return "overdue" end
   if cat == "active" then return "doing" end
-  if due == now or sch == now then return "today" end
+  if due == now or (sch and sch <= now) then return "today" end
   if cat == "held" then return "held" end
   local d = earliest(due, sch)
   if d and d <= horizon then return "upcoming" end
@@ -1987,15 +1991,17 @@ local function folderOf(page)
 end
 
 -- The date ranges a task falls in, as space-separated words for the "when"
--- filter: overdue, today, week, month, or undated.
+-- filter: overdue (the due date has passed), today (due today, or scheduled
+-- today or earlier), week, month, or undated.
 -- `ends` holds the last day of the next 7 and 30 days, worked out once per
 -- render: { week =, month = }.
 local function whenTokens(t, now, ends)
   local d = t._date
   if not d then return "undated" end
   local tok = {}
-  if d < now then table.insert(tok, "overdue") end
-  if d == now then table.insert(tok, "today") end
+  local due = t.due and tostring(t.due) or nil
+  if due and due < now then table.insert(tok, "overdue")
+  elseif d <= now then table.insert(tok, "today") end
   if d <= ends.week then table.insert(tok, "week") end
   if d <= ends.month then table.insert(tok, "month") end
   return table.concat(tok, " ")
