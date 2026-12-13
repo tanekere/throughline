@@ -21,6 +21,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   page's frontmatter was empty, ended the file without a newline after the
   closing `---`, or used CRLF line ends. A `status:` written as an indented
   list is now replaced whole (#6).
+- Fixed: deleting a task page also removed the blank lines above each of its
+  projections (#5).
 
 ## 0.2.0 (2026-11-17)
 
