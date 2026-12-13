@@ -9,6 +9,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Documented the `status` and `showCompleted` options of
+  `throughline.projects()` and a board for another project,
+  `throughline.board("Projects/Name")`, in the README (#19).
 - Fixed: a linked list item such as `- [[Projects/Website]] context` or
   `- [text](url)` was treated as a task by `taskLineIn`, `subtaskBlocks`,
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
@@ -23,6 +26,16 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   list is now replaced whole (#6).
 - Fixed: deleting a task page also removed the blank lines above each of its
   projections (#5).
+- Fixed: with two boards on one page, dragging a card on the second board
+  put the drop line and the card on the first board and reordered the project
+  page with the wrong neighbours; a card dropped on another project's board
+  was added to that project's task list. A task shown on two boards now
+  updates on both after a state or date change (#3).
+- Fixed: a Task folder or Project folder setting without a trailing slash
+  made New project create `ProjectsWebsite` and matched unrelated folders
+  such as `ProjectsOld/`. The folders are now trimmed and get the slash
+  added. New project refuses an empty name and names containing `/`, `|`,
+  `[` or `]` (#7).
 - Fixed: deleting a task page deleted the page before making its subtasks
   tasks of their own, so a failed write lost them. It now makes the subtasks
   tasks first, then removes the projections, and deletes the page last; if a
