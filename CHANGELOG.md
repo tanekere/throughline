@@ -23,6 +23,13 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   list is now replaced whole (#6).
 - Fixed: deleting a task page also removed the blank lines above each of its
   projections (#5).
+- Requires SilverBullet 3.0.1. The Edit task bar is a page-top view instead
+  of a `hooks:renderTopWidgets` listener, so it appears once the index has the
+  task: on a fresh client it was missing on most loads. Deleting a task page
+  finds projections through `index.relations("mention")`, and the dark
+  colours key off `data-sb-scheme`; `index.links` and `data-theme` are
+  deprecated in 3.0. The README describes installing, updating and settings on
+  3.0 (`Workbench: Libraries`, `Library/Config`) (#35).
 
 ## 0.2.0 (2026-11-17)
 

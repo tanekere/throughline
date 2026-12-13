@@ -11,12 +11,12 @@ Throughline is alpha software. Everything described here works, but names,
 settings and page formats may still change between versions. The
 [changelog](CHANGELOG.md) says what changed.
 
-It needs SilverBullet 2.12 or later. It is one library page of Space Lua and
+It needs SilverBullet 3.0.1 or later. It is one library page of Space Lua and
 Space Style, with no plug and nothing to build.
 
 ## Install
 
-You need SilverBullet 2.12 or later, and a space you can write to.
+You need SilverBullet 3.0.1 or later, and a space you can write to.
 
 1. Open the command palette (Ctrl+/ or Cmd+/) and run **Library: Install**.
 2. Paste this address and press Enter:
@@ -43,9 +43,12 @@ ${throughline.focus()}
 
 ### Updating
 
-SilverBullet never updates a library by itself. To get a newer release, run
-Configuration: Open, go to Libraries and press **Update all** (or run
-**Library: Update All**), then reload. Only full releases are installed.
+SilverBullet never updates a library by itself. Run **Workbench: Libraries**
+(or **Library: Manager**) to open the Libraries tab of the Workbench, where
+Throughline is listed under Installed with its `ghr:` address. Press
+**Check for updates** to see whether a newer release is out, and
+**Update all** (or run **Library: Update All**) to install it, then reload.
+Only full releases are installed.
 
 If you had copied Throughline into your space by hand, or installed it under a
 different page name, delete that older page under `Library/` after installing,
@@ -56,15 +59,15 @@ so only one copy loads.
 Download `Throughline.md` from the
 [latest release](https://github.com/tanekere/throughline/releases/latest), save
 it in your space as `Library/tanekere/Throughline.md`, and reload. A copy made
-this way still updates through Update all, because the page carries its
+this way still updates through the Libraries tab, because the page carries its
 `ghr:` address.
 
 ### Removing
 
 Run **Library: Manager** and remove Throughline, or delete the page
 `Library/tanekere/Throughline`, then reload. Your tasks, projects and task pages
-stay as they are: they are plain markdown. Settings you saved stay in `CONFIG`
-until you remove them.
+stay as they are: they are plain markdown. Settings you saved stay in
+`Library/Config` until you remove them.
 
 ## Getting started
 
@@ -303,7 +306,10 @@ Run Configuration: Open and find the Throughline section.
 
 The state and project status lists cannot be edited in the menu, which only
 handles single values. To change them, copy the defaults into a `space-lua`
-block on your `CONFIG` page and edit them there:
+block on your `Library/Config` page and edit them there. That page was called
+`CONFIG` before SilverBullet 3.0, and the server renames it on first start. A
+`space-lua` block runs only from a page under `Library/`, so a copy on any
+other page does nothing.
 
 ```lua
 config.set("throughline.states", {

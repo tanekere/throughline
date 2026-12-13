@@ -109,11 +109,12 @@ For the keyboard and vim, see KEYBOARD.md in the
 --
 -- Two facts shape most of the code:
 --
--- * Widgets are plain HTML built once, when the page renders. When the user
---   acts in one (drops a card, changes a status), the code updates the HTML in
---   place and writes the page; nothing re-renders until the page is reloaded.
---   tl.syncWidgets keeps cards and Focus rows in step with state changes made
---   elsewhere on the page.
+-- * Widgets are plain HTML. When the user acts in one (drops a card, changes
+--   a status), the code updates the HTML in place and writes the page.
+--   SilverBullet also re-runs a widget when something it read from the index
+--   changes, Throughline's own writes included, and then the widget is built
+--   again from scratch. tl.syncWidgets keeps cards and Focus rows in step
+--   with state changes made elsewhere on the page in the meantime.
 -- * The index is the source for reading, but positions and fields in it can
 --   lag behind the text. Every write therefore re-reads the page and checks
 --   that the line it is about to change is the one it expects, and states
@@ -2794,12 +2795,24 @@ if main and root.getAttribute("data-tl-watch") ~= "1" then
 end
 
 -- The bar at the top of a task page: an Edit task button that opens the same
--- panel as a projection's icon. The task line itself stays plain text.
-event.listen {
-  name = "hooks:renderTopWidgets",
-  run = function()
+-- panel as a projection's icon. The task line itself stays plain text. It is
+-- a page-top view: SilverBullet runs `content` when a page opens, and again
+-- when a query it ran changes. When the tl.stateOf cache already knows the
+-- task, no query runs, so edits to the page do not re-run it. Otherwise the
+-- query below runs, and on a fresh client the bar appears once the index has
+-- the task.
+local function isTaskPage(page)
+  if tl.pending[page] or (tl.stateMap and tl.stateMap[page]) then return true end
+  return #query[[from t = index.tasks() where t.page == page and not t.parent limit 1]] > 0
+end
+
+view.define {
+  name = "throughline.taskbar",
+  dock = "page-top",
+  frame = "minimal",
+  content = function()
     local page = editor.getCurrentPage()
-    if not startsWith(page, tl.taskFolder()) or not tl.stateOf(page) then return nil end
+    if not startsWith(page, tl.taskFolder()) or not isTaskPage(page) then return "" end
     return widget.html(dom.div {
       class = "tl-taskbar",
       dom.button {
@@ -3119,13 +3132,13 @@ function tl.deleteTaskPage(target)
   -- [ \t]* for the indent, not %s*, which would also eat blank lines above
   local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
   local pages, count, seen = {}, 0, {}
-  for _, l in ipairs(query[[from index.links()]]) do
-    if l.toPage == target and not seen[l.page] then
-      seen[l.page] = true
+  for _, r in ipairs(query[[from r = index.relations("mention") where r.to == target]]) do
+    if not seen[r.page] then
+      seen[r.page] = true
       local n = 0
-      for _ in string.gmatch("\n" .. tl.read(l.page), pattern) do n = n + 1 end
+      for _ in string.gmatch("\n" .. tl.read(r.page), pattern) do n = n + 1 end
       if n > 0 then
-        table.insert(pages, { page = l.page, n = n })
+        table.insert(pages, { page = r.page, n = n })
         count = count + n
       end
     end
@@ -3322,7 +3335,7 @@ html {
   --tl-overdue-bg: rgba(229, 72, 77, 0.10);
   --tl-today-bg: rgba(227, 160, 8, 0.13);
 }
-html[data-theme="dark"] {
+html[data-sb-scheme="dark"] {
   --tl-ink: #e8e9ec;
   --tl-ink-2: #c8cad0;
   --tl-muted: #8c8f98;
@@ -3584,7 +3597,7 @@ html[data-theme="dark"] {
 }
 .tl-overdue { color: var(--tl-red); background: var(--tl-overdue-bg); padding: 0 7px; font-weight: 550; }
 .tl-today { color: #a36c00; background: var(--tl-today-bg); padding: 0 7px; font-weight: 550; }
-html[data-theme="dark"] .tl-today { color: var(--tl-amber); }
+html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 /* the icons of the date and blocked-by chips, in the chip's own colour */
 :is(.tl-d-due, .tl-d-scheduled, .tl-blocked)::before {
   content: "";

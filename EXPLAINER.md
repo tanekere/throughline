@@ -113,7 +113,7 @@ A task page is a page in the task folder, `Tasks/` by default. Its first top-lev
 
 [`tl.setTaskAttr`](throughline.lua#L560) sets one attribute, such as `[due: 2026-11-01]`, on the same task line: it replaces the value when the attribute is there, appends it at the end of the line when not, and removes it when the value is empty. [`tl.taskAttrs`](throughline.lua#L531) reads the attributes back from the line. Both find the line with [`taskLineIn`](throughline.lua#L502), which `tl.setTaskPageState` uses too.
 
-Above every task page sits an **Edit task** button. A listener on SilverBullet's [`hooks:renderTopWidgets`](throughline.lua#L2682) event returns it as a top widget, only for pages in the task folder that have a task. It opens the same panel as a projection's icon (see Projections), for the page's own task, so the first line can stay plain text while the mouse still has a form.
+Above every task page sits an **Edit task** button. A page-top view, [`throughline.taskbar`](throughline.lua#L2682), shows it, only for pages in the task folder that have a task. SilverBullet runs the view when a page opens, and again when the index query in it changes, so on a fresh client the button appears once the index has the task. It opens the same panel as a projection's icon (see Projections), for the page's own task, so the first line can stay plain text while the mouse still has a form.
 
 `tl.read` and `tl.write` choose the route for a page. For the page open in the editor, they read and set the editor's text. Other pages go through `space.readPage` and `space.writePage`. The code comment says that writing the open page behind the editor leaves a stale buffer, and that a later save writes over the change. For the open page, `tl.write` also skips the write when the text is already the same.
 
@@ -124,7 +124,7 @@ Above every task page sits an **Edit task** button. A listener on SilverBullet's
 | Finding the task line on a task page | [`taskLineIn`](throughline.lua#L502) |
 | Setting or removing one attribute | [`tl.setTaskAttr`](throughline.lua#L560) |
 | Reading the attributes | [`tl.taskAttrs`](throughline.lua#L531) |
-| The Edit task button above a task page | [`hooks:renderTopWidgets`](throughline.lua#L2682) |
+| The Edit task button above a task page | [`throughline.taskbar`](throughline.lua#L2682) |
 | Reading a page through the editor when it is open | [`tl.read`](throughline.lua#L416) |
 | Writing a page through the editor when it is open | [`tl.write`](throughline.lua#L421) |
 
@@ -515,7 +515,7 @@ The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134
 
 [`tl.applyTheme`](throughline.lua#L2718) copies the theme setting onto the `<html>` element as `data-tl-theme`. It runs once when the file loads and again on every tick. The stylesheet keys every theme off that attribute, and it changes nothing when the value is already right.
 
-The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-theme="dark"]`. The lineish theme uses these values as they are.
+The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-sb-scheme="dark"]`. The lineish theme uses these values as they are.
 
 [Theme: native](Throughline.md?plain=1#L4316) replaces the tokens with SilverBullet's own variables, such as `--ui-font`, `--root-color` and `--ui-accent-color`, and mixes the lines and panel backgrounds out of them with `color-mix`. So the native theme is the same design in the colours of whatever SilverBullet theme is in use, with SilverBullet's own buttons. Above it, [Keyboard, touch and small screens](Throughline.md?plain=1#L4257) holds the focus rings, the larger touch targets, and the phone layout: a board that scrolls one column at a time, Focus rows on two lines, and the task panel as a sheet at the bottom of the screen.
 
@@ -547,7 +547,7 @@ This part is for someone reading the code. It covers the background tick, the pa
 
 ### How it works
 
-The code map, at [the top of the file](throughline.lua#L3), gives the sections in the order they appear. It states two facts that most of the code follows. First, widgets are plain HTML built once, when the page renders. When the user acts in a widget, the code updates that HTML in place and writes the page. Nothing re-renders until the page reloads. Second, the index can lag behind the text. Every write therefore re-reads the page and checks the line it is about to change. The code map also says that everything public hangs off the global `throughline` table, which the file calls `tl`. Widget directives and event handlers reach the code through that table.
+The code map, at [the top of the file](throughline.lua#L3), gives the sections in the order they appear. It states two facts that most of the code follows. First, widgets are plain HTML. When the user acts in a widget, the code updates that HTML in place and writes the page. SilverBullet also re-runs a widget when something it read from the index changes, Throughline's own writes included, and the widget is then built again. Second, the index can lag behind the text. Every write therefore re-reads the page and checks the line it is about to change. The code map also says that everything public hangs off the global `throughline` table, which the file calls `tl`. Widget directives and event handlers reach the code through that table.
 
 The [`cron:secondPassed`](throughline.lua#L2738) listener runs once a second. It counts ticks in `tl.tick`. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. On every third tick it clears `tl.stateMap`, which is the cache of task states, so the cache refreshes. Then it calls five steps. Each step runs under `pcall`, so one failure does not stop the others:
 
