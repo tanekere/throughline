@@ -38,14 +38,28 @@
 throughline = throughline or {}
 local tl = throughline
 
+-- The release this file belongs to. A release tag vX.Y.Z must match it (see
+-- scripts/check-version.py), and so must the "Version" line above the code.
+tl.version = "0.3.0-dev"
+
 ---------------------------------------------------------------------------
 -- Configuration
 ---------------------------------------------------------------------------
 
 config.defineCategory {
   name = "Throughline",
-  description = "Tasks, projects and task pages.",
+  description = "Tasks, projects and task pages. Version " .. tl.version .. ".",
 }
+
+local changelogUrl = "https://github.com/tanekere/throughline/blob/main/CHANGELOG.md"
+
+function tl.about()
+  if editor.confirm("Throughline " .. tl.version .. ". Open the changelog?") then
+    editor.openUrl(changelogUrl)
+  end
+end
+
+command.define { name = "Throughline: About", run = function() throughline.about() end }
 
 config.define("throughline.taskFolder", {
   description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",
@@ -873,8 +887,9 @@ end
 -- its projections; dragging a card rewrites that list.
 ---------------------------------------------------------------------------
 
--- The due and scheduled chips of a task, red when past and amber when today,
--- unless the task is finished. The stylesheet draws a flag before a due date
+-- The due and scheduled chips of a task, amber when today and, for a due
+-- date, red when past, unless the task is finished. A past scheduled date is
+-- not late: it only means the task can start. The stylesheet draws a flag before a due date
 -- and a calendar before a scheduled one. Shared with the Focus list.
 local function dateChips(t, now)
   local closed = isClosed(t)
@@ -883,7 +898,7 @@ local function dateChips(t, now)
     if not date then return end
     date = tostring(date)
     local cls = "tl-chip tl-d-" .. what
-    if not closed and date < now then cls = cls .. " tl-overdue"
+    if not closed and what == "due" and date < now then cls = cls .. " tl-overdue"
     elseif not closed and date == now then cls = cls .. " tl-today" end
     local text = date == now and "Today" or shortDate(date)
     table.insert(chips, dom.span { class = cls, title = what .. " " .. date, text })
@@ -1790,6 +1805,14 @@ function tl.toggleClosed(el)
   storeSet("throughline.showClosed:" .. editor.getCurrentPage(), on and "1" or "0")
 end
 
+-- Whether Done and Dropped show: the reader's last Show/Hide completed
+-- choice on the page ("1" or "0") wins over the showCompleted option, which
+-- only sets where the page starts.
+local function showsClosed(remembered, showCompleted)
+  if remembered == "1" or remembered == "0" then return remembered == "1" end
+  return showCompleted == true
+end
+
 -- ${throughline.projects()}: every project as a card, in sections by status.
 -- opts.status limits it to some statuses, e.g. { status = { "active" } }.
 function tl.projects(opts)
@@ -1853,11 +1876,7 @@ function tl.projects(opts)
       dom.div { class = "tl-pgrid", table.unpack(s.cards) },
     })
   end
-  -- the reader's last Show/Hide completed choice on this page wins over
-  -- opts.showCompleted, which only sets where it starts
-  local remembered = storeGet("throughline.showClosed:" .. host)
-  local show
-  if remembered == "1" or remembered == "0" then show = remembered == "1" else show = opts.showCompleted end
+  local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
   return widget.html(dom.div {
     class = show and "tl-projects tl-show-closed" or "tl-projects",
     dom.div {
@@ -1997,14 +2016,17 @@ local function earliest(a, b)
 end
 
 -- The section a task belongs to. Dates come first, so a backlog task that is
--- due still shows up when it is due. `horizon` is the end of Upcoming.
+-- due still shows up when it is due. Only a passed due date is overdue; a
+-- scheduled date that has come means the task is ready to start, so it goes
+-- to Today unless the task is already being worked on. `horizon` is the end
+-- of Upcoming.
 local function focusSection(t, now, horizon)
   local cat = tl.categoryOf(t.state)
   local due = t.due and tostring(t.due) or nil
   local sch = t.scheduled and tostring(t.scheduled) or nil
-  if (due and due < now) or (sch and sch < now) then return "overdue" end
+  if due and due < now then return "overdue" end
   if cat == "active" then return "doing" end
-  if due == now or sch == now then return "today" end
+  if due == now or (sch and sch <= now) then return "today" end
   if cat == "held" then return "held" end
   local d = earliest(due, sch)
   if d and d <= horizon then return "upcoming" end
@@ -2036,15 +2058,17 @@ local function folderOf(page)
 end
 
 -- The date ranges a task falls in, as space-separated words for the "when"
--- filter: overdue, today, week, month, or undated.
+-- filter: overdue (the due date has passed), today (due today, or scheduled
+-- today or earlier), week, month, or undated.
 -- `ends` holds the last day of the next 7 and 30 days, worked out once per
 -- render: { week =, month = }.
 local function whenTokens(t, now, ends)
   local d = t._date
   if not d then return "undated" end
   local tok = {}
-  if d < now then table.insert(tok, "overdue") end
-  if d == now then table.insert(tok, "today") end
+  local due = t.due and tostring(t.due) or nil
+  if due and due < now then table.insert(tok, "overdue")
+  elseif d <= now then table.insert(tok, "today") end
   if d <= ends.week then table.insert(tok, "week") end
   if d <= ends.month then table.insert(tok, "month") end
   return table.concat(tok, " ")
@@ -2849,12 +2873,35 @@ if main and root.getAttribute("data-tl-watch") ~= "1" then
 end
 
 -- The bar at the top of a task page: an Edit task button that opens the same
--- panel as a projection's icon. The task line itself stays plain text.
-event.listen {
-  name = "hooks:renderTopWidgets",
-  run = function()
+-- panel as a projection's icon. The task line itself stays plain text. It is
+-- a page-top view: SilverBullet runs `content` when a page opens, and again
+-- when a query it ran changes. When the task is already known (the tl.stateOf
+-- cache, a recent change of its state, or a positive answer remembered for
+-- 20 seconds), no query runs, so edits to the page do not re-run it.
+-- Otherwise the query below runs, and on a fresh client the bar appears once
+-- the index has the task.
+tl.taskPageSeen = tl.taskPageSeen or {}
+local function isTaskPage(page)
+  local p = tl.pending[page]
+  if p and clock() - p.at <= 20 then return true end
+  if tl.stateMap and tl.stateMap[page] then return true end
+  local seen = tl.taskPageSeen[page]
+  if seen and clock() - seen <= 20 then return true end
+  local current = page
+  if #query[[from t = index.tasks() where t.page == current and not t.parent limit 1]] > 0 then
+    tl.taskPageSeen[page] = clock()
+    return true
+  end
+  return false
+end
+
+view.define {
+  name = "throughline.taskbar",
+  dock = "page-top",
+  frame = "minimal",
+  content = function()
     local page = editor.getCurrentPage()
-    if not startsWith(page, tl.taskFolder()) or not tl.stateOf(page) then return nil end
+    if not startsWith(page, tl.taskFolder()) or not isTaskPage(page) then return "" end
     return widget.html(dom.div {
       class = "tl-taskbar",
       dom.button {
@@ -3237,13 +3284,13 @@ function tl.deleteTaskPage(target)
   -- [ \t]* for the indent, not %s*, which would also eat blank lines above
   local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
   local pages, count, seen = {}, 0, {}
-  for _, l in ipairs(query[[from index.links()]]) do
-    if l.toPage == target and not seen[l.page] then
-      seen[l.page] = true
+  for _, r in ipairs(query[[from r = index.relations("mention") where r.to == target]]) do
+    if not seen[r.page] then
+      seen[r.page] = true
       local n = 0
-      for _ in string.gmatch("\n" .. tl.read(l.page), pattern) do n = n + 1 end
+      for _ in string.gmatch("\n" .. tl.read(r.page), pattern) do n = n + 1 end
       if n > 0 then
-        table.insert(pages, { page = l.page, n = n })
+        table.insert(pages, { page = r.page, n = n })
         count = count + n
       end
     end
@@ -3417,4 +3464,19 @@ slashCommand.define {
     if not choice then return end
     attrSnippet("blockedBy", "[[" .. choice.page .. "]]", false)
   end,
+}
+
+-- Local helpers, for the unit tests in tests/. Built once when the file
+-- loads; nothing here runs on a render or a tick.
+tl._test = {
+  escapePattern = escapePattern, attrSelector = attrSelector,
+  folderSetting = folderSetting, splitLines = splitLines,
+  dayNumber = dayNumber, isoOf = isoOf, addDays = addDays,
+  weekStart = weekStart, daysAgo = daysAgo, ago = ago,
+  minutesOf = minutesOf, fmtMinutes = fmtMinutes,
+  taskLineIn = taskLineIn, linkTarget = linkTarget,
+  frontmatterSet = frontmatterSet, focusSection = focusSection,
+  blockAt = blockAt, subtaskBlocks = subtaskBlocks,
+  byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,
+  showsClosed = showsClosed,
 }

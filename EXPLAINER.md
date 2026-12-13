@@ -113,7 +113,7 @@ A task page is a page in the task folder, `Tasks/` by default. Its first top-lev
 
 [`tl.setTaskAttr`](throughline.lua#L560) sets one attribute, such as `[due: 2026-11-01]`, on the same task line: it replaces the value when the attribute is there, appends it at the end of the line when not, and removes it when the value is empty. [`tl.taskAttrs`](throughline.lua#L531) reads the attributes back from the line. Both find the line with [`taskLineIn`](throughline.lua#L502), which `tl.setTaskPageState` uses too.
 
-Above every task page sits an **Edit task** button. A listener on SilverBullet's [`hooks:renderTopWidgets`](throughline.lua#L2682) event returns it as a top widget, only for pages in the task folder that have a task. It opens the same panel as a projection's icon (see Projections), for the page's own task, so the first line can stay plain text while the mouse still has a form.
+Above every task page sits an **Edit task** button. A page-top view, [`throughline.taskbar`](throughline.lua#L2822), shows it, only for pages in the task folder that have a task. SilverBullet runs the view when a page opens, and again when the index query in it changes, so on a fresh client the button appears once the index has the task. It opens the same panel as a projection's icon (see Projections), for the page's own task, so the first line can stay plain text while the mouse still has a form.
 
 `tl.read` and `tl.write` choose the route for a page. For the page open in the editor, they read and set the editor's text. Other pages go through `space.readPage` and `space.writePage`. The code comment says that writing the open page behind the editor leaves a stale buffer, and that a later save writes over the change. For the open page, `tl.write` also skips the write when the text is already the same.
 
@@ -124,7 +124,7 @@ Above every task page sits an **Edit task** button. A listener on SilverBullet's
 | Finding the task line on a task page | [`taskLineIn`](throughline.lua#L502) |
 | Setting or removing one attribute | [`tl.setTaskAttr`](throughline.lua#L560) |
 | Reading the attributes | [`tl.taskAttrs`](throughline.lua#L531) |
-| The Edit task button above a task page | [`hooks:renderTopWidgets`](throughline.lua#L2682) |
+| The Edit task button above a task page | [`throughline.taskbar`](throughline.lua#L2822) |
 | Reading a page through the editor when it is open | [`tl.read`](throughline.lua#L416) |
 | Writing a page through the editor when it is open | [`tl.write`](throughline.lua#L421) |
 
@@ -222,7 +222,7 @@ The board is a widget. Put `${throughline.board()}` on a project page and it dra
 
 Next, `tl.board` makes one column for each distinct column key among the open states. A card goes into the column its state maps to through [`tl.columnOf`](throughline.lua#L367). Each column comes from [`column`](throughline.lua#L1149). It has a head with the state icon, a count, and a list of cards. The Done column is different. It holds the closed tasks, and [`column`](throughline.lua#L1149) folds it inside a `details` element that shows "N closed".
 
-Each card comes from [`card`](throughline.lua#L882). The card is a `details` element. Its summary holds the state icon, the title and the chips, from [`cardChips`](throughline.lua#L868). The chips are the due and scheduled dates, each with an icon the stylesheet draws, and a progress ring when the task has subtasks or a `[progress]` value, from [`progressChip`](throughline.lua#L618). [`dateChips`](throughline.lua#L826) marks a date as overdue when it has passed and as today when it is today, unless the task is closed. The project is not a chip: every card on a board belongs to the board's project. [`projectOf`](throughline.lua#L844) still records it on the card.
+Each card comes from [`card`](throughline.lua#L882). The card is a `details` element. Its summary holds the state icon, the title and the chips, from [`cardChips`](throughline.lua#L868). The chips are the due and scheduled dates, each with an icon the stylesheet draws, and a progress ring when the task has subtasks or a `[progress]` value, from [`progressChip`](throughline.lua#L618). [`dateChips`](throughline.lua#L826) marks a due date as overdue when it has passed and either date as today when it is today, unless the task is closed. A passed scheduled date is left plain. The project is not a chip: every card on a board belongs to the board's project. [`projectOf`](throughline.lua#L844) still records it on the card.
 
 A card's state changes by dragging (below), or anywhere else on the page: from the task list's panel, or from a Focus row. [`tl.syncWidgets`](throughline.lua#L2505) compares each card's `data-state` with the cached state and moves the card when they differ, through [`placeCard`](throughline.lua#L956). That function moves the card element into the column of the new state, updates its icon and attributes, and recounts both columns with [`tl.recount`](throughline.lua#L940). It runs right after Throughline changes a state from a projection's panel. A change made anywhere else reaches the board when SilverBullet rebuilds it after indexing the task page. [`tl.moveCard`](throughline.lua#L993) is `placeCard` on every card of the task, since one task can show on more than one board, plus the write to the task page.
 
@@ -404,9 +404,9 @@ The Focus list shows every open task in your space, sorted into sections: Overdu
 
 [`focusSection`](throughline.lua#L1839) picks the one section a task belongs to. It checks in this order:
 
-1. Overdue, when the due or scheduled date is before today.
+1. Overdue, when the due date is before today. A scheduled date is when work can start, so a passed one does not make a task overdue.
 2. Doing, when the task's category is `active`.
-3. Today, when the due or scheduled date is today.
+3. Today, when the due date is today or the scheduled date is today or earlier. A task that is already active stopped at step 2, so it stays in Doing.
 4. On hold, when the category is `held`.
 5. Upcoming, when the earlier of the two dates falls within the upcoming window.
 6. Backlog, when the category is `backlog`.
@@ -452,7 +452,7 @@ The bar above the Focus list has five dropdowns and a Reset button: project, sta
 
 A filter is a table with five keys, listed in [`filterKeys`](throughline.lua#L1962). [`encodeFilter`](throughline.lua#L1964) writes it as `key=value` lines. [`decodeFilter`](throughline.lua#L1970) reads those lines back and drops empty values. The widget stores its starting filter in this form, and the browser stores the remembered one in this form.
 
-The state dropdown uses a prefix. `s:DOING` matches one state, and `c:held` matches a category. [`rowMatches`](throughline.lua#L1979) reads the prefix. The when dropdown matches words. [`whenTokens`](throughline.lua#L1880) gives each row the words it qualifies for: `overdue`, `today`, `week` (within 7 days), `month` (within 30 days), or `undated`. A task due tomorrow gets both `week` and `month`. [`rowMatches`](throughline.lua#L1979) tests every key the filter sets, and a row must pass all of them. For the source key, the folder comes from [`folderOf`](throughline.lua#L1872), which returns the top-level folder of a page, or an empty string at the top level.
+The state dropdown uses a prefix. `s:DOING` matches one state, and `c:held` matches a category. [`rowMatches`](throughline.lua#L1979) reads the prefix. The when dropdown matches words. [`whenTokens`](throughline.lua#L1880) gives each row the words it qualifies for: `overdue` (the due date has passed), `today` (due today, or scheduled today or earlier, as in the Today section), `week` (within 7 days), `month` (within 30 days), or `undated`. A task due tomorrow gets both `week` and `month`. [`rowMatches`](throughline.lua#L1979) tests every key the filter sets, and a row must pass all of them. For the source key, the folder comes from [`folderOf`](throughline.lua#L1872), which returns the top-level folder of a page, or an empty string at the top level.
 
 [`tl.applyFocusFilter`](throughline.lua#L2017) reads each dropdown into a filter table. It marks each dropdown that has a value. It hides rows that do not match, updates the count in each section and the total in the header, and hides sections with no rows. It shows the "Nothing matches" message when no row is left. When asked to remember, it stores the filter for this list.
 
@@ -516,7 +516,7 @@ The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134
 
 [`tl.applyTheme`](throughline.lua#L2718) copies the theme setting onto the `<html>` element as `data-tl-theme`. It runs once when the file loads and again on every tick. The stylesheet keys every theme off that attribute, and it changes nothing when the value is already right.
 
-The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-theme="dark"]`. The lineish theme uses these values as they are.
+The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-sb-scheme="dark"]`. The lineish theme uses these values as they are.
 
 [Theme: native](Throughline.md?plain=1#L4316) replaces the tokens with SilverBullet's own variables, such as `--ui-font`, `--root-color` and `--ui-accent-color`, and mixes the lines and panel backgrounds out of them with `color-mix`. So the native theme is the same design in the colours of whatever SilverBullet theme is in use, with SilverBullet's own buttons. Above it, [Keyboard, touch and small screens](Throughline.md?plain=1#L4257) holds the focus rings, the larger touch targets, and the phone layout: a board that scrolls one column at a time, Focus rows on two lines, and the task panel as a sheet at the bottom of the screen.
 

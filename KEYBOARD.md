@@ -34,6 +34,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Set a project's status | palette: Throughline: Set project status | |
 | New project | palette: Throughline: New project | |
 | Delete a task page | palette: Throughline: Delete task page | |
+| See which version is loaded | palette: Throughline: About | |
 | Find a page | `Ctrl+K` | |
 | Vim mode on or off | palette: Editor: Toggle Vim Mode | |
 

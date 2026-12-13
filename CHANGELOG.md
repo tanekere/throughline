@@ -43,6 +43,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   and the Focus list, closing the open card, project card, Done column or
   Focus section and dropping keyboard focus. They are now drawn as the user
   left them, and the pressed button or edited field gets focus back (#36).
+- Changed: only a passed due date makes a task overdue. A task whose
+  scheduled date is today or has passed goes to Today in the Focus list, or
+  stays in Doing when it is active; its scheduled chip is no longer red, and
+  the `when = "overdue"` filter no longer matches it (#16).
 - Fixed: a linked list item such as `- [[Projects/Website]] context` or
   `- [text](url)` was treated as a task by `taskLineIn`, `subtaskBlocks`,
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
@@ -71,6 +75,21 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   tasks of their own, so a failed write lost them. It now makes the subtasks
   tasks first, then removes the projections, and deletes the page last; if a
   step fails it stops, keeps the page, and says what was already done (#4).
+- Requires SilverBullet 3.0.1. The Edit task bar is a page-top view instead
+  of a `hooks:renderTopWidgets` listener, so it appears once the index has the
+  task: on a fresh client it was missing on most loads. Deleting a task page
+  finds projections through `index.relations("mention")`, and the dark
+  colours key off `data-sb-scheme`; `index.links` and `data-theme` are
+  deprecated in 3.0. The README describes installing, updating and settings on
+  3.0 (`Workbench: Libraries`, `Library/Config`) (#35).
+- Tests: unit tests in plain Lua for the helpers that read and rewrite page
+  text (`luajit tests/run.lua`), and a browser smoke test that checks the
+  widgets render in a real SilverBullet (`node dev/smoke.mjs <url>`). The
+  library's local helpers are listed on `throughline._test` for them (#13).
+- The library knows its version: `tl.version`, shown in the Throughline
+  section of Configuration: Open, on the library page and by the new
+  Throughline: About command, which also opens the changelog. A release tag
+  that does not match it fails (#15).
 
 ## 0.2.0 (2026-11-17)
 
