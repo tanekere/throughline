@@ -52,4 +52,44 @@ return function(t)
     eq(fake.pages, { ["Projects/Website"] = "kept\n" })
     eq(#fake.notes, 6)
   end)
+
+  test("a folder setting collapses repeated slashes; / alone means the default (#45)", function()
+    fake.config["throughline.projectFolder"] = "Work//"
+    eq(tl.projectFolder(), "Work/")
+    fake.config["throughline.projectFolder"] = "a//b///"
+    eq(tl.projectFolder(), "a/b/")
+    fake.config["throughline.projectFolder"] = " / "
+    eq(tl.projectFolder(), "Projects/")
+    fake.config["throughline.projectFolder"] = "//"
+    eq(tl.projectFolder(), "Projects/")
+  end)
+
+  test("New project refuses names SilverBullet cannot store, saying why (#45)", function()
+    local bad = {
+      [".hidden"] = "A project name cannot start with .",
+      ["."] = "A project name cannot start with .",
+      ["#x"] = "A project name cannot contain / | [ ] # @ $ < or >",
+      ["x#y"] = "A project name cannot contain / | [ ] # @ $ < or >",
+      ["@x"] = "A project name cannot contain / | [ ] # @ $ < or >",
+      ["x$y"] = "A project name cannot contain / | [ ] # @ $ < or >",
+      ["x<y>"] = "A project name cannot contain / | [ ] # @ $ < or >",
+      ["x.md"] = "A project name cannot end in an extension such as .md",
+      ["notes.txt"] = "A project name cannot end in an extension such as .md",
+    }
+    for name, msg in pairs(bad) do
+      fake.notes = {}
+      fake.prompt = name
+      tl.newProject()
+      eq(fake.notes, { { msg = msg, kind = "error" } }, name)
+    end
+    eq(fake.pages, {})
+  end)
+
+  test("New project still takes dots, carets and colons inside a name (#45)", function()
+    for _, name in ipairs({ "Dr. Who", "v1.2 draft", "^x", "Q3: plan", "x." }) do
+      fake.prompt = name
+      tl.newProject()
+      eq(fake.pages["Projects/" .. name] ~= nil, true, name)
+    end
+  end)
 end

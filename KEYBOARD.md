@@ -20,6 +20,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | --- | --- | --- |
 | Command palette | `Ctrl+/` | normal or insert |
 | Create a task, or give a task its page | `/task` | insert |
+| Create a task from any page | `Ctrl+.` then `n`, or palette: Throughline: New task | normal |
 | Change a state | type inside the brackets; a list of states appears | `ci[`, then a letter |
 | Due or scheduled date | `/due`, `/scheduled` | insert |
 | Blocked by | `/blocked` | insert |
@@ -33,6 +34,8 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Post an update | palette: Throughline: Post update | |
 | Set a project's status | palette: Throughline: Set project status | |
 | New project | palette: Throughline: New project | |
+| A demo project to look around | palette: Throughline: Create demo project | |
+| Put the overview on this page | `/throughline-overview` | insert |
 | Delete a task page | palette: Throughline: Delete task page | |
 | See which version is loaded | palette: Throughline: About | |
 | Find a page | `Ctrl+K` | |
@@ -42,14 +45,19 @@ nothing else: if typing does a job well, there is no shortcut for it.
 
 `/task` is the preferred way to create a task. It works on any line:
 
-- On an empty line it asks for the task's text.
+- On an empty line it asks for the task's text, and the page takes the
+  suggested name.
 - On plain text, or on `- `, the text becomes a task.
 - On a task, `- [ ] text` or `- [DOING] text`, it keeps the state.
 
-Then it asks for the task page's name. The field starts empty and the
-suggested name is in the label: press Enter to take it, or type your own.
-Escape cancels. The line becomes a projection, and on a project page the
-task belongs to that project.
+On a line with text it then asks for the task page's name. The field starts
+empty and the suggested name is in the label: press Enter to take it, or
+type your own. Escape cancels. The line becomes a projection, and on a
+project page the task belongs to that project.
+
+`Ctrl+.` then `n` (Throughline: New task) creates a task without touching
+the page you are on: type the text, Enter, then pick the project, or
+Enter for "No project".
 
 Throughline's `/task` replaces SilverBullet's own.
 
