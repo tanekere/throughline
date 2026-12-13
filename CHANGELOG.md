@@ -33,6 +33,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   such as `ProjectsOld/`. The folders are now trimmed and get the slash
   added. New project refuses an empty name and names containing `/`, `|`,
   `[` or `]` (#7).
+- Tests: unit tests in plain Lua for the helpers that read and rewrite page
+  text (`luajit tests/run.lua`), and a browser smoke test that checks the
+  widgets render in a real SilverBullet (`node dev/smoke.mjs <url>`). The
+  library's local helpers are listed on `throughline._test` for them (#13).
 
 ## 0.2.0 (2026-11-17)
 

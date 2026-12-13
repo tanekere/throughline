@@ -363,6 +363,32 @@ that exercise every feature. Copy it, together with `Throughline.md` under
 switches the theme. `test-perf/Perf.md` times the main pieces on whatever
 space it is copied into.
 
+### Tests
+
+Unit tests for the helpers that work on page text, in plain Lua; see
+[tests/README.md](tests/README.md):
+
+```
+python3 scripts/extract-lua.py
+luajit tests/run.lua        # or lua5.4
+```
+
+A browser smoke test opens `test-space/` in a real SilverBullet and checks
+that the projects overview, Focus, a board and a task page's bar render with
+the expected counts and no Lua errors. It needs Node and Playwright
+(`npm i playwright && npx playwright install chromium`), and takes the
+SilverBullet's URL:
+
+```
+node dev/smoke.mjs http://localhost:3000/ --load
+```
+
+`--load` first writes `test-space/` and this checkout's `Throughline.md`
+(as `Library/tanekere/Throughline.md`) into that space over SilverBullet's
+`/.fs/` API, so point it at an empty space. Leave it out when the space is
+already loaded. `PLAYWRIGHT` (path to a playwright or playwright-core module)
+and `CHROME` (a Chrome executable) override where they are found.
+
 To release a version:
 
 1. Add a `## X.Y.Z (date)` section to [CHANGELOG.md](CHANGELOG.md).
