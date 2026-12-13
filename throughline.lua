@@ -2797,12 +2797,35 @@ if main and root.getAttribute("data-tl-watch") ~= "1" then
 end
 
 -- The bar at the top of a task page: an Edit task button that opens the same
--- panel as a projection's icon. The task line itself stays plain text.
-event.listen {
-  name = "hooks:renderTopWidgets",
-  run = function()
+-- panel as a projection's icon. The task line itself stays plain text. It is
+-- a page-top view: SilverBullet runs `content` when a page opens, and again
+-- when a query it ran changes. When the task is already known (the tl.stateOf
+-- cache, a recent change of its state, or a positive answer remembered for
+-- 20 seconds), no query runs, so edits to the page do not re-run it.
+-- Otherwise the query below runs, and on a fresh client the bar appears once
+-- the index has the task.
+tl.taskPageSeen = tl.taskPageSeen or {}
+local function isTaskPage(page)
+  local p = tl.pending[page]
+  if p and clock() - p.at <= 20 then return true end
+  if tl.stateMap and tl.stateMap[page] then return true end
+  local seen = tl.taskPageSeen[page]
+  if seen and clock() - seen <= 20 then return true end
+  local current = page
+  if #query[[from t = index.tasks() where t.page == current and not t.parent limit 1]] > 0 then
+    tl.taskPageSeen[page] = clock()
+    return true
+  end
+  return false
+end
+
+view.define {
+  name = "throughline.taskbar",
+  dock = "page-top",
+  frame = "minimal",
+  content = function()
     local page = editor.getCurrentPage()
-    if not startsWith(page, tl.taskFolder()) or not tl.stateOf(page) then return nil end
+    if not startsWith(page, tl.taskFolder()) or not isTaskPage(page) then return "" end
     return widget.html(dom.div {
       class = "tl-taskbar",
       dom.button {
@@ -3182,13 +3205,13 @@ function tl.deleteTaskPage(target)
   -- [ \t]* for the indent, not %s*, which would also eat blank lines above
   local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
   local pages, count, seen = {}, 0, {}
-  for _, l in ipairs(query[[from index.links()]]) do
-    if l.toPage == target and not seen[l.page] then
-      seen[l.page] = true
+  for _, r in ipairs(query[[from r = index.relations("mention") where r.to == target]]) do
+    if not seen[r.page] then
+      seen[r.page] = true
       local n = 0
-      for _ in string.gmatch("\n" .. tl.read(l.page), pattern) do n = n + 1 end
+      for _ in string.gmatch("\n" .. tl.read(r.page), pattern) do n = n + 1 end
       if n > 0 then
-        table.insert(pages, { page = l.page, n = n })
+        table.insert(pages, { page = r.page, n = n })
         count = count + n
       end
     end

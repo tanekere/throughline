@@ -113,7 +113,7 @@ A task page is a page in the task folder, `Tasks/` by default. Its first top-lev
 
 [`tl.setTaskAttr`](throughline.lua#L560) sets one attribute, such as `[due: 2026-11-01]`, on the same task line: it replaces the value when the attribute is there, appends it at the end of the line when not, and removes it when the value is empty. [`tl.taskAttrs`](throughline.lua#L531) reads the attributes back from the line. Both find the line with [`taskLineIn`](throughline.lua#L502), which `tl.setTaskPageState` uses too.
 
-Above every task page sits an **Edit task** button. A listener on SilverBullet's [`hooks:renderTopWidgets`](throughline.lua#L2682) event returns it as a top widget, only for pages in the task folder that have a task. It opens the same panel as a projection's icon (see Projections), for the page's own task, so the first line can stay plain text while the mouse still has a form.
+Above every task page sits an **Edit task** button. A page-top view, [`throughline.taskbar`](throughline.lua#L2822), shows it, only for pages in the task folder that have a task. SilverBullet runs the view when a page opens, and again when the index query in it changes, so on a fresh client the button appears once the index has the task. It opens the same panel as a projection's icon (see Projections), for the page's own task, so the first line can stay plain text while the mouse still has a form.
 
 `tl.read` and `tl.write` choose the route for a page. For the page open in the editor, they read and set the editor's text. Other pages go through `space.readPage` and `space.writePage`. The code comment says that writing the open page behind the editor leaves a stale buffer, and that a later save writes over the change. For the open page, `tl.write` also skips the write when the text is already the same.
 
@@ -124,7 +124,7 @@ Above every task page sits an **Edit task** button. A listener on SilverBullet's
 | Finding the task line on a task page | [`taskLineIn`](throughline.lua#L502) |
 | Setting or removing one attribute | [`tl.setTaskAttr`](throughline.lua#L560) |
 | Reading the attributes | [`tl.taskAttrs`](throughline.lua#L531) |
-| The Edit task button above a task page | [`hooks:renderTopWidgets`](throughline.lua#L2682) |
+| The Edit task button above a task page | [`throughline.taskbar`](throughline.lua#L2822) |
 | Reading a page through the editor when it is open | [`tl.read`](throughline.lua#L416) |
 | Writing a page through the editor when it is open | [`tl.write`](throughline.lua#L421) |
 
@@ -240,7 +240,7 @@ Dragging starts on the card. The drag carries the task page name. While a card h
 
 The drop calls [`tl.dropCard`](throughline.lua#L1085). It looks everything up on the board it was dropped on, since a page can show several boards, and ignores a card from another board. It moves the card to the marker. It notes the cards on either side of the marker. If the column changed, it sets the new state through [`tl.moveCard`](throughline.lua#L993). Then it calls [`tl.reorder`](throughline.lua#L1033) with the project. [`tl.reorder`](throughline.lua#L1033) moves the card's line in the project page to just before the card below it, else just after the card above it, else to the end of the task list. If the task is not listed at all, it adds a line for it. If no neighbour was found and the task is already listed, the list does not change. The card's `dragend` handler calls [`tl.clearMarker`](throughline.lua#L1057) to remove the marker.
 
-The board also changes the project page's look. [`tl.markProjectPage`](throughline.lua#L2700) runs on each `editor:pageLoaded` event and on every tick of the background clock. It adds the class `tl-project` to the body when the page has the `project` tag, and removes it otherwise. The stylesheet hides SilverBullet's Linked Tasks and Linked Mentions panels under that class.
+The board also changes the project page's look. [`tl.markProjectPage`](throughline.lua#L2843) runs on each `editor:pageLoaded` event and on every tick of the background clock. It adds the class `tl-project` to the body when the page has the `project` tag, and removes it otherwise. The stylesheet hides SilverBullet's Linked Tasks and Linked Mentions panels under that class.
 
 | Piece | Code |
 | --- | --- |
@@ -265,7 +265,7 @@ The board also changes the project page's look. [`tl.markProjectPage`](throughli
 | Clear the drop marker | [`tl.clearMarker`](throughline.lua#L1057) |
 | Place the drop marker | [`tl.placeMarker`](throughline.lua#L1063) |
 | Drop | [`tl.dropCard`](throughline.lua#L1085) |
-| Project page panels | [`tl.markProjectPage`](throughline.lua#L2700) |
+| Project page panels | [`tl.markProjectPage`](throughline.lua#L2843) |
 | Hide the panels (CSS) | [`body.tl-project`](Throughline.md?plain=1#L4178) |
 | Board (CSS) | [Board block](Throughline.md?plain=1#L3605) |
 
@@ -515,7 +515,7 @@ The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134
 
 [`tl.applyTheme`](throughline.lua#L2718) copies the theme setting onto the `<html>` element as `data-tl-theme`. It runs once when the file loads and again on every tick. The stylesheet keys every theme off that attribute, and it changes nothing when the value is already right.
 
-The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-theme="dark"]`. The lineish theme uses these values as they are.
+The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-sb-scheme="dark"]`. The lineish theme uses these values as they are.
 
 [Theme: native](Throughline.md?plain=1#L4316) replaces the tokens with SilverBullet's own variables, such as `--ui-font`, `--root-color` and `--ui-accent-color`, and mixes the lines and panel backgrounds out of them with `color-mix`. So the native theme is the same design in the colours of whatever SilverBullet theme is in use, with SilverBullet's own buttons. Above it, [Keyboard, touch and small screens](Throughline.md?plain=1#L4257) holds the focus rings, the larger touch targets, and the phone layout: a board that scrolls one column at a time, Focus rows on two lines, and the task panel as a sheet at the bottom of the screen.
 
@@ -549,7 +549,7 @@ This part is for someone reading the code. It covers the background tick, the pa
 
 The code map, at [the top of the file](throughline.lua#L3), gives the sections in the order they appear. It states two facts that most of the code follows. First, widgets are plain HTML, and SilverBullet rebuilds one whenever data it read changes. When the user acts in a widget, the code updates that HTML in place at once and writes the page; the rebuild follows about half a second later, and keeps what the user had open. Second, the index can lag behind the text. Every write therefore re-reads the page and checks the line it is about to change. The code map also says that everything public hangs off the global `throughline` table, which the file calls `tl`. Widget directives and event handlers reach the code through that table.
 
-The [`cron:secondPassed`](throughline.lua#L2738) listener runs once a second. It counts ticks in `tl.tick`. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. On every third tick it clears `tl.stateMap`, which is the cache of task states, so the cache refreshes. Then it calls five steps. Each step runs under `pcall`, so one failure does not stop the others:
+The [`cron:secondPassed`](throughline.lua#L2880) listener runs once a second. It counts ticks in `tl.tick`. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. On every third tick it clears `tl.stateMap`, which is the cache of task states, so the cache refreshes. Then it calls five steps. Each step runs under `pcall`, so one failure does not stop the others:
 
 - `tl.markLinks` draws each projection link's state.
 - `tl.syncWidgets` moves board cards and Focus rows whose state changed elsewhere.
@@ -561,7 +561,7 @@ Each step writes to the page only when something differs, so the tick stays chea
 
 Overflow. One block of the stylesheet, [Overflow](Throughline.md?plain=1#L4182), keeps long text inside its box everywhere. Collapsed views (a card's front, a Focus row, chips, column and section heads) shorten one-line text with "…", and the element's title attribute holds the full text for hovering. Expanded views (an open card, an open project card, the task panel) wrap text instead, so everything is visible there; long words break anywhere. In a crowded Focus row the dates keep their size and the project, page and blocked-by chips give way. Two exceptions: a closed card's title stops at two lines (an open card shows all of it), and the blocking task's link in an open card or the task panel stops at three lines, with the full name in its title.
 
-The [`editor:pageLoaded`](throughline.lua#L2710) listener calls `tl.markProjectPage` when a page opens. On a fresh client, a page's tags may not be indexed yet when it loads. The tick repeats the check for that reason. [`tl.markProjectPage`](throughline.lua#L2700) reads the page's tags. A `project` tag adds the `tl-project` class, which hides SilverBullet's linked-task panels.
+The [`editor:pageLoaded`](throughline.lua#L2852) listener calls `tl.markProjectPage` when a page opens. On a fresh client, a page's tags may not be indexed yet when it loads. The tick repeats the check for that reason. [`tl.markProjectPage`](throughline.lua#L2843) reads the page's tags. A `project` tag adds the `tl-project` class, which hides SilverBullet's linked-task panels.
 
 The helpers are small. [`splitLines`](throughline.lua#L161) splits text into lines and drops the empty string after a final newline. [`pick`](throughline.lua#L182) wraps SilverBullet's `view.pick` over a list of rows, and [`pickState`](throughline.lua#L402) builds that list from the configured states, with any extra rows at the end. [`today`](throughline.lua#L199) returns the current date as `YYYY-MM-DD`, or `0000-00-00` if the clock fails.
 
@@ -572,9 +572,9 @@ Dates are handled as day numbers. [`dayNumber`](throughline.lua#L214) gives the 
 | Piece | Code |
 | --- | --- |
 | Code map and the two facts it states | [`How this file is laid out`](throughline.lua#L3) |
-| Background tick, once a second | [`cron:secondPassed`](throughline.lua#L2738) |
-| Page-load hook | [`editor:pageLoaded`](throughline.lua#L2710) |
-| Project page class | [`tl.markProjectPage`](throughline.lua#L2700) |
+| Background tick, once a second | [`cron:secondPassed`](throughline.lua#L2880) |
+| Page-load hook | [`editor:pageLoaded`](throughline.lua#L2852) |
+| Project page class | [`tl.markProjectPage`](throughline.lua#L2843) |
 | Split text into lines | [`splitLines`](throughline.lua#L161) |
 | Picker over rows | [`pick`](throughline.lua#L182) |
 | Picker over states | [`pickState`](throughline.lua#L402) |

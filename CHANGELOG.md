@@ -49,6 +49,13 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   tasks of their own, so a failed write lost them. It now makes the subtasks
   tasks first, then removes the projections, and deletes the page last; if a
   step fails it stops, keeps the page, and says what was already done (#4).
+- Requires SilverBullet 3.0.1. The Edit task bar is a page-top view instead
+  of a `hooks:renderTopWidgets` listener, so it appears once the index has the
+  task: on a fresh client it was missing on most loads. Deleting a task page
+  finds projections through `index.relations("mention")`, and the dark
+  colours key off `data-sb-scheme`; `index.links` and `data-theme` are
+  deprecated in 3.0. The README describes installing, updating and settings on
+  3.0 (`Workbench: Libraries`, `Library/Config`) (#35).
 
 ## 0.2.0 (2026-11-17)
 
