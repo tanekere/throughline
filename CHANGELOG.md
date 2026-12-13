@@ -23,6 +23,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   list is now replaced whole (#6).
 - Fixed: deleting a task page also removed the blank lines above each of its
   projections (#5).
+- Fixed: with two boards on one page, dragging a card on the second board
+  put the drop line and the card on the first board and reordered the project
+  page with the wrong neighbours; a card dropped on another project's board
+  was added to that project's task list. A task shown on two boards now
+  updates on both after a state or date change (#3).
 
 ## 0.2.0 (2026-11-17)
 
