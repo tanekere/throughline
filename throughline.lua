@@ -135,6 +135,12 @@ local function escapePattern(s)
   return (string.gsub(s, "%p", "%%%0"))
 end
 
+-- `[name="value"]` for a CSS selector, safe for any value: a page name or
+-- column may hold `"` or `\`, which would make the selector invalid.
+local function attrSelector(name, value)
+  return "[" .. name .. '="' .. js.window.CSS.escape(value) .. '"]'
+end
+
 local function trim(s)
   return (string.gsub(string.gsub(s, "^%s+", ""), "%s+$", ""))
 end
@@ -963,7 +969,7 @@ end
 local function placeCard(el, state, fromCol)
   local board = el.closest(".tl-board")
   local key = tl.columnOf(state)
-  local target = board and board.querySelector('.tl-col[data-col="' .. key .. '"] .tl-cards')
+  local target = board and board.querySelector(".tl-col" .. attrSelector("data-col", key) .. " .tl-cards")
   if not target then return end
   if not fromCol then
     fromCol = el.closest(".tl-col")
@@ -980,7 +986,7 @@ end
 -- Redraw the chips of task page `page`'s card on screen, from the page's
 -- current attributes: after its dates or progress changed in a form.
 function tl.refreshCard(page)
-  local el = js.window.document.querySelector('.tl-card[data-page="' .. page .. '"]')
+  local el = js.window.document.querySelector(".tl-card" .. attrSelector("data-page", page))
   if not el then return end
   local attrs = tl.taskAttrs(page)
   local auto = el.getAttribute("data-auto")
@@ -998,7 +1004,7 @@ end
 
 -- Move a card to its state's column at once, then write the task page.
 function tl.moveCard(page, state, fromCol)
-  local el = js.window.document.querySelector('.tl-card[data-page="' .. page .. '"]')
+  local el = js.window.document.querySelector(".tl-card" .. attrSelector("data-page", page))
   if el then placeCard(el, state, fromCol) end
   tl.setTaskPageState(page, state)
 end
@@ -1091,7 +1097,7 @@ end
 -- Land the dragged card `page` in column `columnKey` at the marker.
 function tl.dropCard(page, columnKey, project)
   local doc = js.window.document
-  local el = doc.querySelector('.tl-card[data-page="' .. page .. '"]')
+  local el = doc.querySelector(".tl-card" .. attrSelector("data-page", page))
   local m = doc.querySelector(".tl-drop-marker")
   if not el then tl.clearMarker(); return end
   el.classList.remove("tl-dragging")
@@ -1168,7 +1174,7 @@ local function column(title, columnKey, cards, project, opts)
     ["data-col"] = columnKey,
     ondragover = function(e)
       e.preventDefault()
-      local l = js.window.document.querySelector('.tl-col[data-col="' .. columnKey .. '"] .tl-cards')
+      local l = js.window.document.querySelector(".tl-col" .. attrSelector("data-col", columnKey) .. " .tl-cards")
       -- a folded Done column shows no line; the card lands at its end
       if l and l.offsetParent then tl.placeMarker(l, e.clientY) end
     end,
@@ -1616,7 +1622,7 @@ function tl.changeProjectStatus(project, status, el)
     card.setAttribute("data-cat", cat)
     local icon = card.querySelector(".tl-picon")
     if icon then icon.setAttribute("data-cat", cat) end
-    local grid = root.querySelector('.tl-psection[data-status="' .. status .. '"] .tl-pgrid')
+    local grid = root.querySelector(".tl-psection" .. attrSelector("data-status", status) .. " .tl-pgrid")
     if grid then
       grid.appendChild(card)
       tl.recountSections(root)
@@ -2117,7 +2123,7 @@ function tl.filterFocus()
     if f.key == "" then
       tl.resetFocusFilter(root)
     else
-      local s = root.querySelector('.tl-filter[data-key="' .. f.key .. '"]')
+      local s = root.querySelector(".tl-filter" .. attrSelector("data-key", f.key))
       local opts = {}
       for i = 0, s.options.length - 1 do
         local o = s.options.item(i)
