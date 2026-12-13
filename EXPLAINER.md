@@ -222,7 +222,7 @@ The board is a widget. Put `${throughline.board()}` on a project page and it dra
 
 Next, `tl.board` makes one column for each distinct column key among the open states. A card goes into the column its state maps to through [`tl.columnOf`](throughline.lua#L367). Each column comes from [`column`](throughline.lua#L1149). It has a head with the state icon, a count, and a list of cards. The Done column is different. It holds the closed tasks, and [`column`](throughline.lua#L1149) folds it inside a `details` element that shows "N closed".
 
-Each card comes from [`card`](throughline.lua#L882). The card is a `details` element. Its summary holds the state icon, the title and the chips, from [`cardChips`](throughline.lua#L868). The chips are the due and scheduled dates, each with an icon the stylesheet draws, and a progress ring when the task has subtasks or a `[progress]` value, from [`progressChip`](throughline.lua#L618). [`dateChips`](throughline.lua#L826) marks a date as overdue when it has passed and as today when it is today, unless the task is closed. The project is not a chip: every card on a board belongs to the board's project. [`projectOf`](throughline.lua#L844) still records it on the card.
+Each card comes from [`card`](throughline.lua#L882). The card is a `details` element. Its summary holds the state icon, the title and the chips, from [`cardChips`](throughline.lua#L868). The chips are the due and scheduled dates, each with an icon the stylesheet draws, and a progress ring when the task has subtasks or a `[progress]` value, from [`progressChip`](throughline.lua#L618). [`dateChips`](throughline.lua#L826) marks a due date as overdue when it has passed and either date as today when it is today, unless the task is closed. A passed scheduled date is left plain. The project is not a chip: every card on a board belongs to the board's project. [`projectOf`](throughline.lua#L844) still records it on the card.
 
 A card's state changes by dragging (below), or anywhere else on the page: from the task list's panel, or from a Focus row. [`tl.syncWidgets`](throughline.lua#L2505) compares each card's `data-state` with the cached state and moves the card when they differ, through [`placeCard`](throughline.lua#L956). That function moves the card element into the column of the new state, updates its icon and attributes, and recounts both columns with [`tl.recount`](throughline.lua#L940). It runs right after Throughline changes a state, and on every tick for changes made elsewhere. [`tl.moveCard`](throughline.lua#L993) is `placeCard` on every card of the task, since one task can show on more than one board, plus the write to the task page.
 
@@ -403,9 +403,9 @@ The Focus list shows every open task in your space, sorted into sections: Overdu
 
 [`focusSection`](throughline.lua#L1839) picks the one section a task belongs to. It checks in this order:
 
-1. Overdue, when the due or scheduled date is before today.
+1. Overdue, when the due date is before today. A scheduled date is when work can start, so a passed one does not make a task overdue.
 2. Doing, when the task's category is `active`.
-3. Today, when the due or scheduled date is today.
+3. Today, when the due date is today or the scheduled date is today or earlier. A task that is already active stopped at step 2, so it stays in Doing.
 4. On hold, when the category is `held`.
 5. Upcoming, when the earlier of the two dates falls within the upcoming window.
 6. Backlog, when the category is `backlog`.
@@ -451,7 +451,7 @@ The bar above the Focus list has five dropdowns and a Reset button: project, sta
 
 A filter is a table with five keys, listed in [`filterKeys`](throughline.lua#L1962). [`encodeFilter`](throughline.lua#L1964) writes it as `key=value` lines. [`decodeFilter`](throughline.lua#L1970) reads those lines back and drops empty values. The widget stores its starting filter in this form, and the browser stores the remembered one in this form.
 
-The state dropdown uses a prefix. `s:DOING` matches one state, and `c:held` matches a category. [`rowMatches`](throughline.lua#L1979) reads the prefix. The when dropdown matches words. [`whenTokens`](throughline.lua#L1880) gives each row the words it qualifies for: `overdue`, `today`, `week` (within 7 days), `month` (within 30 days), or `undated`. A task due tomorrow gets both `week` and `month`. [`rowMatches`](throughline.lua#L1979) tests every key the filter sets, and a row must pass all of them. For the source key, the folder comes from [`folderOf`](throughline.lua#L1872), which returns the top-level folder of a page, or an empty string at the top level.
+The state dropdown uses a prefix. `s:DOING` matches one state, and `c:held` matches a category. [`rowMatches`](throughline.lua#L1979) reads the prefix. The when dropdown matches words. [`whenTokens`](throughline.lua#L1880) gives each row the words it qualifies for: `overdue` (the due date has passed), `today` (due today, or scheduled today or earlier, as in the Today section), `week` (within 7 days), `month` (within 30 days), or `undated`. A task due tomorrow gets both `week` and `month`. [`rowMatches`](throughline.lua#L1979) tests every key the filter sets, and a row must pass all of them. For the source key, the folder comes from [`folderOf`](throughline.lua#L1872), which returns the top-level folder of a page, or an empty string at the top level.
 
 [`tl.applyFocusFilter`](throughline.lua#L2017) reads each dropdown into a filter table. It marks each dropdown that has a value. It hides rows that do not match, updates the count in each section and the total in the header, and hides sections with no rows. It shows the "Nothing matches" message when no row is left. When asked to remember, it stores the filter for this list.
 

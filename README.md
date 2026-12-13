@@ -229,9 +229,9 @@ Every open task in your space, in the order you would want to work through it:
 
 | Section | What goes there |
 | --- | --- |
-| Overdue | the due or scheduled date has passed |
-| Doing | active tasks |
-| Today | due or scheduled today |
+| Overdue | the due date has passed |
+| Doing | active tasks, unless overdue |
+| Today | due today, or scheduled for today or earlier: ready to start |
 | On hold | held tasks |
 | Upcoming | dated within the next 7 days |
 | Later | planned tasks with no date or a later one, folded |

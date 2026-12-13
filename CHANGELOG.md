@@ -9,6 +9,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Changed: only a passed due date makes a task overdue. A task whose
+  scheduled date is today or has passed goes to Today in the Focus list, or
+  stays in Doing when it is active; its scheduled chip is no longer red, and
+  the `when = "overdue"` filter no longer matches it (#16).
 - Fixed: a linked list item such as `- [[Projects/Website]] context` or
   `- [text](url)` was treated as a task by `taskLineIn`, `subtaskBlocks`,
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
