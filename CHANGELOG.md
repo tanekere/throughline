@@ -9,6 +9,14 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Documented the `status` and `showCompleted` options of
+  `throughline.projects()` and a board for another project,
+  `throughline.board("Projects/Name")`, in the README (#19).
+- Fixed: `/task` and Throughline: Make task page wrote at offsets taken
+  before their prompt, so an edit from another client while the prompt was
+  open (Hermes, another tab) made them overwrite other text. They now find
+  the task line again by its content after the prompt, and write nothing if
+  it is gone, changed or appears twice (#42).
 - Fixed: on SilverBullet 3, a write rebuilt the board, the projects overview
   and the Focus list, closing the open card, project card, Done column or
   Focus section and dropping keyboard focus. They are now drawn as the user
@@ -32,6 +40,15 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   page with the wrong neighbours; a card dropped on another project's board
   was added to that project's task list. A task shown on two boards now
   updates on both after a state or date change (#3).
+- Fixed: a Task folder or Project folder setting without a trailing slash
+  made New project create `ProjectsWebsite` and matched unrelated folders
+  such as `ProjectsOld/`. The folders are now trimmed and get the slash
+  added. New project refuses an empty name and names containing `/`, `|`,
+  `[` or `]` (#7).
+- Fixed: deleting a task page deleted the page before making its subtasks
+  tasks of their own, so a failed write lost them. It now makes the subtasks
+  tasks first, then removes the projections, and deletes the page last; if a
+  step fails it stops, keeps the page, and says what was already done (#4).
 
 ## 0.2.0 (2026-11-17)
 

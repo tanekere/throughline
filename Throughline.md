@@ -137,14 +137,14 @@ config.defineCategory {
 }
 
 config.define("throughline.taskFolder", {
-  description = "Folder holding task pages, with a trailing slash.",
+  description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",
   type = "string",
   default = "Tasks/",
   ui = { category = "Throughline", label = "Task folder", priority = 5 },
 })
 
 config.define("throughline.projectFolder", {
-  description = "Folder holding project pages, with a trailing slash.",
+  description = "Folder holding project pages, such as Projects/. The trailing slash is optional.",
   type = "string",
   default = "Projects/",
   ui = { category = "Throughline", label = "Project folder", priority = 4 },
@@ -201,8 +201,24 @@ config.define("throughline.theme", {
   ui = { category = "Throughline", label = "Theme", priority = 6 },
 })
 
-function tl.taskFolder() return config.get("throughline.taskFolder", "Tasks/") end
-function tl.projectFolder() return config.get("throughline.projectFolder", "Projects/") end
+-- A folder setting, trimmed and with its trailing slash, so "Projects" cannot
+-- match ProjectsOld/. These run on every render and tick: the normalised value
+-- is kept until the setting itself changes.
+local function folderSetting(key, default)
+  local raw, value
+  return function()
+    local v = config.get(key, default)
+    if v ~= raw then
+      raw = v
+      value = string.match(tostring(v or ""), "^%s*(.-)%s*$")
+      if value == "" then value = default
+      elseif string.sub(value, -1) ~= "/" then value = value .. "/" end
+    end
+    return value
+  end
+end
+tl.taskFolder = folderSetting("throughline.taskFolder", "Tasks/")
+tl.projectFolder = folderSetting("throughline.projectFolder", "Projects/")
 function tl.states() return config.get("throughline.states", {}) end
 function tl.projectStatuses() return config.get("throughline.projectStatuses", {}) end
 function tl.updateDays() return config.get("throughline.updateDays", 7) end
@@ -1973,8 +1989,17 @@ end
 -- Throughline: New project, and the overview's New project button
 function tl.newProject()
   local name = editor.prompt("New project name", "")
-  if not name or trim(name) == "" then return end
-  local page = tl.projectFolder() .. trim(name)
+  if not name then return end
+  name = trim(name)
+  if name == "" then
+    editor.flashNotification("Give the project a name", "error")
+    return
+  end
+  if string.find(name, "[/|%[%]]") then
+    editor.flashNotification("A project name cannot contain / | [ or ]", "error")
+    return
+  end
+  local page = tl.projectFolder() .. name
   if pageExists(page) then
     editor.flashNotification(page .. " already exists", "error")
     return
@@ -2959,6 +2984,48 @@ local function indentOf(line)
   return #(string.match(line, "^(%s*)") or "")
 end
 
+-- Where the whole lines `want`, at offset `from` of `before`, are in `now`:
+-- still at `from` if nothing above them changed, else at their only
+-- occurrence. nil when they are gone or there are several.
+local function lineSpan(before, now, from, want)
+  local n = #want
+  local function whole(p)
+    return string.sub(now, p, p + n - 1) == want
+      and (p == 1 or string.sub(now, p - 1, p - 1) == "\n")
+      and (p + n > #now or string.sub(now, p + n, p + n) == "\n")
+  end
+  if string.sub(now, 1, from) == string.sub(before, 1, from) and whole(from + 1) then
+    return from, from + n
+  end
+  local found
+  local p = 1
+  while p <= #now + 1 do
+    if whole(p) then
+      if found then return nil end
+      found = p
+    end
+    local e = string.find(now, "\n", p, true)
+    if not e then break end
+    p = e + 1
+  end
+  if not found then return nil end
+  return found - 1, found - 1 + n
+end
+
+-- A prompt lets the page change under it: another client's edit merges into
+-- the editor while it is open. So offsets read before a prompt are found
+-- again in the current text before anything is written at them. Returns
+-- the fresh from, to and the current text, or nil after saying why.
+local function relocate(before, from, to)
+  local now = editor.getText()
+  local f, t = lineSpan(before, now, from, string.sub(before, from + 1, to))
+  if not f then
+    editor.flashNotification("The page changed while you were typing and the task line could not be found again. Nothing was changed.", "error")
+    return nil
+  end
+  return f, t, now
+end
+
 -- The task under the cursor and everything nested below it.
 local function blockAt(text, cursor)
   local ls, pos = {}, 0
@@ -3007,7 +3074,8 @@ end
 -- promotion: the new page records `partOf` its parent.
 function tl.makeTaskPage()
   local page = editor.getCurrentPage()
-  local b = blockAt(editor.getText(), editor.getCursor())
+  local before = editor.getText()
+  local b = blockAt(before, editor.getCursor())
   if not b then
     editor.flashNotification("Put the cursor on a task first", "error")
     return
@@ -3046,9 +3114,23 @@ function tl.makeTaskPage()
   local body = TASK_PAGE_FRONTMATTER .. table.concat(b.lines, "\n") .. "\n"
   local promoted = b.nested and startsWith(page, folder)
   if promoted then body = body .. "\n[partOf: [[" .. page .. "]]]\n" end
+  -- find the block again after the prompt: unchanged, and no new subtask
+  local from, to, now = relocate(before, b.from, b.to)
+  if not from then return end
+  local again = blockAt(now, from)
+  if not again or again.to ~= to then
+    editor.flashNotification("The task changed while you were typing. Nothing was changed.", "error")
+    return
+  end
   space.writePage(target, body)
+  -- and once more, for an edit that arrived while the page was written
+  from, to = relocate(now, from, to)
+  if not from then
+    editor.flashNotification("Created " .. target .. ", but the task line moved meanwhile: replace it with a link to the page by hand", "error")
+    return
+  end
   local projection = "- [[" .. target .. "|" .. alias .. "]]"
-  editor.replaceRange(b.from, b.to, b.indent .. projection)
+  editor.replaceRange(from, to, b.indent .. projection)
   if project and project ~= page and pageExists(project) then
     local ls = splitLines(tl.read(project))
     appendToList(ls, projection)
@@ -3124,8 +3206,9 @@ local function subtaskBlocks(text)
 end
 
 -- Make each subtask block a task page of its own, linked to `project` and
--- listed on the project page, as Make task page would.
-local function promoteSubtasks(blocks, project)
+-- listed on the project page, as Make task page would. Each write that
+-- succeeds is noted in `done`, so a caller can say what happened if one throws.
+local function promoteSubtasks(blocks, project, done)
   local folder = tl.taskFolder()
   local projections = {}
   for _, b in ipairs(blocks) do
@@ -3136,12 +3219,14 @@ local function promoteSubtasks(blocks, project)
     local target = folder .. tl.slugFor(b.title)
     space.writePage(target, TASK_PAGE_FRONTMATTER .. table.concat(lines, "\n") .. "\n")
     tl.noteState(target, string.match(lines[1], "^[-*] %[([^%]]*)%]"))
+    table.insert(done, "created " .. target)
     table.insert(projections, "- [[" .. target .. "|" .. b.title .. "]]")
   end
   if project and #projections > 0 and pageExists(project) then
     local ls = splitLines(tl.read(project))
     for _, pr in ipairs(projections) do appendToList(ls, pr) end
     tl.write(project, table.concat(ls, "\n") .. "\n")
+    table.insert(done, "listed them on " .. project)
   end
 end
 
@@ -3216,19 +3301,39 @@ function tl.deleteTaskPage(target)
     if projections ~= "" then msg = msg .. "\n\nThis also removes " .. projections end
     if not editor.confirm(msg, { destructive = true }) then return end
   end
-  for _, p in ipairs(pages) do
-    local text = string.gsub("\n" .. tl.read(p.page), pattern, "")
-    tl.write(p.page, string.sub(text, 2))
+  -- the work that loses nothing comes first and the page goes last, so a
+  -- failed write stops the delete while the page and its subtasks still exist
+  local done = {}
+  local function stopped(err)
+    local msg = "Did not delete " .. target .. ": " .. tostring(err) .. ". The page is still there" ..
+      (#blocks > 0 and ", with its subtasks." or ".")
+    if #done > 0 then msg = msg .. " Already done: " .. table.concat(done, ", ") .. "." end
+    if keep and #done > 0 then
+      msg = msg .. " The new task pages stay; remove them before deleting again, or it makes -2 copies."
+    end
+    editor.flashNotification(msg, "error")
   end
-  if editor.getCurrentPage() == target then editor.navigate("index") end
+  if keep then
+    local ok, err = pcall(promoteSubtasks, blocks, project, done)
+    if not ok then return stopped(err) end
+  end
+  for _, p in ipairs(pages) do
+    local ok, err = pcall(function()
+      local text = string.gsub("\n" .. tl.read(p.page), pattern, "")
+      tl.write(p.page, string.sub(text, 2))
+    end)
+    if not ok then return stopped(err) end
+    table.insert(done, "removed its projection(s) on " .. p.page)
+  end
+  local here = editor.getCurrentPage() == target
+  if here then editor.navigate("index") end
   -- the deletion reaches the server with the next sync, not instantly
   local ok, err = pcall(space.deletePage, target)
   if not ok then
-    editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err), "error")
-    return
+    if here then editor.navigate(target) end
+    return stopped(err)
   end
   tl.noteState(target, nil)
-  if keep then promoteSubtasks(blocks, project) end
   editor.flashNotification("Deleted " .. target .. (keep and (", kept " .. #blocks .. " subtask(s) as tasks") or ""))
 end
 
@@ -3259,14 +3364,19 @@ slashCommand.define {
       body = string.match(rest, "^[-*]%s+(.*)$") or ((rest == "-" or rest == "*") and "" or rest)
     end
     body = trim(body)
+    local from, to = line.from, line.to
     if body == "" then
+      local before = editor.getText()
       body = editor.prompt("New task", "")
       if not body or trim(body) == "" then return end
       body = trim(body)
+      -- the line may have moved while the prompt was open
+      from, to = relocate(before, from, to)
+      if not from then return end
     end
     local task = indent .. "- [" .. state .. "] " .. body
-    editor.replaceRange(line.from, line.to, task)
-    editor.moveCursor(line.from + #task)
+    editor.replaceRange(from, to, task)
+    editor.moveCursor(from + #task)
     throughline.makeTaskPage()
   end,
 }
