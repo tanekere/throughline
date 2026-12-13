@@ -60,6 +60,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   colours key off `data-sb-scheme`; `index.links` and `data-theme` are
   deprecated in 3.0. The README describes installing, updating and settings on
   3.0 (`Workbench: Libraries`, `Library/Config`) (#35).
+- Tests: unit tests in plain Lua for the helpers that read and rewrite page
+  text (`luajit tests/run.lua`), and a browser smoke test that checks the
+  widgets render in a real SilverBullet (`node dev/smoke.mjs <url>`). The
+  library's local helpers are listed on `throughline._test` for them (#13).
 
 ## 0.2.0 (2026-11-17)
 

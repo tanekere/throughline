@@ -3392,3 +3392,16 @@ slashCommand.define {
     attrSnippet("blockedBy", "[[" .. choice.page .. "]]", false)
   end,
 }
+
+-- Local helpers, for the unit tests in tests/. Built once when the file
+-- loads; nothing here runs on a render or a tick.
+tl._test = {
+  escapePattern = escapePattern, attrSelector = attrSelector,
+  folderSetting = folderSetting, splitLines = splitLines,
+  dayNumber = dayNumber, isoOf = isoOf, addDays = addDays,
+  weekStart = weekStart, daysAgo = daysAgo, ago = ago,
+  minutesOf = minutesOf, fmtMinutes = fmtMinutes,
+  taskLineIn = taskLineIn, linkTarget = linkTarget,
+  frontmatterSet = frontmatterSet, focusSection = focusSection,
+  blockAt = blockAt, subtaskBlocks = subtaskBlocks,
+}

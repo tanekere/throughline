@@ -1,0 +1,145 @@
+-- A stand-in for the SilverBullet globals throughline.lua touches: enough to
+-- load the file, and an in-memory space so the functions that read and write
+-- pages can be tested through their own interface.
+--
+-- What it fakes:
+--   config      define() records defaults; get() returns fake.config[key],
+--               else the defined default, else the given default
+--   space       pages live in fake.pages: name -> text
+--   editor      the open page is fake.current (none by default); confirm()
+--               answers fake.confirm, prompt() fake.prompt; notifications go
+--               to fake.notes
+--   query       query[[...]] in Space Lua is query syntax; plain Lua reads it
+--               as a call with the query text. index.links() is computed from
+--               fake.pages; index.tasks() returns fake.tasks
+--   js.window   CSS.escape (the ASCII part of the CSS spec) and
+--               performance.now(); everything else is a sink that accepts any
+--               field access or call
+-- Everything else (dom, widget, event, command, ...) is the same sink.
+
+local fake = {}
+
+local sink
+sink = setmetatable({}, {
+  __index = function() return sink end,
+  __call = function() return sink end,
+})
+
+-- CSS.escape from https://drafts.csswg.org/cssom/#serialize-an-identifier,
+-- for ASCII; other bytes pass through unchanged.
+local function cssEscape(s)
+  s = tostring(s)
+  local out = {}
+  for i = 1, #s do
+    local c = string.sub(s, i, i)
+    local b = string.byte(c)
+    if b == 0 then
+      out[#out + 1] = "\239\191\189"
+    elseif (b >= 1 and b <= 31) or b == 127
+      or (i == 1 and c:match("%d"))
+      or (i == 2 and c:match("%d") and string.sub(s, 1, 1) == "-") then
+      out[#out + 1] = string.format("\\%x ", b)
+    elseif i == 1 and c == "-" and #s == 1 then
+      out[#out + 1] = "\\-"
+    elseif b >= 128 or c == "-" or c == "_" or c:match("%w") then
+      out[#out + 1] = c
+    else
+      out[#out + 1] = "\\" .. c
+    end
+  end
+  return table.concat(out)
+end
+
+local defaults = {}
+
+-- Clear the space, the settings and the notes between tests.
+function fake.reset()
+  fake.pages = {}
+  fake.config = {}
+  fake.tasks = {}
+  fake.current = nil
+  fake.confirm = true
+  fake.prompt = nil
+  fake.notes = {}
+  fake.deleted = {}
+  local tl = rawget(_G, "throughline")
+  if tl then
+    tl.stateMap, tl.dueMap, tl.titleMap, tl.stateCache = nil, nil, nil, nil
+    tl.pending, tl.pendingDue = {}, {}
+  end
+end
+
+local function links()
+  local out = {}
+  for page, text in pairs(fake.pages) do
+    for target in string.gmatch(text, "%[%[([^%]|]+)") do
+      out[#out + 1] = { page = page, toPage = target }
+    end
+  end
+  return out
+end
+
+function fake.install()
+  fake.reset()
+  table.unpack = table.unpack or unpack -- LuaJIT has only unpack
+
+  config = {
+    defineCategory = function() end,
+    define = function(key, spec) defaults[key] = spec.default end,
+    get = function(key, default)
+      local v = fake.config[key]
+      if v ~= nil then return v end
+      if defaults[key] ~= nil then return defaults[key] end
+      return default
+    end,
+  }
+
+  space = {
+    readPage = function(name)
+      local t = fake.pages[name]
+      if t == nil then error("Not found: " .. name) end
+      return t
+    end,
+    writePage = function(name, text) fake.pages[name] = text end,
+    getPageMeta = function(name)
+      if fake.pages[name] == nil then error("Not found: " .. name) end
+      return { name = name }
+    end,
+    deletePage = function(name)
+      fake.pages[name] = nil
+      table.insert(fake.deleted, name)
+    end,
+  }
+
+  editor = setmetatable({
+    getCurrentPage = function() return fake.current end,
+    getText = function() return fake.pages[fake.current] end,
+    setText = function(text) fake.pages[fake.current] = text end,
+    confirm = function() return fake.confirm end,
+    prompt = function() return fake.prompt end,
+    flashNotification = function(msg, kind) table.insert(fake.notes, { msg = msg, kind = kind }) end,
+    navigate = function(page) fake.current = page end,
+  }, { __index = sink })
+
+  query = function(q)
+    if string.find(q, "index.links()", 1, true) then return links() end
+    if string.find(q, "index.tasks()", 1, true) then return fake.tasks end
+    error("fake query does not know: " .. q)
+  end
+
+  js = {
+    window = setmetatable({
+      CSS = { escape = cssEscape },
+      performance = { now = function() return os.clock() * 1000 end },
+    }, { __index = sink }),
+    new = sink,
+    tojs = function(v) return v end,
+  }
+
+  for _, name in ipairs({ "event", "command", "slashCommand", "taskState",
+                          "clientStore", "view", "widget", "dom" }) do
+    _G[name] = sink
+  end
+end
+
+return fake
