@@ -173,6 +173,19 @@ The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
 rewrites that list. Task pages the list leaves out follow, earliest due first.
 
+A board can show another project, so it can sit on any page:
+
+```markdown
+${throughline.board("Projects/Website")}
+```
+
+| Argument | Values |
+| --- | --- |
+| `project` | a project page's full name; leave it out for the page the board is on |
+
+New task and dragging write to that project's page, not the page the board is
+on.
+
 ## Projects overview
 
 ```markdown
@@ -192,6 +205,18 @@ due date, time logged and last activity. Click the name to open the project.
 
 If the page holding the overview links to projects, the cards follow that
 order. Otherwise they sort by next due date.
+
+The overview takes two options:
+
+```markdown
+${throughline.projects { status = { "active", "planned" } }}
+${throughline.projects { showCompleted = true }}
+```
+
+| Key | Values |
+| --- | --- |
+| `status` | a status, such as `"paused"`, or a list of them; only those sections show. Use the `status` name from [the project statuses](#settings), not its label |
+| `showCompleted` | `true` shows Done and Dropped when the page opens |
 
 ### Updates and health
 
@@ -294,8 +319,8 @@ Run Configuration: Open and find the Throughline section.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Theme | native | native follows your SilverBullet theme: the same cards and panels, in its colours, light or dark. lineish has a palette of its own, after Linear |
-| Task folder | `Tasks/` | where task pages go |
-| Project folder | `Projects/` | where New project puts projects |
+| Task folder | `Tasks/` | where task pages go; `Tasks` works too |
+| Project folder | `Projects/` | where New project puts projects; `Projects` works too |
 | Update cadence (days) | 7 | when an active project's health goes stale; twice this and it says Update missing |
 | Upcoming (days) | 7 | how far ahead Focus's Upcoming section looks |
 
