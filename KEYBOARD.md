@@ -122,7 +122,8 @@ screen; with two on one page, the command asks which.
 Palette, then "Throughline: Delete task page", on the task page or with the
 cursor on a projection. Read the window: it says which projections go with it.
 Ok is focused and red, so Enter deletes. When the task has subtasks, a first
-window asks whether they become tasks of their own or are deleted too.
+window asks whether they become tasks of their own or are deleted too. Undo,
+in the notification that follows, brings it back.
 
 ## Vim mode
 

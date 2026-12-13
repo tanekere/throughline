@@ -29,7 +29,8 @@
 --   Changes made elsewhere reach a widget the same way, through that rebuild.
 -- * The index is the source for reading, but positions and fields in it can
 --   lag behind the text. Every write therefore re-reads the page and checks
---   that the line it is about to change is the one it expects, and states
+--   that the line it is about to change is the one it expects (for task
+--   states, SilverBullet's object.update makes that check), and states
 --   Throughline just wrote are remembered until the index shows them.
 --
 -- Everything public hangs off the global `throughline` table (`tl` here), so
@@ -485,6 +486,63 @@ function tl.write(page, text)
   end
 end
 
+-- Run a write. `fn` reads the page itself and returns what its caller needs,
+-- or nil and why it wrote nothing. An error (a failed write, or
+-- object.update's "object moved" when the page changed between reading and
+-- writing) comes back as nil and the reason; "object moved" first gets one
+-- more try on the new text.
+local function attempt(fn)
+  for _ = 1, 2 do
+    local ok, a, b = pcall(fn)
+    if ok then return a, b end
+    local why = tostring(a)
+    if not string.find(why, "object moved", 1, true) then return nil, why end
+  end
+  return nil, "The page kept changing. Nothing was changed."
+end
+
+-- Report a write that failed: in a notification, and on the control `el`
+-- that made it, which gets an outline and the reason as its tooltip until
+-- it is used again or the widget is drawn again.
+function tl.failed(el, why)
+  editor.flashNotification(why, "error")
+  if not el then return end
+  if not el.getAttribute("data-tl-failed") then
+    el.setAttribute("data-tl-title", el.getAttribute("title") or "")
+  end
+  el.setAttribute("data-tl-failed", "1")
+  el.setAttribute("title", why)
+end
+
+-- the control `el` worked this time: take the failure off it
+function tl.clearFailed(el)
+  if not el or not el.getAttribute("data-tl-failed") then return end
+  local title = el.getAttribute("data-tl-title") or ""
+  el.removeAttribute("data-tl-failed")
+  el.removeAttribute("data-tl-title")
+  if title ~= "" then el.setAttribute("title", title) else el.removeAttribute("title") end
+end
+
+-- Say what a widget just changed on another page, with an Undo button that
+-- runs `undo` (which writes the old value back) while the notification
+-- shows. A change to the open page needs neither: it is in front of you,
+-- and Ctrl+Z undoes it.
+local UNDO_MS = 8000
+local function changed(msg, undo)
+  editor.flashNotification(msg, "info", {
+    timeout = UNDO_MS,
+    actions = { { name = "Undo", run = function() undo() end } },
+  })
+end
+
+-- Write `state` into the task that starts at offset `pos` of `page` (its "-"
+-- or "*"). object.update parses the page again and writes only if a task in
+-- state `old` still starts there, so a stale offset fails instead of
+-- changing another line. On the open page it is one undoable edit.
+local function writeState(page, pos, old, state)
+  object.update({ page = page, ref = page .. "@" .. pos, tag = "task", state = old }, { state = state })
+end
+
 -- task text without attributes and links, for titles, aliases and slugs
 function tl.plainText(text)
   text = text or ""
@@ -500,6 +558,25 @@ end
 -- What a new task page starts with: task pages stay out of the page tree, as
 -- the projects are where they show.
 local TASK_PAGE_FRONTMATTER = "---\npageDecoration:\n  tree:\n    hide: true\n---\n"
+
+-- Write a new task page `name` holding `body`: its task line and anything
+-- under it. object.createPage refuses a name taken since it was chosen,
+-- where space.writePage would write over that page.
+local function createTaskPage(name, body)
+  object.createPage(name, {}, TASK_PAGE_FRONTMATTER .. body)
+end
+
+-- The text typed for a new task, trimmed, or nil: blank, or nothing left
+-- once its links and attributes are taken out, which is said.
+local function newTaskText(text)
+  if not text or trim(text) == "" then return nil end
+  text = trim(text)
+  if tl.plainText(text) == "" then
+    editor.flashNotification("Give the task some text first", "error")
+    return nil
+  end
+  return text
+end
 
 -- The pattern matching a link to a project page, capturing the page name.
 local function projectLinkPattern()
@@ -522,6 +599,9 @@ end
 tl.pending = tl.pending or {}
 -- the same for due dates set from the task form: page -> { due, at }
 tl.pendingDue = tl.pendingDue or {}
+-- Task pages deleted moments ago, whose page goes once its Undo is no
+-- longer offered: page -> true. The widgets leave them out meanwhile.
+tl.deleting = tl.deleting or {}
 
 local function pendingState(page, indexed)
   local p = tl.pending[page]
@@ -540,8 +620,10 @@ end
 function tl.sources(project)
   local folder = tl.taskFolder()
   local first = {}
+  -- task pages being deleted (see tl.deleteTaskPage); usually none
+  local gone = next(tl.deleting) and tl.deleting or {}
   for _, t in ipairs(query[[from index.tasks() where not _.parent]]) do
-    if startsWith(t.page, folder) then
+    if startsWith(t.page, folder) and not gone[t.page] then
       local seen = first[t.page]
       if not seen or t.pos < seen.pos then first[t.page] = t end
     end
@@ -607,51 +689,66 @@ function tl.taskAttrs(page)
 end
 
 -- Set the state of a task page's task: the first task line on the page.
-function tl.setTaskPageState(page, state)
-  local text = tl.read(page)
-  local s = taskLineIn(text)
-  if not s then
-    editor.flashNotification("No task found on " .. page, "error")
-    return
-  end
-  local open = string.find(text, "[", s, true)
-  local close = string.find(text, "]", open + 1, true)
-  tl.write(page, string.sub(text, 1, open) .. state .. string.sub(text, close))
-  tl.noteState(page, state)
+-- Returns the state it had, or nil and why nothing was written. With
+-- `expect`, it writes only while the task is still in that state (an Undo).
+function tl.setTaskPageState(page, state, expect)
+  local old, why = attempt(function()
+    local text = tl.read(page)
+    local s, e = taskLineIn(text)
+    if not s then return nil, "No task found on " .. page end
+    local cur = string.match(string.sub(text, s, e), "^[-*] %[([^%]]*)%]")
+    if expect and cur ~= expect then return nil, page .. " has changed since. Nothing was changed." end
+    if cur ~= state then writeState(page, s - 1, cur, state) end
+    return cur
+  end)
+  if old then tl.noteState(page, state) end
+  return old, why
 end
 
 -- Set attribute `key` on a task page's task to `value`, writing
 -- `[key: value]` at the end of the task line, or replacing the one there.
--- An empty or nil value removes the attribute.
-function tl.setTaskAttr(page, key, value)
-  local text = tl.read(page)
-  local s, e = taskLineIn(text)
-  if not s then
-    editor.flashNotification("No task found on " .. page, "error")
-    return
-  end
-  local line = string.sub(text, s, e)
-  local set = value ~= nil and tostring(value) ~= ""
-  local new
-  if string.find(line, "%[" .. key .. ":") then
+-- An empty or nil value removes the attribute. Returns the value it had
+-- (a link value whole, "[[Tasks/b|B]]"; false when it had none), or nil and
+-- why nothing was written. With `expect` (a value, or false for none), it
+-- writes only while the attribute still has that value (an Undo).
+--
+-- Not object.update: it writes a date as [due: "2026-12-31"], a link as an
+-- escaped string that is no longer a link, and collapses double spaces in
+-- the rest of the task's text.
+function tl.setTaskAttr(page, key, value, expect)
+  local old, why = attempt(function()
+    local text = tl.read(page)
+    local s, e = taskLineIn(text)
+    if not s then return nil, "No task found on " .. page end
+    local line = string.sub(text, s, e)
     -- a link value ends in "]]]", any other value at the first "]"
-    local replacement = set and (" [" .. key .. ": " .. value .. "]") or ""
-    local n
-    new, n = string.gsub(line, "%s*%[" .. key .. ":%s*%[%[[^%]]*%]%]%]", function() return replacement end, 1)
-    if n == 0 then
-      new = string.gsub(line, "%s*%[" .. key .. ":%s*[^%]]*%]", function() return replacement end, 1)
+    local linkPat = "%s*%[" .. key .. ":%s*(%[%[[^%]]*%]%])%]"
+    local plainPat = "%s*%[" .. key .. ":%s*([^%]]-)%s*%]"
+    local cur = string.match(line, linkPat) or string.match(line, plainPat) or false
+    if expect ~= nil and cur ~= expect then return nil, page .. " has changed since. Nothing was changed." end
+    local set = value ~= nil and tostring(value) ~= ""
+    local new
+    if cur then
+      local replacement = set and (" [" .. key .. ": " .. value .. "]") or ""
+      local n
+      new, n = string.gsub(line, linkPat, function() return replacement end, 1)
+      if n == 0 then
+        new = string.gsub(line, plainPat, function() return replacement end, 1)
+      end
+    elseif set then
+      new = line .. " [" .. key .. ": " .. value .. "]"
+    else
+      return cur
     end
-  elseif set then
-    new = line .. " [" .. key .. ": " .. value .. "]"
-  else
-    return
-  end
-  tl.write(page, string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1))
-  if key == "due" then
-    local due = set and tostring(value) or false
+    tl.write(page, string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1))
+    return cur
+  end)
+  if old ~= nil and key == "due" then
+    local due = (value ~= nil and tostring(value) ~= "") and tostring(value) or false
     tl.pendingDue[page] = { due = due, at = clock() }
     if tl.dueMap then tl.dueMap[page] = due end
   end
+  return old, why
 end
 
 ---------------------------------------------------------------------------
@@ -726,8 +823,9 @@ end
 
 -- One button per configured state, the current one marked. Used by the task
 -- panel and by an open board card, where it is the way to change a state
--- without dragging (touch screens, keyboards). `onPick(state)` does the
--- writing.
+-- without dragging (touch screens, keyboards). `onPick(state, button)` does
+-- the writing and returns true when it worked; only then is the button
+-- marked.
 local function stateButtons(current, onPick)
   local buttons = {}
   for _, st in ipairs(tl.states()) do
@@ -738,8 +836,8 @@ local function stateButtons(current, onPick)
       ["data-state"] = state,
       onclick = function(e)
         e.preventDefault()
-        onPick(state)
-        tl.markStateButtons(e.target.closest(".tl-pop-states"), state)
+        local b = e.target.closest(".tl-pop-state")
+        if onPick(state, b) then tl.markStateButtons(b.closest(".tl-pop-states"), state) end
       end,
       dom.span { class = "tl-icon", ["data-tl-state"] = shownState(state) },
       st.label,
@@ -758,19 +856,56 @@ function tl.markStateButtons(el, state)
   end
 end
 
+-- What a notification says after an attribute change from the form.
+local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocked by" }
+local function attrMessage(key, value)
+  local name = attrNames[key] or key
+  if value == nil or value == "" then return name .. " cleared" end
+  if key == "due" or key == "scheduled" then return name .. " set to " .. shortDate(value) end
+  if key == "progress" then return name .. " set to " .. value .. "%" end
+  if key == "blockedBy" then return "Blocked by " .. tl.titleOf(linkTarget(value)) end
+  return name .. " set to " .. value
+end
+
+-- Undo an attribute change: write `old` back (false: take it out) while the
+-- task still has `now`, the value the change wrote (false: none).
+function tl.undoAttr(page, key, old, now)
+  local back, why = tl.setTaskAttr(page, key, old or nil, now)
+  if back == nil then return tl.failed(nil, "Could not undo: " .. why) end
+  -- an open panel on this task would show the undone value
+  if tl.popoverPage == page then tl.closePopover() end
+  tl.refreshCard(page)
+  tl.refreshStates()
+end
+
 local function attrForm(page, attrs, subs, onChange)
-  local function changed(key, value)
-    tl.setTaskAttr(page, key, value)
+  -- Write one attribute from control `el`. When the write fails, `revert`
+  -- puts the field back and the control says why; when it works on another
+  -- page than the open one, a notification offers to undo it.
+  local function write(key, value, el, revert)
+    local old, why = tl.setTaskAttr(page, key, value)
+    if old == nil then
+      if revert then revert() end
+      tl.failed(el, why)
+      return
+    end
+    tl.clearFailed(el)
+    local now = (value ~= nil and value ~= "") and value or false
+    attrs[key] = now and (key == "blockedBy" and linkTarget(now) or now) or nil
     if onChange then onChange(key, value) end
+    if old ~= now and page ~= editor.getCurrentPage() then
+      changed(attrMessage(key, value), function() tl.undoAttr(page, key, old, now) end)
+    end
   end
   local function dateRow(key, label)
     local input
+    local function revert() input.value = attrs[key] or "" end
     input = dom.input {
       type = "date",
       class = "tl-date",
       ["data-key"] = key,
       value = attrs[key] or "",
-      onchange = function(e) changed(key, e.target.value) end,
+      onchange = function(e) write(key, e.target.value, input, revert) end,
     }
     return dom.label {
       class = "tl-attr",
@@ -782,22 +917,28 @@ local function attrForm(page, attrs, subs, onChange)
         onclick = function(e)
           e.preventDefault()
           input.value = ""
-          changed(key, nil)
+          write(key, nil, e.target, revert)
         end,
         "×",
       },
     }
   end
   local auto = taskProgress(nil, subs)
+  local shown, range
+  -- the slider and its label for the progress in attrs
+  local function showProgress()
+    local pct = taskProgress(attrs.progress, subs) or 0
+    range.value = tostring(pct)
+    shown.textContent = attrs.progress and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set")
+  end
   local pct = taskProgress(attrs.progress, subs) or 0
-  local shown
   shown = dom.span { class = "tl-attr-value", attrs.progress and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set") }
-  local range = dom.input {
+  range = dom.input {
     type = "range", min = "0", max = "100", step = "5", value = tostring(pct),
     class = "tl-range",
     ["data-key"] = "progress",
     oninput = function(e) shown.textContent = e.target.value .. "%" end,
-    onchange = function(e) changed("progress", e.target.value) end,
+    onchange = function(e) write("progress", e.target.value, range, showProgress) end,
   }
   -- Blocked by: another task page, chosen from the open ones
   -- shown as a link to the blocking task; "nothing" when there is none
@@ -815,6 +956,10 @@ local function attrForm(page, attrs, subs, onChange)
       blockerName.classList.add("tl-blocker-none")
     end
   end
+  local function revertBlocker()
+    local b = attrs.blockedBy
+    showBlocker(b, b and tl.titleOf(b))
+  end
   blockerName = dom.a {
     class = "tl-attr-value tl-blocker",
     onclick = function(e)
@@ -826,6 +971,7 @@ local function attrForm(page, attrs, subs, onChange)
   showBlocker(blocker, blocker and tl.titleOf(blocker))
   local function chooseBlocker(e)
     e.preventDefault()
+    local button = e.target
     local rows = openTaskRows(page)
     -- the picker is outside the panel; keep the panel open while it shows
     tl.picking = true
@@ -835,7 +981,7 @@ local function attrForm(page, attrs, subs, onChange)
     js.window.setTimeout(function() tl.picking = false end, 400)
     if not choice then return end
     showBlocker(choice.page, choice.name)
-    changed("blockedBy", "[[" .. choice.page .. "]]")
+    write("blockedBy", "[[" .. choice.page .. "]]", button, revertBlocker)
   end
   -- a div, not a label: a click on a label's text would press its first button
   local blockedRow = dom.div {
@@ -849,7 +995,7 @@ local function attrForm(page, attrs, subs, onChange)
       onclick = function(e)
         e.preventDefault()
         showBlocker(nil)
-        changed("blockedBy", nil)
+        write("blockedBy", nil, e.target, revertBlocker)
       end,
       "×",
     },
@@ -871,7 +1017,7 @@ local function attrForm(page, attrs, subs, onChange)
           e.preventDefault()
           range.value = tostring(auto or 0)
           shown.textContent = auto and (auto .. "% · subtasks") or "not set"
-          changed("progress", nil)
+          write("progress", nil, e.target, showProgress)
         end,
         "×",
       },
@@ -988,10 +1134,9 @@ local function card(t, now, subs)
       filled = true
       local slot = e.target.querySelector(".tl-card-notes")
       -- the state, for changing it without a drag: the card moves at once
-      slot.appendChild(stateButtons(e.target.getAttribute("data-state"), function(state)
+      slot.appendChild(stateButtons(e.target.getAttribute("data-state"), function(state, button)
         noteUsed(page, ".tl-pop-state" .. attrSelector("data-state", state))
-        tl.moveCard(page, state)
-        tl.refreshStates()
+        return tl.changeState(page, state, button)
       end))
       -- after a date or progress change, redraw the card's chips in place
       slot.appendChild(attrForm(page, tl.taskAttrs(page), subs, function(key)
@@ -1082,11 +1227,43 @@ function tl.refreshCard(page)
 end
 
 -- Move every card of `page` to its state's column at once, then write the
--- task page.
-function tl.moveCard(page, state)
+-- task page; with `expect`, only while the task is in that state (an Undo).
+-- When the write fails the cards go back and control `el` says why. Returns
+-- the state the task had, or nil.
+function tl.moveCard(page, state, el, expect)
   local cards = js.window.document.querySelectorAll(".tl-card" .. attrSelector("data-page", page))
-  for i = 0, cards.length - 1 do placeCard(cards.item(i), state) end
-  tl.setTaskPageState(page, state)
+  local was = {}
+  for i = 0, cards.length - 1 do
+    was[i] = cards.item(i).getAttribute("data-state")
+    placeCard(cards.item(i), state)
+  end
+  local old, why = tl.setTaskPageState(page, state, expect)
+  if not old then
+    for i = 0, cards.length - 1 do placeCard(cards.item(i), was[i]) end
+    tl.failed(el, why)
+    return nil
+  end
+  tl.clearFailed(el)
+  tl.refreshStates()
+  return old
+end
+
+-- Give task page `page` the state `state` from widget control `el`: the
+-- cards move at once, and when the page is not the open one a notification
+-- offers to undo it. Returns true when it was written.
+function tl.changeState(page, state, el)
+  local old = tl.moveCard(page, state, el)
+  if not old then return false end
+  if old ~= state and page ~= editor.getCurrentPage() then
+    changed("Moved to " .. tl.labelOf(state), function() tl.undoState(page, old, state) end)
+  end
+  return true
+end
+
+-- Undo a state change: `old` back, while the task is still in `state`.
+function tl.undoState(page, old, state)
+  if not tl.moveCard(page, old, nil, state) then return end
+  if tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
 end
 
 -- the order in which the project page lists its task projections
@@ -1122,18 +1299,23 @@ local function appendToList(lines, projection)
 end
 
 -- Move a projection in the project page's list to just before `beforePage`,
--- else just after `afterPage`, else to the end of the list.
+-- else just after `afterPage`, else to the end of the list. Returns the
+-- projections that were just after and just before it (false for none), so
+-- that the same call with those puts it back; nil when it was not listed.
 function tl.reorder(project, page, alias, beforePage, afterPage)
   local ls = splitLines(tl.read(project))
+  local pattern = "^%s*[-*] %[%[(" .. escapePattern(tl.taskFolder()) .. "[^%]|]+)"
   local function find(p)
     if not p then return nil end
-    local pattern = "^%s*[-*] %[%[" .. escapePattern(p) .. "[|%]]"
+    local pat = "^%s*[-*] %[%[" .. escapePattern(p) .. "[|%]]"
     for i, l in ipairs(ls) do
-      if string.match(l, pattern) then return i end
+      if string.match(l, pat) then return i end
     end
   end
   local at = find(page)
   if not beforePage and not afterPage and at then return end
+  local wasBefore = at and (string.match(ls[at + 1] or "", pattern) or false)
+  local wasAfter = at and (string.match(ls[at - 1] or "", pattern) or false)
   local moved = at and table.remove(ls, at) or ("- [[" .. page .. "|" .. (alias or page) .. "]]")
   local i = find(beforePage)
   if not i then
@@ -1142,6 +1324,7 @@ function tl.reorder(project, page, alias, beforePage, afterPage)
   end
   if i then table.insert(ls, i, moved) else appendToList(ls, moved) end
   tl.write(project, table.concat(ls, "\n") .. "\n")
+  if at then return wasBefore, wasAfter end
 end
 
 -- Drag and drop. While a card is dragged over a column, a marker line shows
@@ -1177,7 +1360,9 @@ end
 -- Land the dragged card `page` at the marker in column `columnKey`, element
 -- `col`. Everything is looked up on col's board: a page can show several
 -- boards, and the same card on more than one. A card from another board is
--- not taken.
+-- not taken. When a write fails the card goes back to where it was; when it
+-- changed another page than the open one, a notification offers to undo
+-- the move.
 function tl.dropCard(page, columnKey, project, col)
   local board = col.closest(".tl-board")
   local el = board.querySelector(".tl-card" .. attrSelector("data-page", page))
@@ -1186,6 +1371,7 @@ function tl.dropCard(page, columnKey, project, col)
   el.classList.remove("tl-dragging")
   local fromCol = el.closest(".tl-col")
   local fromKey = fromCol.getAttribute("data-col")
+  local home, homeNext = el.parentNode, el.nextSibling
   local state = tl.columnState(columnKey)
   local beforePage, afterPage
   if m then
@@ -1197,14 +1383,34 @@ function tl.dropCard(page, columnKey, project, col)
     afterPage = p and p.getAttribute("data-page")
     m.parentNode.insertBefore(el, m)
     m.remove()
-    if fromKey ~= columnKey then
-      tl.moveCard(page, state)
-      tl.recount(fromCol)
-    end
-  elseif fromKey ~= columnKey then
-    tl.moveCard(page, state)
   end
-  if project then tl.reorder(project, page, el.getAttribute("data-title"), beforePage, afterPage) end
+  local old
+  if fromKey ~= columnKey then
+    old = tl.moveCard(page, state, el)
+    if not old then
+      home.insertBefore(el, homeNext)
+      return
+    end
+    tl.recount(fromCol)
+  end
+  if not project then return end
+  local title = el.getAttribute("data-title")
+  local ok, wasBefore, wasAfter = pcall(tl.reorder, project, page, title, beforePage, afterPage)
+  if not ok then
+    if not old then home.insertBefore(el, homeNext) end
+    return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(wasBefore))
+  end
+  local here = editor.getCurrentPage()
+  local stateChanged = old and old ~= state and page ~= here
+  local orderChanged = wasBefore ~= nil and project ~= here
+  if not stateChanged and not orderChanged then return end
+  changed(stateChanged and ("Moved to " .. tl.labelOf(state)) or "Moved", function()
+    if stateChanged and not tl.moveCard(page, old, nil, state) then return end
+    if wasBefore ~= nil then
+      local done, err = pcall(tl.reorder, project, page, title, wasBefore or nil, wasAfter or nil)
+      if not done then tl.failed(nil, "Could not undo the order on " .. project .. ": " .. tostring(err)) end
+    end
+  end)
 end
 
 -- The Hide backlog button: hides backlog-category cards on every board, and
@@ -1227,7 +1433,7 @@ local function createTask(text, state, project)
   local target = tl.taskFolder() .. tl.slugFor(text)
   local line = "- [" .. state .. "] " .. text
   if project then line = line .. " [[" .. project .. "]]" end
-  space.writePage(target, TASK_PAGE_FRONTMATTER .. line .. "\n")
+  createTaskPage(target, line .. "\n")
   if project then
     local ls = splitLines(tl.read(project))
     appendToList(ls, "- [[" .. target .. "|" .. tl.plainText(text) .. "]]")
@@ -1241,11 +1447,12 @@ end
 -- writes its task page (linked to the project, in the column's state), adds
 -- the projection to the project page's list, and puts the card on the board.
 function tl.newTaskCard(project, columnKey, el)
-  local text = editor.prompt("New task in " .. basename(project), "")
-  if not text or trim(text) == "" then return end
-  text = trim(text)
+  local text = newTaskText(editor.prompt("New task in " .. basename(project), ""))
+  if not text then return end
   local state = tl.columnState(columnKey) or " "
-  local target = createTask(text, state, project)
+  local ok, target = pcall(createTask, text, state, project)
+  if not ok then return tl.failed(el, "Could not create the task: " .. tostring(target)) end
+  tl.clearFailed(el)
   local col = el.closest(".tl-col")
   local t = { page = target, ref = target, name = text, state = state, links = { project } }
   col.querySelector(".tl-cards").appendChild(card(t, today(), {}))
@@ -1472,37 +1679,64 @@ function tl.healthOf(status, ups, now)
   return { key = u.health, label = label, age = age }
 end
 
--- `text` with frontmatter `key` set to `value`, adding the key, or the whole
--- frontmatter block, when missing. Walks the block line by line, so an empty
--- block, a closing `---` at the end of the file and CRLF line ends all count.
--- Only a top-level `key:` is replaced, with its indented continuation lines.
-local function frontmatterSet(text, key, value)
+-- Where frontmatter `key` is in `text`: the line ending of the block, the
+-- first and last character of the key's line with its indented
+-- continuation lines (nil when missing), and where the closing `---`
+-- starts. nil when the text has no complete frontmatter block. Walks the
+-- block line by line, so an empty block, a closing `---` at the end of the
+-- file and CRLF line ends all count. Only a top-level `key:` counts.
+local function frontmatterFind(text, key)
   local nl = string.match(text, "^%-%-%-(\r?\n)")
-  if nl then
-    local keyPat = "^" .. escapePattern(key) .. "%s*:"
-    local pos, from, to = 4 + #nl, nil, nil
-    while pos <= #text do
-      local e = string.find(text, "\n", pos, true)
-      local l = string.sub(text, pos, e or #text)
-      if string.match(l, "^%-%-%-%s*$") then
-        local new = key .. ": " .. value .. nl
-        if from then return string.sub(text, 1, from - 1) .. new .. string.sub(text, to + 1) end
-        return string.sub(text, 1, pos - 1) .. new .. string.sub(text, pos)
-      end
-      if from and to == pos - 1 and string.match(l, "^[ \t]") then
-        to = e
-      elseif not from and string.match(l, keyPat) then
-        from, to = pos, e
-      end
-      if not e then break end
-      pos = e + 1
+  if not nl then return nil end
+  local keyPat = "^" .. escapePattern(key) .. "%s*:"
+  local pos, from, to = 4 + #nl, nil, nil
+  while pos <= #text do
+    local e = string.find(text, "\n", pos, true)
+    local l = string.sub(text, pos, e or #text)
+    if string.match(l, "^%-%-%-%s*$") then return nl, from, to, pos end
+    if from and to == pos - 1 and string.match(l, "^[ \t]") then
+      to = e
+    elseif not from and string.match(l, keyPat) then
+      from, to = pos, e
     end
+    if not e then break end
+    pos = e + 1
   end
-  return "---\n" .. key .. ": " .. value .. "\n---\n" .. text
 end
 
-function tl.setProjectStatus(project, status)
-  tl.write(project, frontmatterSet(tl.read(project), "status", status))
+-- `text` with frontmatter `key` set to `value`, adding the key, or the whole
+-- frontmatter block, when missing. A nil `value` takes the key out. A
+-- `key:` written as an indented list is replaced whole.
+local function frontmatterSet(text, key, value)
+  local nl, from, to, close = frontmatterFind(text, key)
+  if value == nil then
+    if not from then return text end
+    return string.sub(text, 1, from - 1) .. string.sub(text, (to or #text) + 1)
+  end
+  if not nl then return "---\n" .. key .. ": " .. value .. "\n---\n" .. text end
+  local new = key .. ": " .. value .. nl
+  if from then return string.sub(text, 1, from - 1) .. new .. string.sub(text, to + 1) end
+  return string.sub(text, 1, close - 1) .. new .. string.sub(text, close)
+end
+
+-- Set a project's status; nil takes `status:` out. Returns the status it
+-- had (false when none), or nil and why nothing was written; with `expect`
+-- (a status, or false), writes only while the page still has that status
+-- (an Undo).
+--
+-- Not object.update: on an empty frontmatter block it writes a second block.
+function tl.setProjectStatus(project, status, expect)
+  return attempt(function()
+    local text = tl.read(project)
+    local _, from, to = frontmatterFind(text, "status")
+    local cur = false
+    if from then
+      cur = trim(string.match(string.sub(text, from, to), "^[^:]*:([^\r\n]*)"))
+    end
+    if expect ~= nil and cur ~= expect then return nil, project .. " has changed since. Nothing was changed." end
+    tl.write(project, frontmatterSet(text, "status", status))
+    return cur
+  end)
 end
 
 -- Page name -> position of its first [[link]] in `text`. Orders the overview's
@@ -1655,11 +1889,15 @@ local function statusSelect(d)
     table.insert(options, dom.option { value = d.status.status, selected = "selected", d.status.label })
   end
   local name = d.name
+  local shown = d.status.status
   return dom.select {
     class = "tl-pstatus",
     title = "Project status",
     onclick = function(e) e.stopPropagation() end,
-    onchange = function(e) tl.changeProjectStatus(name, e.target.value, e.target) end,
+    onchange = function(e)
+      local status = e.target.value
+      if tl.changeProjectStatus(name, status, e.target, shown) ~= nil then shown = status end
+    end,
     table.unpack(options),
   }
 end
@@ -1771,9 +2009,26 @@ end
 -- the order of the overview's sections, by status category
 local categoryRank = { started = 1, planned = 2, paused = 3, backlog = 4, completed = 5, canceled = 6 }
 
--- Move a card to its new status's section at once, then write the page.
-function tl.changeProjectStatus(project, status, el)
-  tl.setProjectStatus(project, status)
+-- The label of project status `status`, or the status itself.
+local function statusLabel(status)
+  for _, s in ipairs(tl.projectStatuses()) do
+    if s.status == status then return s.label end
+  end
+  return status
+end
+
+-- Write a project's status, from the overview's select `el` (nil from the
+-- command), and offer to undo it. When the write fails the select says why
+-- and goes back to `shown`, the status it showed. Returns the status the
+-- page had, or nil.
+function tl.changeProjectStatus(project, status, el, shown)
+  local old, why = tl.setProjectStatus(project, status)
+  if old == nil then
+    if el and shown then el.value = shown end
+    tl.failed(el, why)
+    return nil
+  end
+  tl.clearFailed(el)
   local cat
   for _, s in ipairs(tl.projectStatuses()) do
     if s.status == status then cat = s.category end
@@ -1790,7 +2045,18 @@ function tl.changeProjectStatus(project, status, el)
       tl.recountSections(root)
     end
   end
-  editor.flashNotification(basename(project) .. ": " .. status)
+  local msg = basename(project) .. ": " .. statusLabel(status)
+  -- an old status spread over several lines is not put back
+  if old == status or old == "" or project == editor.getCurrentPage() then
+    editor.flashNotification(msg)
+  else
+    changed(msg, function()
+      local back, err = tl.setProjectStatus(project, old or nil, status)
+      if back == nil then return tl.failed(nil, "Could not undo: " .. err) end
+      editor.flashNotification(basename(project) .. ": " .. (old and statusLabel(old) or "no status"))
+    end)
+  end
+  return old
 end
 
 -- Update section counts, hide empty sections and update the number on the
@@ -1973,10 +2239,7 @@ function tl.pickProjectStatus(project)
   local rows = {}
   for _, s in ipairs(tl.projectStatuses()) do table.insert(rows, { name = s.label, status = s.status }) end
   local choice = pick("Status of " .. basename(project), rows)
-  if choice then
-    tl.setProjectStatus(project, choice.status)
-    editor.flashNotification(basename(project) .. ": " .. choice.name)
-  end
+  if choice then tl.changeProjectStatus(project, choice.status) end
 end
 
 -- Why a project page cannot have this name, or nil. / [ and ] are our own
@@ -2009,23 +2272,30 @@ function tl.newProject()
     editor.flashNotification(page .. " already exists", "error")
     return
   end
-  space.writePage(page, "---\ntags: project\nstatus: active\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
+  -- object.createPage, so a page made meanwhile is not written over
+  local ok, err = pcall(object.createPage, page, {},
+    "---\ntags: project\nstatus: active\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
+  if not ok then
+    editor.flashNotification("Could not create " .. page .. ": " .. tostring(err), "error")
+    return
+  end
   editor.navigate(page)
 end
 
 -- Throughline: New task, from any page: asks for the text and the project,
 -- and writes the task page without leaving the page you are on.
 function tl.newTask()
-  local text = editor.prompt("New task", "")
-  if not text or trim(text) == "" then return end
-  text = trim(text)
+  local text = newTaskText(editor.prompt("New task", ""))
+  if not text then return end
   local projects = {}
   for _, p in ipairs(tl.projectList()) do table.insert(projects, { name = p.name, project = p.name }) end
   table.sort(projects, function(a, b) return a.name < b.name end)
   table.insert(projects, 1, { name = "No project" })
   local choice = pick("Project for " .. text, projects)
   if not choice then return end
-  editor.flashNotification("Created " .. createTask(text, " ", choice.project))
+  local ok, target = pcall(createTask, text, " ", choice.project)
+  if not ok then return tl.failed(nil, "Could not create the task: " .. tostring(target)) end
+  editor.flashNotification("Created " .. target)
 end
 
 -- The demo project's pages: the project page last, so it is written once its
@@ -2132,8 +2402,9 @@ local function focusTasks()
   local sources, sourceOf = {}, {}
   for _, t in ipairs(tl.sources(nil)) do sources[t.ref] = true; sourceOf[t.page] = t end
   local out = {}
+  local gone = next(tl.deleting) and tl.deleting or {}
   for _, t in ipairs(query[[from index.tasks()]]) do
-    if not startsWith(t.page, "Library/") and not isClosed(t) then
+    if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
       local onTaskPage = startsWith(t.page, folder)
       if not onTaskPage or sources[t.ref] or t.due or t.scheduled then
         table.insert(out, t)
@@ -2168,40 +2439,42 @@ end
 -- Set the state of the task at `pos` on `page`, for tasks that are not a task
 -- page's own. The position comes from the index and goes stale once an
 -- earlier line on the page changes length, so the line must still hold the
--- task's text; otherwise the task is looked up by its text.
-function tl.setTaskStateAt(page, pos, name, state)
-  local text = tl.read(page)
-  local plain = tl.plainText(name or "")
-  local probe = string.sub(plain, 1, 30)
-  local function taskLine(s)
-    local _, p = string.find(s, "^%s*[-*] %[[^%[%]]*%]")
-    return p and string.sub(s, p + 1, p + 1) ~= "("
-  end
-  local function lineAt(p)
-    local st = p + 1
-    while st > 1 and string.sub(text, st - 1, st - 1) ~= "\n" do st = st - 1 end
-    local en = string.find(text, "\n", st, true) or (#text + 1)
-    return st, en
-  end
-  local st, en = lineAt(pos or 0)
-  local line = string.sub(text, st, en - 1)
-  if not taskLine(line) or (probe ~= "" and not string.find(tl.plainText(line), probe, 1, true)) then
-    st = nil
-    local p = 1
-    while p <= #text do
-      local e = string.find(text, "\n", p, true) or (#text + 1)
-      local l = string.sub(text, p, e - 1)
-      if taskLine(l) and string.find(tl.plainText(l), probe, 1, true) then st, en, line = p, e, l; break end
-      p = e + 1
+-- task's text; otherwise the task is looked up by its text. Returns the
+-- state it had, or nil and why nothing was written; with `expect`, writes
+-- only while the task is in that state (an Undo).
+function tl.setTaskStateAt(page, pos, name, state, expect)
+  return attempt(function()
+    local text = tl.read(page)
+    local plain = tl.plainText(name or "")
+    local probe = string.sub(plain, 1, 30)
+    local function taskLine(s)
+      local _, p = string.find(s, "^%s*[-*] %[[^%[%]]*%]")
+      return p and string.sub(s, p + 1, p + 1) ~= "("
     end
-  end
-  if not st then
-    editor.flashNotification("Could not find that task on " .. page, "error")
-    return false
-  end
-  local pre, post = string.match(line, "^(%s*[-*] %[)[^%]]*(%].*)$")
-  tl.write(page, string.sub(text, 1, st - 1) .. pre .. state .. post .. string.sub(text, en))
-  return true
+    local function lineAt(p)
+      local st = p + 1
+      while st > 1 and string.sub(text, st - 1, st - 1) ~= "\n" do st = st - 1 end
+      local en = string.find(text, "\n", st, true) or (#text + 1)
+      return st, en
+    end
+    local st, en = lineAt(pos or 0)
+    local line = string.sub(text, st, en - 1)
+    if not taskLine(line) or (probe ~= "" and not string.find(tl.plainText(line), probe, 1, true)) then
+      st = nil
+      local p = 1
+      while p <= #text do
+        local e = string.find(text, "\n", p, true) or (#text + 1)
+        local l = string.sub(text, p, e - 1)
+        if taskLine(l) and string.find(tl.plainText(l), probe, 1, true) then st, line = p, l; break end
+        p = e + 1
+      end
+    end
+    if not st then return nil, "Could not find that task on " .. page end
+    local indent, cur = string.match(line, "^(%s*)[-*] %[([^%]]*)%]")
+    if expect and cur ~= expect then return nil, "That task has changed since. Nothing was changed." end
+    if cur ~= state then writeState(page, st - 1 + #indent, cur, state) end
+    return cur
+  end)
 end
 
 -- Show Focus row `row` in `state`: its icon, the attributes the filter uses,
@@ -2214,24 +2487,35 @@ local function markRow(row, state)
   if tl.isClosedState(state) then row.classList.add("tl-row-closed") else row.classList.remove("tl-row-closed") end
 end
 
--- A click on a Focus row's icon: pick a state, write it, and update the row
--- in place.
-function tl.pickRowState(el)
+-- A click on a Focus row's icon. A task page's task opens the task panel
+-- under the icon, as a projection does. Any other task gets the state
+-- picker: the state is written, the row updated in place, and a
+-- notification offers to undo it when the task is on another page.
+-- `keyboard`: opened with Enter or Space.
+function tl.pickRowState(el, keyboard)
   local row = el.closest(".tl-row")
   if not row then return end
   local page = row.getAttribute("data-page")
-  local choice = pickState("State: " .. row.getAttribute("data-title"))
-  if not choice then return end
-  local ok
   if row.getAttribute("data-source") == "1" then
-    tl.setTaskPageState(page, choice.state)
-    ok = true
-  else
-    ok = tl.setTaskStateAt(page, tonumber(row.getAttribute("data-pos")), row.getAttribute("data-title"), choice.state)
+    tl.openTaskPopover(page, el, keyboard)
+    return
   end
-  if ok then
-    markRow(row, choice.state)
-    tl.refreshStates()
+  local title = row.getAttribute("data-title")
+  local choice = pickState("State: " .. title)
+  if not choice then return end
+  local state = choice.state
+  local pos = tonumber(row.getAttribute("data-pos"))
+  local old, why = tl.setTaskStateAt(page, pos, title, state)
+  if not old then return tl.failed(el, why) end
+  tl.clearFailed(el)
+  markRow(row, state)
+  tl.refreshStates()
+  if old ~= state and page ~= editor.getCurrentPage() then
+    changed("Moved to " .. tl.labelOf(state), function()
+      local back, err = tl.setTaskStateAt(page, pos, title, old, state)
+      if not back then return tl.failed(nil, "Could not undo: " .. err) end
+      if row.isConnected then markRow(row, old) end
+    end)
   end
 end
 
@@ -2506,7 +2790,7 @@ local function focusRow(t, now, ends, folder, sourceOf)
       tabindex = "0",
       ["aria-label"] = "Change state of " .. title,
       onclick = function(e) e.stopPropagation(); tl.pickRowState(e.target) end,
-      onkeydown = onActivate(function(e) tl.pickRowState(e.target) end),
+      onkeydown = onActivate(function(e) tl.pickRowState(e.target, true) end),
     },
     dom.span {
       class = "tl-row-title",
@@ -2819,14 +3103,17 @@ function tl.closePopover()
   if tl.popover then
     tl.popover.remove()
     tl.popover = nil
+    tl.popoverPage = nil
   end
 end
 
-function tl.openTaskPopover(page, anchor)
+-- Open the panel for task page `page` next to element `anchor`. With
+-- `keyboard`, the current state's button gets focus, so the panel can be
+-- used without a mouse; Escape closes it and gives focus back to `anchor`.
+function tl.openTaskPopover(page, anchor, keyboard)
   tl.closePopover()
-  local states = stateButtons(tl.stateOf(page), function(state)
-    tl.setTaskPageState(page, state)
-    tl.refreshStates()
+  local states = stateButtons(tl.stateOf(page), function(state, button)
+    return tl.changeState(page, state, button)
   end)
   local subs = subtasksByPage()[page]
   local pop = dom.div {
@@ -2858,16 +3145,26 @@ function tl.openTaskPopover(page, anchor)
       dom.button { class = "tl-button", onclick = function() tl.closePopover() end, "Done" },
     },
   }
-  -- under the link, kept inside the window
+  -- under the anchor, else above it, kept inside the window; measured while
+  -- hidden, as its height depends on the states and the theme
   local w = js.window
+  pop.style.visibility = "hidden"
+  w.document.body.appendChild(pop)
+  local size = pop.getBoundingClientRect()
   local r = anchor.getBoundingClientRect()
-  local left = math.max(8, math.min(r.left, w.innerWidth - 348))
+  local left = math.max(8, math.min(r.left, w.innerWidth - size.width - 8))
   local top = r.bottom + 6
-  if top + 330 > w.innerHeight then top = math.max(8, r.top - 336) end
+  if top + size.height > w.innerHeight - 8 then top = math.max(8, r.top - size.height - 6) end
   pop.style.left = left .. "px"
   pop.style.top = top .. "px"
-  w.document.body.appendChild(pop)
+  pop.style.visibility = ""
   tl.popover = pop
+  tl.popoverPage = page
+  tl.popoverAnchor = keyboard and anchor or nil
+  if keyboard then
+    local on = pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")
+    if on then on.focus() end
+  end
 end
 
 -- The projection whose icon (the first ~1em of the link) or due date (drawn
@@ -2926,6 +3223,15 @@ function tl.onLinkClick(e)
   tl.openTaskPopover(a.getAttribute("href"), a)
 end
 
+-- Escape closes the panel, and gives focus back to what opened it from the
+-- keyboard.
+function tl.onKeyDown(e)
+  if e.key ~= "Escape" or not tl.popover or tl.picking then return end
+  local back = tl.popoverAnchor
+  tl.closePopover()
+  if back and back.isConnected then back.focus() end
+end
+
 -- One set of document listeners, registered once: Space Lua re-runs this
 -- file on every config reload, so a marker on <html> guards it. Clicks are
 -- caught in the capture phase, before SilverBullet follows the link.
@@ -2936,7 +3242,7 @@ if root.getAttribute("data-tl-click") ~= "3" then
   doc.addEventListener("mousedown", function(e) throughline.onLinkPress(e) end, true)
   doc.addEventListener("click", function(e) throughline.onLinkClick(e) end, true)
   doc.addEventListener("keydown", function(e)
-    if e.key == "Escape" and throughline.popover and not throughline.picking then throughline.closePopover() end
+    throughline.onKeyDown(e)
   end, true)
   doc.addEventListener("scroll", function(e)
     if throughline.popover and not throughline.picking and not (e.target.closest and e.target.closest(".tl-pop")) then throughline.closePopover() end
@@ -3218,7 +3524,7 @@ function tl.makeTaskPage(suggested)
     end
     if project then b.lines[1] = first .. " [[" .. project .. "]]" end
   end
-  local body = TASK_PAGE_FRONTMATTER .. table.concat(b.lines, "\n") .. "\n"
+  local body = table.concat(b.lines, "\n") .. "\n"
   local promoted = b.nested and startsWith(page, folder)
   if promoted then body = body .. "\n[partOf: [[" .. page .. "]]]\n" end
   -- find the block again after the prompt: unchanged, and no new subtask
@@ -3229,7 +3535,11 @@ function tl.makeTaskPage(suggested)
     editor.flashNotification("The task changed while you were typing. Nothing was changed.", "error")
     return
   end
-  space.writePage(target, body)
+  local ok, err = pcall(createTaskPage, target, body)
+  if not ok then
+    editor.flashNotification("Could not create " .. target .. ": " .. tostring(err), "error")
+    return
+  end
   -- and once more, for an edit that arrived while the page was written
   from, to = relocate(now, from, to)
   if not from then
@@ -3324,7 +3634,7 @@ local function promoteSubtasks(blocks, project, done)
       lines[1] = lines[1] .. " [[" .. project .. "]]"
     end
     local target = folder .. tl.slugFor(b.title)
-    space.writePage(target, TASK_PAGE_FRONTMATTER .. table.concat(lines, "\n") .. "\n")
+    createTaskPage(target, table.concat(lines, "\n") .. "\n")
     tl.noteState(target, string.match(lines[1], "^[-*] %[([^%]]*)%]"))
     table.insert(done, "created " .. target)
     table.insert(projections, "- [[" .. target .. "|" .. b.title .. "]]")
@@ -3426,22 +3736,68 @@ function tl.deleteTaskPage(target)
   end
   for _, p in ipairs(pages) do
     local ok, err = pcall(function()
-      local text = string.gsub("\n" .. tl.read(p.page), pattern, "")
-      tl.write(p.page, string.sub(text, 2))
+      p.before = tl.read(p.page)
+      p.after = string.sub(string.gsub("\n" .. p.before, pattern, ""), 2)
+      tl.write(p.page, p.after)
     end)
     if not ok then return stopped(err) end
     table.insert(done, "removed its projection(s) on " .. p.page)
   end
   local here = editor.getCurrentPage() == target
   if here then editor.navigate("index") end
-  -- the deletion reaches the server with the next sync, not instantly
+  tl.noteState(target, nil)
+  if keep then
+    -- the deletion reaches the server with the next sync, not instantly
+    local ok, err = pcall(space.deletePage, target)
+    if not ok then
+      if here then editor.navigate(target) end
+      return stopped(err)
+    end
+    editor.flashNotification("Deleted " .. target .. ", kept " .. #blocks .. " subtask(s) as tasks")
+    return
+  end
+  -- The page itself goes once the Undo is no longer offered. Writing a page
+  -- back right after deleting it races SilverBullet's sync, which can carry
+  -- the deletion to the server after the page was written again. Until then
+  -- the widgets leave it out (tl.deleting).
+  tl.deleting[target] = true
+  changed("Deleted " .. target, function() tl.undoDelete(target, pages, here) end)
+  js.window.setTimeout(function() tl.finishDelete(target) end, UNDO_MS + 500)
+end
+
+-- Delete task page `target` for good, unless its delete was undone.
+function tl.finishDelete(target)
+  if not tl.deleting[target] then return end
+  tl.deleting[target] = nil
   local ok, err = pcall(space.deletePage, target)
   if not ok then
-    if here then editor.navigate(target) end
-    return stopped(err)
+    editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err) ..
+      ". The page is still there; its projections are gone.", "error")
   end
-  tl.noteState(target, nil)
-  editor.flashNotification("Deleted " .. target .. (keep and (", kept " .. #blocks .. " subtask(s) as tasks") or ""))
+end
+
+-- Undo a delete: keep the task page, and put each projection back by
+-- restoring the page it was on, as long as that page has not changed since
+-- the delete. A page changed since is left alone and named.
+function tl.undoDelete(target, pages, navigateBack)
+  if not tl.deleting[target] then return end
+  tl.deleting[target] = nil
+  tl.stateMap = nil
+  local left = {}
+  for _, p in ipairs(pages) do
+    local fine = pcall(function()
+      if tl.read(p.page) ~= p.after then error("changed") end
+      tl.write(p.page, p.before)
+    end)
+    if not fine then table.insert(left, p.page) end
+  end
+  if navigateBack then editor.navigate(target) end
+  if #left > 0 then
+    editor.flashNotification("Kept " .. target .. ", but not its projection(s) on " ..
+      table.concat(left, ", ") .. ", which changed since. Add the link there by hand.", "error")
+  else
+    editor.flashNotification("Kept " .. target)
+  end
 end
 
 command.define { name = "Throughline: Make task page", run = function() throughline.makeTaskPage() end }

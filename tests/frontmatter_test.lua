@@ -64,4 +64,30 @@ return function(t)
   test("a key with pattern characters is matched literally", function()
     eq(fn.frontmatterSet("---\na.b: 1\naxb: 2\n---\n", "a.b", "3"), "---\na.b: 3\naxb: 2\n---\n")
   end)
+
+  -- tl.setProjectStatus, on a page in the fake space
+  local tl, fake = t.tl, t.fake
+
+  test("setting a status returns the one it had, false for none", function()
+    fake.pages["Projects/W"] = "---\ntags: project\nstatus: active\n---\nbody\n"
+    eq(tl.setProjectStatus("Projects/W", "paused"), "active")
+    eq(fake.pages["Projects/W"], "---\ntags: project\nstatus: paused\n---\nbody\n")
+    fake.pages["Projects/V"] = "---\ntags: project\n---\nbody\n"
+    eq(tl.setProjectStatus("Projects/V", "done"), false)
+    eq(fake.pages["Projects/V"], "---\ntags: project\nstatus: done\n---\nbody\n")
+  end)
+
+  test("an Undo puts the old status back, or takes the key out again", function()
+    fake.pages["Projects/V"] = "---\ntags: project\nstatus: done\nowner: me\n---\nbody\n"
+    eq(tl.setProjectStatus("Projects/V", nil, "done"), "done")
+    eq(fake.pages["Projects/V"], "---\ntags: project\nowner: me\n---\nbody\n")
+  end)
+
+  test("an Undo writes nothing once the status changed again", function()
+    fake.pages["Projects/W"] = "---\nstatus: idea\n---\n"
+    local old, why = tl.setProjectStatus("Projects/W", "active", "paused")
+    eq(old, nil)
+    eq(type(why), "string")
+    eq(fake.pages["Projects/W"], "---\nstatus: idea\n---\n")
+  end)
 end
