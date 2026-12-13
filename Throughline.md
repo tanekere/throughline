@@ -135,14 +135,14 @@ config.defineCategory {
 }
 
 config.define("throughline.taskFolder", {
-  description = "Folder holding task pages, with a trailing slash.",
+  description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",
   type = "string",
   default = "Tasks/",
   ui = { category = "Throughline", label = "Task folder", priority = 5 },
 })
 
 config.define("throughline.projectFolder", {
-  description = "Folder holding project pages, with a trailing slash.",
+  description = "Folder holding project pages, such as Projects/. The trailing slash is optional.",
   type = "string",
   default = "Projects/",
   ui = { category = "Throughline", label = "Project folder", priority = 4 },
@@ -199,8 +199,24 @@ config.define("throughline.theme", {
   ui = { category = "Throughline", label = "Theme", priority = 6 },
 })
 
-function tl.taskFolder() return config.get("throughline.taskFolder", "Tasks/") end
-function tl.projectFolder() return config.get("throughline.projectFolder", "Projects/") end
+-- A folder setting, trimmed and with its trailing slash, so "Projects" cannot
+-- match ProjectsOld/. These run on every render and tick: the normalised value
+-- is kept until the setting itself changes.
+local function folderSetting(key, default)
+  local raw, value
+  return function()
+    local v = config.get(key, default)
+    if v ~= raw then
+      raw = v
+      value = string.match(tostring(v or ""), "^%s*(.-)%s*$")
+      if value == "" then value = default
+      elseif string.sub(value, -1) ~= "/" then value = value .. "/" end
+    end
+    return value
+  end
+end
+tl.taskFolder = folderSetting("throughline.taskFolder", "Tasks/")
+tl.projectFolder = folderSetting("throughline.projectFolder", "Projects/")
 function tl.states() return config.get("throughline.states", {}) end
 function tl.projectStatuses() return config.get("throughline.projectStatuses", {}) end
 function tl.updateDays() return config.get("throughline.updateDays", 7) end
@@ -1892,8 +1908,17 @@ end
 -- Throughline: New project, and the overview's New project button
 function tl.newProject()
   local name = editor.prompt("New project name", "")
-  if not name or trim(name) == "" then return end
-  local page = tl.projectFolder() .. trim(name)
+  if not name then return end
+  name = trim(name)
+  if name == "" then
+    editor.flashNotification("Give the project a name", "error")
+    return
+  end
+  if string.find(name, "[/|%[%]]") then
+    editor.flashNotification("A project name cannot contain / | [ or ]", "error")
+    return
+  end
+  local page = tl.projectFolder() .. name
   if pageExists(page) then
     editor.flashNotification(page .. " already exists", "error")
     return
