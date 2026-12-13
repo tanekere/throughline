@@ -9,6 +9,35 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- New: a change made from a widget to another page than the one you are on
+  says what it did, with an Undo button for eight seconds: "Moved to Doing",
+  "Due date cleared", "Website: Paused", "Deleted Tasks/x". Undo writes the
+  old value back, only if nothing changed it since; after a drag it also
+  puts the card back in its place in the list. A deleted task page is only
+  deleted once the notification is gone, so Undo keeps it and puts its
+  projections back. A write that fails is outlined in red on the control
+  that made it, with the reason as its tooltip, and a card or field goes
+  back to what it showed (#22).
+- Changed: a Focus row's icon opens the task panel for a task page's task,
+  the same panel as a projection's, so dates, blocker and progress can be
+  edited from Focus; other tasks keep the state picker. Opened with Enter, the
+  panel's current state gets focus and Escape returns to the row. The panel
+  is measured before it is placed, instead of assuming its size (#21).
+- Changed: task states are written with SilverBullet's `object.update`,
+  which checks the task is still where it was read and is one undoable edit
+  on the open page, and new task pages and projects with
+  `object.createPage`, which refuses a name taken meanwhile instead of
+  writing over that page. Dates, blockers, progress and project status keep
+  Throughline's own writes: `object.update` quotes dates, breaks link
+  values, collapses double spaces in the task text and adds a second
+  frontmatter block to an empty one (#38).
+- Checked: on SilverBullet 3 the Focus list, the boards and the projects
+  overview redraw themselves after any change, Throughline's own included,
+  keeping open cards, folded sections, the filter and the scroll position;
+  nothing more was needed (#20).
+- Fixed: New task (the board button and the command) accepted text that is
+  only a link, such as `[[Notes/x]]`, and wrote `- [[Tasks/task|]]`. It now
+  says "Give the task some text first", as Make task page does (#18).
 - New: Throughline: New task (`Ctrl+.` `n`) creates a task from any page. It
   asks for the text and the project, "No project" first, writes the task page
   and adds the projection to the project's list, and leaves you where you

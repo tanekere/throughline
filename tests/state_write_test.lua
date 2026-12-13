@@ -1,0 +1,81 @@
+-- Changing a task's state (#22, #38): what is written, what the caller gets
+-- back for an Undo, and when nothing is written. Whole page text before and
+-- after.
+return function(t)
+  local tl, fake, eq, test = t.tl, t.fake, t.eq, t.test
+
+  local FM = "---\npageDecoration:\n  tree:\n    hide: true\n---\n"
+
+  test("a task page's state changes and the old one comes back", function()
+    fake.pages["Tasks/a"] = FM .. "- [ ] Do it [[Projects/W]] [due: 2026-12-01]\n  - [ ] sub\nnotes\n"
+    eq(tl.setTaskPageState("Tasks/a", "DOING"), " ")
+    eq(fake.pages["Tasks/a"], FM .. "- [DOING] Do it [[Projects/W]] [due: 2026-12-01]\n  - [ ] sub\nnotes\n")
+  end)
+
+  test("an Undo writes only while the task is still in the state it set", function()
+    fake.pages["Tasks/a"] = "- [x] A\n"
+    local old, why = tl.setTaskPageState("Tasks/a", " ", "DOING")
+    eq(old, nil)
+    eq(type(why), "string")
+    eq(fake.pages["Tasks/a"], "- [x] A\n")
+    eq(tl.setTaskPageState("Tasks/a", " ", "x"), "x")
+    eq(fake.pages["Tasks/a"], "- [ ] A\n")
+  end)
+
+  test("the open page is changed through the editor", function()
+    fake.current = "Tasks/a"
+    fake.pages["Tasks/a"] = "intro\n\n- [ ] A\n"
+    eq(tl.setTaskPageState("Tasks/a", "x"), " ")
+    eq(fake.pages["Tasks/a"], "intro\n\n- [x] A\n")
+  end)
+
+  test("no task, or a failed write: nil and why, and the page is unchanged", function()
+    fake.pages["Tasks/a"] = "just notes\n- [link](x)\n"
+    local old, why = tl.setTaskPageState("Tasks/a", "x")
+    eq(old, nil)
+    eq(why, "No task found on Tasks/a")
+    eq(fake.pages["Tasks/a"], "just notes\n- [link](x)\n")
+    fake.pages["Tasks/b"] = "- [ ] B\n"
+    fake.failWrites = "Couldn't write file"
+    old, why = tl.setTaskPageState("Tasks/b", "x")
+    eq(old, nil)
+    eq(string.find(why, "Couldn't write file", 1, true) ~= nil, true)
+    eq(fake.pages["Tasks/b"], "- [ ] B\n")
+  end)
+
+  test("the same state writes nothing and still reports it", function()
+    fake.pages["Tasks/a"] = "- [DOING] A\n"
+    fake.failWrites = "no writes expected"
+    eq(tl.setTaskPageState("Tasks/a", "DOING"), "DOING")
+  end)
+
+  test("a task on another page changes at its offset; the old state comes back", function()
+    local text = "# Day\n\n- [ ] first\n  - [WAITING] nested one [due: 2026-12-01]\n- [ ] last\n"
+    fake.pages["Journal/d"] = text
+    local pos = string.find(text, "- [WAITING]", 1, true) - 1
+    eq(tl.setTaskStateAt("Journal/d", pos, "nested one", "x"), "WAITING")
+    eq(fake.pages["Journal/d"], "# Day\n\n- [ ] first\n  - [x] nested one [due: 2026-12-01]\n- [ ] last\n")
+  end)
+
+  test("a stale offset finds the task by its text", function()
+    fake.pages["Journal/d"] = "new line above\n- [ ] first\n- [ ] second task\n"
+    eq(tl.setTaskStateAt("Journal/d", 12, "second task", "DOING"), " ")
+    eq(fake.pages["Journal/d"], "new line above\n- [ ] first\n- [DOING] second task\n")
+  end)
+
+  test("a task that is gone writes nothing", function()
+    fake.pages["Journal/d"] = "- [ ] other\n"
+    local old, why = tl.setTaskStateAt("Journal/d", 0, "second task", "x")
+    eq(old, nil)
+    eq(type(why), "string")
+    eq(fake.pages["Journal/d"], "- [ ] other\n")
+  end)
+
+  test("an Undo at an offset checks the state it set", function()
+    fake.pages["Journal/d"] = "- [DOING] task\n"
+    eq(tl.setTaskStateAt("Journal/d", 0, "task", " ", "x"), nil)
+    eq(fake.pages["Journal/d"], "- [DOING] task\n")
+    eq(tl.setTaskStateAt("Journal/d", 0, "task", " ", "DOING"), "DOING")
+    eq(fake.pages["Journal/d"], "- [ ] task\n")
+  end)
+end

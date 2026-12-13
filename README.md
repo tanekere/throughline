@@ -117,7 +117,11 @@ leaving the list:
 
 Pick a state, set the due and scheduled dates with the calendar, choose the
 task it is blocked by, or drag Progress. Every change is written to the task
-page at once, and the board on the same page follows. A task's progress is its share of done subtasks until
+page at once, and the board on the same page follows. A change written to
+another page than the one you are on says what it did, with an Undo button for
+a few seconds ("Moved to Doing · Undo"); on the page you are on, Ctrl+Z undoes
+it. A change that could not be written is outlined in red on the control you
+used, which says why. A task's progress is its share of done subtasks until
 you set it yourself; × goes back to that. Blocked by is written as
 `[blockedBy: [[Tasks/…]]]` on the task's line, and the board and the Focus list
 show the blocking task's name, struck through once that task is finished.
@@ -270,8 +274,9 @@ Every open task in your space, in the order you would want to work through it:
 ![The Focus list, in dark mode](docs/focus-dark.png)
 
 A task goes in the first section that fits. Inside a section, active tasks come
-first, then the earliest date. Click a row's icon to change its state and its
-text to open it. The list includes each task page's task, every task on other
+first, then the earliest date. Click a row's icon to edit the task, with the
+same panel as a projection's icon (a task on another kind of page gets a state
+picker), and its text to open it. The list includes each task page's task, every task on other
 pages, and dated subtasks on task pages. Pages under `Library/` are left out.
 
 The bar above the list filters by project, state or category, date, tag, and
@@ -307,7 +312,7 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | `/blocked` | Picks the blocking task by its title, among open tasks, and writes `[blockedBy: [[Tasks/…]]]` |
 | Throughline: Filter Focus | Sets a Focus list's filters from the keyboard: a filter, then one of its values, until Escape |
 | Throughline: Promote subtask | The same, for a subtask on a task page. The new page records `[partOf: [[Tasks/<parent>]]]` |
-| Throughline: Delete task page | Deletes the task page and every projection of it, after showing you where they are. If the task has subtasks, the first window asks whether they become tasks of their own (in the same project) or are deleted too, and a second confirms that choice. The Delete buttons on board cards and in the task panel do exactly the same |
+| Throughline: Delete task page | Deletes the task page and every projection of it, after showing you where they are. If the task has subtasks, the first window asks whether they become tasks of their own (in the same project) or are deleted too, and a second confirms that choice. Undo, in the notification that follows, puts the projections back and keeps the page, which is only deleted once the notification is gone (not when subtasks were made tasks of their own). The Delete buttons on board cards and in the task panel do exactly the same |
 | Throughline: New project | Creates `Projects/<name>` with a board and the `## Tasks` and `## Updates` headings. It refuses names SilverBullet cannot store, such as one starting with `.` or ending in `.md`, and says why |
 | Throughline: Create demo project | Creates `Projects/Throughline demo` and a few task pages in `Tasks/Throughline demo/`, with states, dates, a blocker, subtasks and an update, and opens it. Delete the page and the folder to remove it. The empty projects overview has a button for it |
 | `/throughline-overview` | Inserts the projects overview and the Focus list, the two lines of a main page |

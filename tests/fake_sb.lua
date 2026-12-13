@@ -14,6 +14,12 @@
 --               fake.pages; index.pages("project") lists the fake.pages whose
 --               frontmatter has "tags: project"; index.tasks() returns fake.tasks;
 --               index.headers() returns the fake.headers that have a health
+--   object      update() changes a task's state only, for an object
+--               { page, ref = "page@pos", state } whose line at pos (0-based)
+--               must be a task in that state, else "object moved"; through the
+--               editor when the page is open. createPage(name, {}, body) writes
+--               body, and fails when the page exists. Both can be made to fail
+--               with fake.failWrites
 --   js.window   CSS.escape (the ASCII part of the CSS spec) and
 --               performance.now(); everything else is a sink that accepts any
 --               field access or call
@@ -67,6 +73,7 @@ function fake.reset()
   fake.picked = nil
   fake.notes = {}
   fake.deleted = {}
+  fake.failWrites = nil
   local tl = rawget(_G, "throughline")
   if tl then
     tl.stateMap, tl.dueMap, tl.titleMap, tl.stateCache = nil, nil, nil, nil
@@ -105,7 +112,10 @@ function fake.install()
       if t == nil then error("Not found: " .. name) end
       return t
     end,
-    writePage = function(name, text) fake.pages[name] = text end,
+    writePage = function(name, text)
+      if fake.failWrites then error(fake.failWrites) end
+      fake.pages[name] = text
+    end,
     getPageMeta = function(name)
       if fake.pages[name] == nil then error("Not found: " .. name) end
       return { name = name }
@@ -166,6 +176,32 @@ function fake.install()
       return nil
     end,
   }, { __index = sink })
+
+  object = {
+    update = function(obj, patch)
+      if fake.failWrites then error(fake.failWrites) end
+      local page = obj.page
+      local text = page == fake.current and editor.getText() or space.readPage(page)
+      local pos = tonumber(string.match(obj.ref, "@(%d+)$"))
+      local head = string.sub(text, pos + 1)
+      local state = string.match(head, "^[-*] %[([^%]]*)%]")
+      local lineStart = pos == 0 or string.sub(text, pos, pos) == "\n"
+        or string.match(string.sub(text, 1, pos), "\n[ \t]+$") ~= nil
+      if not lineStart or state == nil or (obj.state ~= nil and state ~= obj.state) then
+        error("object.update: object moved or was removed from " .. page .. ", query again")
+      end
+      local open = pos + string.find(head, "[", 1, true)
+      local new = string.sub(text, 1, open) .. patch.state .. string.sub(text, open + #state + 1)
+      if page == fake.current then editor.setText(new) else space.writePage(page, new) end
+    end,
+    createPage = function(name, attrs, body)
+      if fake.failWrites then error(fake.failWrites) end
+      assert(next(attrs) == nil, "the fake writes only pages without attributes")
+      if fake.pages[name] ~= nil then error("object.createPage: " .. name .. " already exists") end
+      fake.pages[name] = body
+      return { page = name, ref = name }
+    end,
+  }
 
   for _, name in ipairs({ "event", "command", "slashCommand", "taskState",
                           "clientStore", "widget", "dom" }) do
