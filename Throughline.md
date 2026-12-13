@@ -1444,17 +1444,32 @@ function tl.healthOf(status, ups, now)
 end
 
 -- `text` with frontmatter `key` set to `value`, adding the key, or the whole
--- frontmatter block, when missing
+-- frontmatter block, when missing. Walks the block line by line, so an empty
+-- block, a closing `---` at the end of the file and CRLF line ends all count.
+-- Only a top-level `key:` is replaced, with its indented continuation lines.
 local function frontmatterSet(text, key, value)
-  local fm = string.match(text, "^%-%-%-\n(.-\n)%-%-%-\n")
-  local line = key .. ": " .. value .. "\n"
-  if fm then
-    local body = string.sub(text, #fm + 9)
-    local newFm, n = string.gsub("\n" .. fm, "\n" .. escapePattern(key) .. ":[^\n]*\n", function() return "\n" .. line end, 1)
-    if n == 0 then newFm = "\n" .. fm .. line end
-    return "---\n" .. string.sub(newFm, 2) .. "---\n" .. body
+  local nl = string.match(text, "^%-%-%-(\r?\n)")
+  if nl then
+    local keyPat = "^" .. escapePattern(key) .. "%s*:"
+    local pos, from, to = 4 + #nl, nil, nil
+    while pos <= #text do
+      local e = string.find(text, "\n", pos, true)
+      local l = string.sub(text, pos, e or #text)
+      if string.match(l, "^%-%-%-%s*$") then
+        local new = key .. ": " .. value .. nl
+        if from then return string.sub(text, 1, from - 1) .. new .. string.sub(text, to + 1) end
+        return string.sub(text, 1, pos - 1) .. new .. string.sub(text, pos)
+      end
+      if from and to == pos - 1 and string.match(l, "^[ \t]") then
+        to = e
+      elseif not from and string.match(l, keyPat) then
+        from, to = pos, e
+      end
+      if not e then break end
+      pos = e + 1
+    end
   end
-  return "---\n" .. line .. "---\n" .. text
+  return "---\n" .. key .. ": " .. value .. "\n---\n" .. text
 end
 
 function tl.setProjectStatus(project, status)
