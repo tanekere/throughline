@@ -33,6 +33,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   such as `ProjectsOld/`. The folders are now trimmed and get the slash
   added. New project refuses an empty name and names containing `/`, `|`,
   `[` or `]` (#7).
+- The library knows its version: `tl.version`, shown in the Throughline
+  section of Configuration: Open, on the library page and by the new
+  Throughline: About command, which also opens the changelog. A release tag
+  that does not match it fails (#15).
 
 ## 0.2.0 (2026-11-17)
 

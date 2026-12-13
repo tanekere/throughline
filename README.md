@@ -280,6 +280,7 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: New project | Creates `Projects/<name>` with a board and the `## Tasks` and `## Updates` headings |
 | Throughline: Post update | Asks how the project is going and for a line of text, then adds a dated update |
 | Throughline: Set project status | Sets the open project's `status:`, or one you pick |
+| Throughline: About | Shows the version you have loaded and offers to open the changelog. The version is also in the Throughline section of Configuration: Open |
 
 Delete task page is also on every board card and in a projection's editing
 panel.
@@ -365,8 +366,15 @@ space it is copied into.
 
 To release a version:
 
-1. Add a `## X.Y.Z (date)` section to [CHANGELOG.md](CHANGELOG.md).
-2. Tag the commit `vX.Y.Z` and push the tag.
+1. Set `tl.version` in `Throughline.md` to `X.Y.Z`, change the `Version` line
+   above the code to match, and run `python3 scripts/extract-lua.py`.
+2. Add a `## X.Y.Z (date)` section to [CHANGELOG.md](CHANGELOG.md).
+3. Tag the commit `vX.Y.Z` and push the tag.
+
+`python3 scripts/check-version.py vX.Y.Z` checks the first step; the release
+fails if the tag and `tl.version` differ. After the release, set `tl.version`
+to the next version with `-dev`, such as `0.3.1-dev`, so a copy taken from
+`main` does not claim to be the release.
 
 The workflow in `.github/workflows/release.yml` then creates the GitHub release,
 with `Throughline.md` attached and the changelog section as its notes. A tag
