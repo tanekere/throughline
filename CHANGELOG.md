@@ -9,6 +9,28 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Faster: the background tick no longer rebuilds the task state cache every
+  third second. SilverBullet's `page:indexed` event clears it when a task page
+  changes, links outside the task folder no longer ask for it, the tick does
+  nothing in a hidden tab, and it no longer moves board cards and Focus rows,
+  which SilverBullet 3 redraws by itself. On a test space with 600 notes,
+  46 projects and 310 task pages, the slowest tick went from 22 to 60 ms,
+  every third second, to under 3 ms (#9).
+- Faster: the project list asks the index for pages tagged `project` instead
+  of loading every page, the overview no longer loads every page a second time
+  for last-activity dates, and it sorts tasks and logged time by project in
+  one pass instead of one pass per project (#10).
+- Faster: the projects overview takes update dates and health from the
+  index, and reads a project page only for the text of its latest update,
+  when the card opens. With #10, building the overview's data for 46
+  projects went from 280 to 490 ms to about 40 ms (#11).
+- Fixed: the projects overview's count included projects its `status`
+  option leaves out, and `showCompleted = true` overrode a Hide completed
+  choice at the next redraw. The count now matches the cards, and the choice
+  you made on the page wins (#48).
+- Project pages are marked through `tag.define` on the `project` tag instead
+  of a check every second: they get an icon (`folder-kanban`) and a class
+  that hides SilverBullet's Linked Tasks and Linked Mentions panels (#37).
 - Documented the `status` and `showCompleted` options of
   `throughline.projects()` and a board for another project,
   `throughline.board("Projects/Name")`, in the README (#19).

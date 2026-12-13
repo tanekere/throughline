@@ -121,7 +121,9 @@ show the blocking task's name, struck through once that task is finished.
 
 **A project is a page tagged `#project`.** Its `status:` frontmatter says
 where it stands: `active`, `planned`, `paused`, `idea`, `done` or `dropped`. A
-page without `status:` counts as active.
+page without `status:` counts as active. Throughline gives project pages an
+icon, and hides SilverBullet's Linked Tasks and Linked Mentions panels on
+them, since the board replaces those. A page's own icon wins.
 
 ## States
 
@@ -213,7 +215,7 @@ ${throughline.projects { showCompleted = true }}
 | Key | Values |
 | --- | --- |
 | `status` | a status, such as `"paused"`, or a list of them; only those sections show. Use the `status` name from [the project statuses](#settings), not its label |
-| `showCompleted` | `true` shows Done and Dropped when the page opens |
+| `showCompleted` | `true` shows Done and Dropped when the page opens, until you press Hide completed; this browser remembers that choice |
 
 ### Updates and health
 
