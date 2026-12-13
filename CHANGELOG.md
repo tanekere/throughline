@@ -17,6 +17,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: a task page, column, project status or filter whose name contains
   `"` or `\` made a widget lookup throw "not a valid selector", so changing
   that card's state, dragging it or redrawing its chips did nothing (#8).
+- Fixed: with two boards on one page, dragging a card on the second board
+  put the drop line and the card on the first board and reordered the project
+  page with the wrong neighbours; a card dropped on another project's board
+  was added to that project's task list. A task shown on two boards now
+  updates on both after a state or date change (#3).
 
 ## 0.2.0 (2026-11-17)
 

@@ -1052,17 +1052,14 @@ end
 
 -- Show card `el` in `state`: move it to that state's column on its board if
 -- the column changes, and redraw its icon and counts. The page is not
--- written. A drop has already placed the card and passes the column it came
--- from.
-local function placeCard(el, state, fromCol)
+-- written.
+local function placeCard(el, state)
   local board = el.closest(".tl-board")
   local key = tl.columnOf(state)
   local target = board and board.querySelector(".tl-col" .. attrSelector("data-col", key) .. " .tl-cards")
   if not target then return end
-  if not fromCol then
-    fromCol = el.closest(".tl-col")
-    if fromCol.getAttribute("data-col") ~= key then target.appendChild(el) end
-  end
+  local fromCol = el.closest(".tl-col")
+  if fromCol.getAttribute("data-col") ~= key then target.appendChild(el) end
   el.querySelector(".tl-icon").setAttribute("data-tl-state", shownState(state))
   el.setAttribute("data-state", state)
   el.setAttribute("data-cat", tl.categoryOf(state))
@@ -1071,29 +1068,33 @@ local function placeCard(el, state, fromCol)
   tl.recount(target.closest(".tl-col"))
 end
 
--- Redraw the chips of task page `page`'s card on screen, from the page's
+-- Redraw the chips of task page `page`'s cards on screen, from the page's
 -- current attributes: after its dates or progress changed in a form.
 function tl.refreshCard(page)
-  local el = js.window.document.querySelector(".tl-card" .. attrSelector("data-page", page))
-  if not el then return end
+  local cards = js.window.document.querySelectorAll(".tl-card" .. attrSelector("data-page", page))
+  if cards.length == 0 then return end
   local attrs = tl.taskAttrs(page)
-  local auto = el.getAttribute("data-auto")
-  local t = {
-    page = page,
-    state = el.getAttribute("data-state"),
-    due = attrs.due, scheduled = attrs.scheduled,
-    progress = attrs.progress or (auto ~= "" and auto or nil),
-    blockedBy = attrs.blockedBy,
-  }
-  local span = el.querySelector(".tl-chips")
-  span.innerHTML = ""
-  for _, c in ipairs(cardChips(t, today(), nil)) do span.appendChild(c) end
+  for i = 0, cards.length - 1 do
+    local el = cards.item(i)
+    local auto = el.getAttribute("data-auto")
+    local t = {
+      page = page,
+      state = el.getAttribute("data-state"),
+      due = attrs.due, scheduled = attrs.scheduled,
+      progress = attrs.progress or (auto ~= "" and auto or nil),
+      blockedBy = attrs.blockedBy,
+    }
+    local span = el.querySelector(".tl-chips")
+    span.innerHTML = ""
+    for _, c in ipairs(cardChips(t, today(), nil)) do span.appendChild(c) end
+  end
 end
 
--- Move a card to its state's column at once, then write the task page.
-function tl.moveCard(page, state, fromCol)
-  local el = js.window.document.querySelector(".tl-card" .. attrSelector("data-page", page))
-  if el then placeCard(el, state, fromCol) end
+-- Move every card of `page` to its state's column at once, then write the
+-- task page.
+function tl.moveCard(page, state)
+  local cards = js.window.document.querySelectorAll(".tl-card" .. attrSelector("data-page", page))
+  for i = 0, cards.length - 1 do placeCard(cards.item(i), state) end
   tl.setTaskPageState(page, state)
 end
 
@@ -1182,11 +1183,14 @@ function tl.placeMarker(list, y)
   list.appendChild(m)
 end
 
--- Land the dragged card `page` in column `columnKey` at the marker.
-function tl.dropCard(page, columnKey, project)
-  local doc = js.window.document
-  local el = doc.querySelector(".tl-card" .. attrSelector("data-page", page))
-  local m = doc.querySelector(".tl-drop-marker")
+-- Land the dragged card `page` at the marker in column `columnKey`, element
+-- `col`. Everything is looked up on col's board: a page can show several
+-- boards, and the same card on more than one. A card from another board is
+-- not taken.
+function tl.dropCard(page, columnKey, project, col)
+  local board = col.closest(".tl-board")
+  local el = board.querySelector(".tl-card" .. attrSelector("data-page", page))
+  local m = board.querySelector(".tl-drop-marker")
   if not el then tl.clearMarker(); return end
   el.classList.remove("tl-dragging")
   local fromCol = el.closest(".tl-col")
@@ -1202,7 +1206,10 @@ function tl.dropCard(page, columnKey, project)
     afterPage = p and p.getAttribute("data-page")
     m.parentNode.insertBefore(el, m)
     m.remove()
-    if fromKey ~= columnKey then tl.moveCard(page, state, fromCol) end
+    if fromKey ~= columnKey then
+      tl.moveCard(page, state)
+      tl.recount(fromCol)
+    end
   elseif fromKey ~= columnKey then
     tl.moveCard(page, state)
   end
@@ -1262,7 +1269,7 @@ local function column(title, columnKey, cards, project, opts)
     ["data-col"] = columnKey,
     ondragover = function(e)
       e.preventDefault()
-      local l = js.window.document.querySelector(".tl-col" .. attrSelector("data-col", columnKey) .. " .tl-cards")
+      local l = e.currentTarget.querySelector(".tl-cards")
       -- a folded Done column shows no line; the card lands at its end
       if l and l.offsetParent then tl.placeMarker(l, e.clientY) end
     end,
@@ -1270,7 +1277,7 @@ local function column(title, columnKey, cards, project, opts)
       e.preventDefault()
       local page = e.dataTransfer.getData("text/plain")
       if not page or page == "" then tl.clearMarker(); return end
-      tl.dropCard(page, columnKey, project)
+      tl.dropCard(page, columnKey, project, e.currentTarget)
     end,
     dom.div {
       class = "tl-col-head",
