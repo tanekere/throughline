@@ -21,9 +21,11 @@
 --
 -- Two facts shape most of the code:
 --
--- * Widgets are plain HTML built once, when the page renders. When the user
---   acts in one (drops a card, changes a status), the code updates the HTML in
---   place and writes the page; nothing re-renders until the page is reloaded.
+-- * Widgets are plain HTML. SilverBullet rebuilds one whenever data it read
+--   changes, about half a second after a write, Throughline's own included.
+--   When the user acts in one (drops a card, changes a status), the code
+--   updates the HTML in place at once and writes the page. What the user
+--   opened is kept in tl.openUI, so a rebuild draws it the same way.
 --   tl.syncWidgets keeps cards and Focus rows in step with state changes made
 --   elsewhere on the page.
 -- * The index is the source for reading, but positions and fields in it can
@@ -181,6 +183,27 @@ end
 
 local function storeSet(key, value)
   pcall(clientStore.set, key, value)
+end
+
+-- What the user opened or folded in a widget: board cards, project cards,
+-- the Done column and Focus sections, by key. SilverBullet rebuilds a widget
+-- whenever data it read changes, Throughline's own writes included, so each
+-- <details> is drawn from here as the user left it. A Lua global: reading it
+-- does not itself cause a re-render. Kept until the browser tab reloads.
+tl.openUI = tl.openUI or {}
+
+-- the `open` attribute for the <details> remembered under `key`; `default`
+-- when the user has not toggled it
+local function openAttr(key, default)
+  local v = tl.openUI[key]
+  if v == nil then v = default end
+  return v and "open" or nil
+end
+
+-- record a toggle of the <details> under `key`; only what differs from
+-- `default` is kept
+local function noteOpen(key, open, default)
+  if open == (default or false) then tl.openUI[key] = nil else tl.openUI[key] = open end
 end
 
 -- SilverBullet's picker over a list of { name = ..., description = ... }
@@ -715,6 +738,7 @@ local function attrForm(page, attrs, subs, onChange)
     input = dom.input {
       type = "date",
       class = "tl-date",
+      ["data-key"] = key,
       value = attrs[key] or "",
       onchange = function(e) changed(key, e.target.value) end,
     }
@@ -741,6 +765,7 @@ local function attrForm(page, attrs, subs, onChange)
   local range = dom.input {
     type = "range", min = "0", max = "100", step = "5", value = tostring(pct),
     class = "tl-range",
+    ["data-key"] = "progress",
     oninput = function(e) shown.textContent = e.target.value .. "%" end,
     onchange = function(e) changed("progress", e.target.value) end,
   }
@@ -888,10 +913,28 @@ local function cardChips(t, now, subs)
   return chips
 end
 
+-- The control last used in an open card, so that the card's next rebuild
+-- can give it keyboard focus back: { page, sel, at }.
+local function noteUsed(page, sel)
+  tl.lastUsed = { page = page, sel = sel, at = clock() }
+end
+
+-- Focus that control in the rebuilt card `el`, if nothing else has focus and
+-- it was used in the last few seconds.
+local function restoreFocus(el, page)
+  local u = tl.lastUsed
+  if not u or u.page ~= page or clock() - u.at > 5 then return end
+  local a = js.window.document.activeElement
+  if a and a.tagName ~= "BODY" then return end
+  local b = el.querySelector(u.sel)
+  if b then b.focus(js.tojs({ preventScroll = true })) end
+end
+
 -- A board card for source task `t`, with its subtasks `subs`. Open, it shows
 -- the task's state, dates, blocker and progress, and a button to the task page; the
 -- task's notes and subtasks stay on that page. The form is built the first
--- time the card opens, so drawing a board reads no task page.
+-- time the card opens, so drawing a board reads no task page. A card the
+-- user left open is drawn open, and fills itself the same way.
 local function card(t, now, subs)
   local chips = cardChips(t, now, subs)
   local page = t.page
@@ -899,6 +942,7 @@ local function card(t, now, subs)
   local filled = false
   return dom.details {
     class = "tl-card",
+    open = openAttr("card:" .. page),
     draggable = "true",
     ["data-page"] = page,
     ["data-state"] = t.state,
@@ -908,19 +952,23 @@ local function card(t, now, subs)
     ["data-auto"] = tostring(taskProgress(nil, subs) or ""),
     ["data-title"] = title,
     ontoggle = function(e)
+      noteOpen("card:" .. page, e.target.open)
       if filled or not e.target.open then return end
       filled = true
       local slot = e.target.querySelector(".tl-card-notes")
       -- the state, for changing it without a drag: the card moves at once
       slot.appendChild(stateButtons(e.target.getAttribute("data-state"), function(state)
+        noteUsed(page, ".tl-pop-state" .. attrSelector("data-state", state))
         tl.moveCard(page, state)
         tl.refreshStates()
       end))
       -- after a date or progress change, redraw the card's chips in place
-      slot.appendChild(attrForm(page, tl.taskAttrs(page), subs, function()
+      slot.appendChild(attrForm(page, tl.taskAttrs(page), subs, function(key)
+        noteUsed(page, ".tl-attrs " .. attrSelector("data-key", key))
         tl.refreshCard(page)
         tl.refreshStates()
       end))
+      restoreFocus(e.target, page)
     end,
     ondragstart = function(e)
       e.dataTransfer.setData("text/plain", page)
@@ -1170,8 +1218,11 @@ local function column(title, columnKey, cards, project, opts)
   local closed = opts.closed
   local list = dom.div { class = "tl-cards", table.unpack(cards) }
   if closed then
+    local key = "fold:" .. (project or "")
     list = dom.details {
       class = "tl-fold",
+      open = openAttr(key),
+      ontoggle = function(e) noteOpen(key, e.target.open) end,
       dom.summary { class = "tl-fold-head", tostring(#cards) .. " closed" },
       list,
     }
@@ -1579,6 +1630,8 @@ local function projectCard(d, now, cols)
   local name = d.name
   return dom.details {
     class = "tl-pcard",
+    open = openAttr("pcard:" .. name),
+    ontoggle = function(e) noteOpen("pcard:" .. name, e.target.open) end,
     ["data-project"] = name,
     ["data-cat"] = d.status.category,
     dom.summary {
@@ -2278,9 +2331,10 @@ local function focusRow(t, now, ends, folder, sourceOf)
   }
 end
 
--- A Focus section: a <details>, open unless the section is folded by default.
--- Empty sections are rendered but hidden, so a filter change can show them.
-local function focusSectionNode(s, rows)
+-- A Focus section: a <details>, open unless the section is folded by default
+-- or the user folded it in Focus list `key`. Empty sections are rendered but
+-- hidden, so a filter change can show them.
+local function focusSectionNode(s, rows, key)
   local head = dom.div {
     class = "tl-fsection-head",
     dom.span { class = "tl-fchev", "▸" },
@@ -2289,8 +2343,13 @@ local function focusSectionNode(s, rows)
   }
   local cls = "tl-fsection"
   if #rows == 0 then cls = cls .. " tl-hide" end
-  local attrs = { class = cls, ["data-section"] = s.key }
-  if not s.folded then attrs.open = "open" end
+  local id = "fsec:" .. key .. ":" .. s.key
+  local attrs = {
+    class = cls,
+    ["data-section"] = s.key,
+    open = openAttr(id, not s.folded),
+    ontoggle = function(e) noteOpen(id, e.target.open, not s.folded) end,
+  }
   table.insert(attrs, dom.summary { class = "tl-fsummary", head })
   table.insert(attrs, dom.div { class = "tl-rows", table.unpack(rows) })
   return dom.details(attrs)
@@ -2422,7 +2481,7 @@ function tl.focus(opts)
     local rows = {}
     for _, t in ipairs(list) do table.insert(rows, focusRow(t, now, ends, folder, sourceOf)) end
     total = total + #rows
-    table.insert(nodes, focusSectionNode(s, rows))
+    table.insert(nodes, focusSectionNode(s, rows, key))
   end
 
   return widget.html(dom.div {
