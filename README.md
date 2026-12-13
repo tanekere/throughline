@@ -291,8 +291,8 @@ Run Configuration: Open and find the Throughline section.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Theme | native | native follows your SilverBullet theme: the same cards and panels, in its colours, light or dark. lineish has a palette of its own, after Linear |
-| Task folder | `Tasks/` | where task pages go |
-| Project folder | `Projects/` | where New project puts projects |
+| Task folder | `Tasks/` | where task pages go; `Tasks` works too |
+| Project folder | `Projects/` | where New project puts projects; `Projects` works too |
 | Update cadence (days) | 7 | when an active project's health goes stale; twice this and it says Update missing |
 | Upcoming (days) | 7 | how far ahead Focus's Upcoming section looks |
 

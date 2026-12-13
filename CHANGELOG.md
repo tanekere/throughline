@@ -28,6 +28,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   page with the wrong neighbours; a card dropped on another project's board
   was added to that project's task list. A task shown on two boards now
   updates on both after a state or date change (#3).
+- Fixed: a Task folder or Project folder setting without a trailing slash
+  made New project create `ProjectsWebsite` and matched unrelated folders
+  such as `ProjectsOld/`. The folders are now trimmed and get the slash
+  added. New project refuses an empty name and names containing `/`, `|`,
+  `[` or `]` (#7).
 
 ## 0.2.0 (2026-11-17)
 

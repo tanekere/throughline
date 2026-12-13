@@ -363,7 +363,7 @@ Show completed is a button in the toolbar. [`tl.toggleClosed`](throughline.lua#L
 
 ## Project commands
 
-Three commands in the command palette act on projects: Throughline: New project, Throughline: Post update, and Throughline: Set project status. Post update and Set project status act on the open page when it is a project, and otherwise ask you to pick one. If no project exists, they say how to make one. New project asks for a name.
+Three commands in the command palette act on projects: Throughline: New project, Throughline: Post update, and Throughline: Set project status. Post update and Set project status act on the open page when it is a project, and otherwise ask you to pick one. If no project exists, they say how to make one. New project asks for a name, and refuses an empty one or one containing `/`, `|`, `[` or `]`.
 
 ![Post update asks how the project is going](docs/explainer/post-update.png)
 
@@ -511,7 +511,7 @@ Settings appear under Throughline in Configuration: Open. Each one is a `config.
 
 The state list also feeds the editor. The [loop after the getters](throughline.lua#L123) registers every custom state with `taskState.define`. A state in the `done` or `cancelled` category is marked as done, so SilverBullet draws and completes it the way it does its own states. The built-in `[ ]` and `[x]` states are skipped.
 
-The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134 to 140, read each setting with `config.get` and a fallback. The rest of the code calls the getters, not the setting keys.
+The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134 to 140, read each setting with `config.get` and a fallback. The two folder getters also trim the value and add a missing trailing slash, so `Projects` cannot match `ProjectsOld/`; they keep the result until the setting changes. The rest of the code calls the getters, not the setting keys.
 
 [`tl.applyTheme`](throughline.lua#L2718) copies the theme setting onto the `<html>` element as `data-tl-theme`. It runs once when the file loads and again on every tick. The stylesheet keys every theme off that attribute, and it changes nothing when the value is already right.
 
