@@ -24,6 +24,8 @@ documentation: https://github.com/tanekere/throughline
 Commands start with `Throughline:`. Settings are under Throughline in
 Configuration: Open.
 
+Version 0.3.0-dev. Throughline: About shows the version you have loaded.
+
 ## How it fits together
 
 1. **Overview.** One page, usually your index, holds the projects overview and
@@ -127,14 +129,28 @@ For the keyboard and vim, see KEYBOARD.md in the
 throughline = throughline or {}
 local tl = throughline
 
+-- The release this file belongs to. A release tag vX.Y.Z must match it (see
+-- scripts/check-version.py), and so must the "Version" line above the code.
+tl.version = "0.3.0-dev"
+
 ---------------------------------------------------------------------------
 -- Configuration
 ---------------------------------------------------------------------------
 
 config.defineCategory {
   name = "Throughline",
-  description = "Tasks, projects and task pages.",
+  description = "Tasks, projects and task pages. Version " .. tl.version .. ".",
 }
+
+local changelogUrl = "https://github.com/tanekere/throughline/blob/main/CHANGELOG.md"
+
+function tl.about()
+  if editor.confirm("Throughline " .. tl.version .. ". Open the changelog?") then
+    editor.openUrl(changelogUrl)
+  end
+end
+
+command.define { name = "Throughline: About", run = function() throughline.about() end }
 
 config.define("throughline.taskFolder", {
   description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",

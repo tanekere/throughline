@@ -64,6 +64,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   text (`luajit tests/run.lua`), and a browser smoke test that checks the
   widgets render in a real SilverBullet (`node dev/smoke.mjs <url>`). The
   library's local helpers are listed on `throughline._test` for them (#13).
+- The library knows its version: `tl.version`, shown in the Throughline
+  section of Configuration: Open, on the library page and by the new
+  Throughline: About command, which also opens the changelog. A release tag
+  that does not match it fails (#15).
 
 ## 0.2.0 (2026-11-17)
 
