@@ -9,6 +9,24 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- New: Throughline: New task (`Ctrl+.` `n`) creates a task from any page. It
+  asks for the text and the project, "No project" first, writes the task page
+  and adds the projection to the project's list, and leaves you where you
+  were (#18).
+- New: Throughline: Create demo project writes a small project in
+  `Projects/Throughline demo` with task pages in `Tasks/Throughline demo/`,
+  and the empty projects overview has a button for it. It writes nothing if
+  any of those pages exists. `/throughline-overview` inserts the overview and
+  the Focus list on the current page (#23).
+- Fixed: `/task` on an empty line asked for the text and then for the page
+  name, and an Enter pressed between the two prompts went into the page and
+  left an empty `- [ ] ` line. It now takes the suggested page name without
+  asking; Make task page and `/task` on a line with text still ask (#43).
+- Fixed: New project let through names SilverBullet cannot store and showed
+  its raw "Couldn't write file" error. It now refuses names containing `#`,
+  `@`, `$`, `<` or `>`, names starting with `.` and names ending in an
+  extension such as `.md`, and says why. Repeated slashes in a folder setting
+  are collapsed, and `/` means the default (#45).
 - Faster: the background tick no longer rebuilds the task state cache every
   third second. SilverBullet's `page:indexed` event clears it when a task page
   changes, links outside the task folder no longer ask for it, the tick does

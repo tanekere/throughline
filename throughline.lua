@@ -126,17 +126,18 @@ config.define("throughline.theme", {
   ui = { category = "Throughline", label = "Theme", priority = 6 },
 })
 
--- A folder setting, trimmed and with its trailing slash, so "Projects" cannot
--- match ProjectsOld/. These run on every render and tick: the normalised value
--- is kept until the setting itself changes.
+-- A folder setting, trimmed, with repeated slashes collapsed and with its
+-- trailing slash, so "Projects" cannot match ProjectsOld/. Blank or "/" means
+-- the default. These run on every render and tick: the normalised value is
+-- kept until the setting itself changes.
 local function folderSetting(key, default)
   local raw, value
   return function()
     local v = config.get(key, default)
     if v ~= raw then
       raw = v
-      value = string.match(tostring(v or ""), "^%s*(.-)%s*$")
-      if value == "" then value = default
+      value = string.gsub(string.match(tostring(v or ""), "^%s*(.-)%s*$"), "/+", "/")
+      if value == "" or value == "/" then value = default
       elseif string.sub(value, -1) ~= "/" then value = value .. "/" end
     end
     return value
@@ -1220,6 +1221,22 @@ function tl.toggleBacklog(el)
   storeSet(HIDE_BACKLOG_KEY, hide and "1" or "0")
 end
 
+-- Write a task page for `text` in `state`, linked to `project` when there is
+-- one, and add its projection to the project page's list. Returns the page.
+local function createTask(text, state, project)
+  local target = tl.taskFolder() .. tl.slugFor(text)
+  local line = "- [" .. state .. "] " .. text
+  if project then line = line .. " [[" .. project .. "]]" end
+  space.writePage(target, TASK_PAGE_FRONTMATTER .. line .. "\n")
+  if project then
+    local ls = splitLines(tl.read(project))
+    appendToList(ls, "- [[" .. target .. "|" .. tl.plainText(text) .. "]]")
+    tl.write(project, table.concat(ls, "\n") .. "\n")
+  end
+  tl.noteState(target, state)
+  return target
+end
+
 -- The New task button at the end of the To do column. Asks for the task,
 -- writes its task page (linked to the project, in the column's state), adds
 -- the projection to the project page's list, and puts the card on the board.
@@ -1228,12 +1245,7 @@ function tl.newTaskCard(project, columnKey, el)
   if not text or trim(text) == "" then return end
   text = trim(text)
   local state = tl.columnState(columnKey) or " "
-  local target = tl.taskFolder() .. tl.slugFor(text)
-  space.writePage(target, TASK_PAGE_FRONTMATTER .. "- [" .. state .. "] " .. text .. " [[" .. project .. "]]\n")
-  local ls = splitLines(tl.read(project))
-  appendToList(ls, "- [[" .. target .. "|" .. tl.plainText(text) .. "]]")
-  tl.write(project, table.concat(ls, "\n") .. "\n")
-  tl.noteState(target, state)
+  local target = createTask(text, state, project)
   local col = el.closest(".tl-col")
   local t = { page = target, ref = target, name = text, state = state, links = { project } }
   col.querySelector(".tl-cards").appendChild(card(t, today(), {}))
@@ -1895,7 +1907,8 @@ function tl.projects(opts)
     },
     #data == 0 and dom.div {
       class = "tl-focus-empty",
-      "No projects yet. Press New project, or tag any page #project.",
+      "No projects yet. Press New project, or tag any page #project. ",
+      dom.button { class = "tl-button", onclick = function() tl.createDemoProject() end, "Create demo project" },
     } or dom.span {},
     table.unpack(nodes),
   })
@@ -1966,17 +1979,29 @@ function tl.pickProjectStatus(project)
   end
 end
 
+-- Why a project page cannot have this name, or nil. / [ and ] are our own
+-- rule; the rest is SilverBullet 3.0.1's: it refuses # @ $ < > | and a name
+-- ending in an extension such as .md, and never syncs a file whose name
+-- starts with a dot.
+local function projectNameError(name)
+  if name == "" then return "Give the project a name" end
+  if string.find(name, "[/|%[%]#@%$<>]") then
+    return "A project name cannot contain / | [ ] # @ $ < or >"
+  end
+  if string.sub(name, 1, 1) == "." then return "A project name cannot start with ." end
+  if string.find(name, "%.[A-Za-z0-9]+$") then
+    return "A project name cannot end in an extension such as .md"
+  end
+end
+
 -- Throughline: New project, and the overview's New project button
 function tl.newProject()
   local name = editor.prompt("New project name", "")
   if not name then return end
   name = trim(name)
-  if name == "" then
-    editor.flashNotification("Give the project a name", "error")
-    return
-  end
-  if string.find(name, "[/|%[%]]") then
-    editor.flashNotification("A project name cannot contain / | [ or ]", "error")
+  local err = projectNameError(name)
+  if err then
+    editor.flashNotification(err, "error")
     return
   end
   local page = tl.projectFolder() .. name
@@ -1988,7 +2013,73 @@ function tl.newProject()
   editor.navigate(page)
 end
 
+-- Throughline: New task, from any page: asks for the text and the project,
+-- and writes the task page without leaving the page you are on.
+function tl.newTask()
+  local text = editor.prompt("New task", "")
+  if not text or trim(text) == "" then return end
+  text = trim(text)
+  local projects = {}
+  for _, p in ipairs(tl.projectList()) do table.insert(projects, { name = p.name, project = p.name }) end
+  table.sort(projects, function(a, b) return a.name < b.name end)
+  table.insert(projects, 1, { name = "No project" })
+  local choice = pick("Project for " .. text, projects)
+  if not choice then return end
+  editor.flashNotification("Created " .. createTask(text, " ", choice.project))
+end
+
+-- The demo project's pages: the project page last, so it is written once its
+-- tasks exist. Built from `now` and the folder settings when the command runs.
+local function demoPages(now)
+  local project = tl.projectFolder() .. "Throughline demo"
+  local folder = tl.taskFolder() .. "Throughline demo/"
+  local tasks = {
+    { slug = "create-the-demo", line = "- [x] Create the demo project" },
+    { slug = "move-a-card", line = "- [DOING] Drag a card to another column",
+      attrs = " [due: " .. addDays(now, 3) .. "]",
+      rest = "  - [x] Open the project\n  - [ ] Drag a card to Done\n"
+        .. "  - [ ] Drag a card up or down to change the order\n"
+        .. "\nThe first task on a task page is the task. The rest of the page, like this note, is its notebook.\n" },
+    { slug = "edit-a-task", line = "- [ ] Click a task's icon to edit it",
+      attrs = " [scheduled: " .. now .. "]",
+      rest = "\nIn the list under the board, click a task's icon to pick a state, set dates, choose a blocker or drag Progress.\n" },
+    { slug = "post-an-update", line = "- [BLOCKED] Post an update",
+      attrs = " [blockedBy: [[" .. folder .. "edit-a-task]]]",
+      rest = "\nRun Throughline: Post update, pick a health and write a line. The overview shows it on the project's card.\n" },
+    { slug = "make-a-task", line = "- [BACKLOG] Make a task with /task",
+      rest = "\nOn an empty line under ## Tasks, type /task and press Enter.\n" },
+  }
+  local pages, list = {}, {}
+  for _, t in ipairs(tasks) do
+    local name = folder .. t.slug
+    table.insert(pages, { name = name, text = TASK_PAGE_FRONTMATTER .. t.line .. " [[" .. project .. "]]"
+      .. (t.attrs or "") .. "\n" .. (t.rest or "") })
+    table.insert(list, "- [[" .. name .. "|" .. string.gsub(t.line, "^%- %[[^%]]*%] ", "") .. "]]")
+  end
+  table.insert(pages, { name = project, text = "---\ntags: project\nstatus: active\n---\n"
+    .. "A demo of Throughline. When you are done with it, delete this page and the folder " .. folder .. ".\n\n"
+    .. "${throughline.board()}\n\n## Tasks\n\n" .. table.concat(list, "\n") .. "\n\n"
+    .. "## Updates\n\n### " .. now .. " [health: on-track]\nDemo created.\n" })
+  return pages, project
+end
+
+-- Throughline: Create demo project, and the button in the empty overview.
+-- Writes nothing if any of its pages exists.
+function tl.createDemoProject()
+  local pages, project = demoPages(today())
+  for _, p in ipairs(pages) do
+    if pageExists(p.name) then
+      editor.flashNotification(p.name .. " already exists", "error")
+      return
+    end
+  end
+  for _, p in ipairs(pages) do space.writePage(p.name, p.text) end
+  editor.navigate(project)
+end
+
+command.define { name = "Throughline: New task", key = "Mod-. n", opensInput = true, run = function() throughline.newTask() end }
 command.define { name = "Throughline: New project", run = function() throughline.newProject() end }
+command.define { name = "Throughline: Create demo project", run = function() throughline.createDemoProject() end }
 command.define { name = "Throughline: Post update", run = function() throughline.postUpdate() end }
 command.define { name = "Throughline: Set project status", run = function() throughline.pickProjectStatus() end }
 
@@ -3085,8 +3176,9 @@ end
 
 -- Move the task under the cursor, with its subtasks, to a new task page and
 -- leave a projection in its place. On a nested task of a task page this is
--- promotion: the new page records `partOf` its parent.
-function tl.makeTaskPage()
+-- promotion: the new page records `partOf` its parent. With `suggested`
+-- the page takes the suggested name without asking.
+function tl.makeTaskPage(suggested)
   local page = editor.getCurrentPage()
   local before = editor.getText()
   local b = blockAt(before, editor.getCursor())
@@ -3102,11 +3194,12 @@ function tl.makeTaskPage()
     return
   end
   -- the field starts empty: Enter takes the suggestion, typing replaces it
-  local suggested = tl.slugFor(alias)
-  local slug = editor.prompt("Task page name (Enter for " .. folder .. suggested .. ")", "")
-  if slug == nil then return end
-  slug = trim(slug)
-  if slug == "" then slug = suggested end
+  local slug = tl.slugFor(alias)
+  if not suggested then
+    local typed = editor.prompt("Task page name (Enter for " .. folder .. slug .. ")", "")
+    if typed == nil then return end
+    if trim(typed) ~= "" then slug = trim(typed) end
+  end
   local target = folder .. slug
   if pageExists(target) then
     editor.flashNotification(target .. " already exists", "error")
@@ -3359,7 +3452,9 @@ command.define { name = "Throughline: Open task", key = "Mod-. o", run = functio
 
 -- /task, on any line: an empty line, "- ", "- [ ] text", "- [DOING] text" or
 -- plain text. The line becomes a task (asking for its text when it has none)
--- and then gets its task page.
+-- and then gets its task page. After asking for the text it does not ask for
+-- the page name too: an Enter pressed between two prompts would land in the
+-- page and leave an empty task line (#43).
 slashCommand.define {
   name = "task",
   description = "Make a task page from this line",
@@ -3379,7 +3474,8 @@ slashCommand.define {
     end
     body = trim(body)
     local from, to = line.from, line.to
-    if body == "" then
+    local asked = body == ""
+    if asked then
       local before = editor.getText()
       body = editor.prompt("New task", "")
       if not body or trim(body) == "" then return end
@@ -3391,7 +3487,17 @@ slashCommand.define {
     local task = indent .. "- [" .. state .. "] " .. body
     editor.replaceRange(from, to, task)
     editor.moveCursor(from + #task)
-    throughline.makeTaskPage()
+    throughline.makeTaskPage(asked)
+  end,
+}
+
+-- /throughline-overview: the projects overview and the Focus list, the two
+-- lines of a main page, where the slash command ran.
+slashCommand.define {
+  name = "throughline-overview",
+  description = "Add the projects overview and the Focus list here",
+  run = function()
+    slashCommand.insertBlock("${throughline.projects()}\n\n${throughline.focus()}")
   end,
 }
 

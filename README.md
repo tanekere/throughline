@@ -299,7 +299,8 @@ ${throughline.focus { when = "week", source = "Journal" }}
 
 | Command | What it does |
 | --- | --- |
-| `/task`, or Throughline: Make task page | Moves the task under the cursor and its subtasks to a new task page, leaves a projection in their place, and adds the projection to the project's list. `/task` works on any line: an empty one asks for the task's text, and plain text becomes a task first. The page name field starts empty; Enter takes the suggested name. It replaces SilverBullet's own `/task` |
+| `/task`, or Throughline: Make task page | Moves the task under the cursor and its subtasks to a new task page, leaves a projection in their place, and adds the projection to the project's list. `/task` works on any line: an empty one asks for the task's text and takes the suggested page name, and plain text becomes a task first. Otherwise the page name field starts empty; Enter takes the suggested name. It replaces SilverBullet's own `/task` |
+| Throughline: New task (`Ctrl+.` `n`) | From any page: asks for the task's text, then its project ("No project" first), writes the task page and adds the projection to the project's list. You stay on the page you were on |
 | Throughline: Open task (`Ctrl+.` `o`) | Opens the task linked from the cursor line (a projection, a `blockedBy`) with the cursor inside its state brackets |
 | `/due`, `/scheduled` | Writes `[due: <today>]` or `[scheduled: <today>]` on the task line with the date selected, so typing replaces it. A date already there stays and is selected |
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |
@@ -307,7 +308,9 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: Filter Focus | Sets a Focus list's filters from the keyboard: a filter, then one of its values, until Escape |
 | Throughline: Promote subtask | The same, for a subtask on a task page. The new page records `[partOf: [[Tasks/<parent>]]]` |
 | Throughline: Delete task page | Deletes the task page and every projection of it, after showing you where they are. If the task has subtasks, the first window asks whether they become tasks of their own (in the same project) or are deleted too, and a second confirms that choice. The Delete buttons on board cards and in the task panel do exactly the same |
-| Throughline: New project | Creates `Projects/<name>` with a board and the `## Tasks` and `## Updates` headings |
+| Throughline: New project | Creates `Projects/<name>` with a board and the `## Tasks` and `## Updates` headings. It refuses names SilverBullet cannot store, such as one starting with `.` or ending in `.md`, and says why |
+| Throughline: Create demo project | Creates `Projects/Throughline demo` and a few task pages in `Tasks/Throughline demo/`, with states, dates, a blocker, subtasks and an update, and opens it. Delete the page and the folder to remove it. The empty projects overview has a button for it |
+| `/throughline-overview` | Inserts the projects overview and the Focus list, the two lines of a main page |
 | Throughline: Post update | Asks how the project is going and for a line of text, then adds a dated update |
 | Throughline: Set project status | Sets the open project's `status:`, or one you pick |
 | Throughline: About | Shows the version you have loaded and offers to open the changelog. The version is also in the Throughline section of Configuration: Open |

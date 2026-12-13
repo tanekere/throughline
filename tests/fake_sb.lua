@@ -11,7 +11,8 @@
 --               to fake.notes
 --   query       query[[...]] in Space Lua is query syntax; plain Lua reads it
 --               as a call with the query text. index.links() is computed from
---               fake.pages; index.tasks() returns fake.tasks;
+--               fake.pages; index.pages("project") lists the fake.pages whose
+--               frontmatter has "tags: project"; index.tasks() returns fake.tasks;
 --               index.headers() returns the fake.headers that have a health
 --   js.window   CSS.escape (the ASCII part of the CSS spec) and
 --               performance.now(); everything else is a sink that accepts any
@@ -62,6 +63,8 @@ function fake.reset()
   fake.current = nil
   fake.confirm = true
   fake.prompt = nil
+  fake.pick = nil
+  fake.picked = nil
   fake.notes = {}
   fake.deleted = {}
   local tl = rawget(_G, "throughline")
@@ -126,6 +129,14 @@ function fake.install()
   query = function(q)
     if string.find(q, "index.links()", 1, true) then return links() end
     if string.find(q, "index.tasks()", 1, true) then return fake.tasks end
+    if string.find(q, 'index.pages("project")', 1, true) then
+      local out = {}
+      for name, text in pairs(fake.pages) do
+        if string.find(text, "^%-%-%-\n.-tags: project\n") then out[#out + 1] = { name = name } end
+      end
+      table.sort(out, function(a, b) return a.name < b.name end)
+      return out
+    end
     if string.find(q, "index.headers() where h.health", 1, true) then
       local out = {}
       for _, h in ipairs(fake.headers) do
@@ -145,8 +156,19 @@ function fake.install()
     tojs = function(v) return v end,
   }
 
+  view = setmetatable({
+    pick = function(spec)
+      local rows = spec.source()
+      fake.picked = rows
+      for _, r in ipairs(rows) do
+        if r.name == fake.pick then return r end
+      end
+      return nil
+    end,
+  }, { __index = sink })
+
   for _, name in ipairs({ "event", "command", "slashCommand", "taskState",
-                          "clientStore", "view", "widget", "dom" }) do
+                          "clientStore", "widget", "dom" }) do
     _G[name] = sink
   end
 end
