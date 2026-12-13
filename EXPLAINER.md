@@ -142,7 +142,7 @@ Drawing the icons. [`tl.markLinks`](throughline.lua#L2478) finds every wiki link
 
 `tl.markLinks` runs whenever the editor adds elements: when a page opens, when lines scroll into view, when a widget draws. A watcher on the editor, [`tl.onEditorChange`](throughline.lua#L2663), queues it for the next animation frame, so icons appear about a tenth of a second after a page opens. The background tick runs it once a second as well.
 
-The state cache. [`tl.stateOf`](throughline.lua#L2437) builds a map from page name to state, and one from page name to due date, from [`tl.sources`](throughline.lua#L481). It keeps them in `tl.stateMap` and `tl.dueMap`. The tick clears the map every third second, so a change made by hand or on another device shows within a few seconds. A change made by Throughline itself shows at once: [`tl.noteState`](throughline.lua#L2472) puts the new state straight into the map, and records it in `tl.pending`. SilverBullet's index takes a moment to see a write, so until it does, `tl.pending` wins over the index (see [`pendingState`](throughline.lua#L467)). Without that, an icon would flip back to the old state for a few seconds after every change. Due dates get the same treatment through `tl.pendingDue`. A brand new task page, which the index does not know yet, is added to the map from `tl.pending` too.
+The state cache. [`tl.stateOf`](throughline.lua#L2437) builds a map from page name to state, and one from page name to due date, from [`tl.sources`](throughline.lua#L481). It keeps them in `tl.stateMap` and `tl.dueMap`. A `page:indexed` listener clears the map when SilverBullet indexes a task page, so a change made by hand or on another device shows within a second of being indexed. `tl.markLinks` skips links outside the task folder, so only a page with task links rebuilds the map. A change made by Throughline itself shows at once: [`tl.noteState`](throughline.lua#L2472) puts the new state straight into the map, and records it in `tl.pending`. SilverBullet's index takes a moment to see a write, so until it does, `tl.pending` wins over the index (see [`pendingState`](throughline.lua#L467)). Without that, an icon would flip back to the old state for a few seconds after every change. Due dates get the same treatment through `tl.pendingDue`. A brand new task page, which the index does not know yet, is added to the map from `tl.pending` too.
 
 Clicks. Listeners for mouse presses and clicks cover the whole document, in the capture phase, so they run before SilverBullet does. The panel opens on the press, in [`tl.onLinkPress`](throughline.lua#L2609): once the editor has focus, a press on a line moves the cursor there and SilverBullet swaps the link for its raw markdown, so a click handler would miss it. The click that follows is swallowed by [`tl.onLinkClick`](throughline.lua#L2619) so the link does not navigate. A marker attribute on `<html>` stops a second registration, because the file runs again on every configuration reload. A press outside an open panel closes it. On a projection, a press within about one link height of the left edge counts as a press on the icon, and a press on the date at the right end counts too; [`projectionHit`](throughline.lua#L2590) decides. It measures the link's line boxes, not its bounding box: a long link wraps, as a `blockedBy` link on a task page's first line often does, and its bounding box then starts at the left of the second line. The icon is in the first box and the date in the last. So any linked task, on a project page or a task page's first line, opens the panel. Both open the panel with [`tl.openTaskPopover`](throughline.lua#L2538). Anything else passes through, and the link navigates as usual.
 
@@ -171,7 +171,7 @@ Progress. [`taskProgress`](throughline.lua#L602) gives a task's progress in perc
 | A task page's task text | [`tl.titleOf`](throughline.lua#L2460) |
 | Progress of a task | [`taskProgress`](throughline.lua#L602) |
 | Redrawing links and widgets after a change | [`tl.refreshStates`](throughline.lua#L2522) |
-| Moving board cards and Focus rows to match | [`tl.syncWidgets`](throughline.lua#L2505) |
+| Moving board cards and Focus rows after a change from the panel | [`tl.syncWidgets`](throughline.lua#L2505) |
 | The panel's stylesheet | [Task popover block](Throughline.md?plain=1#L4054) |
 
 ## Making, promoting and deleting task pages
@@ -224,7 +224,7 @@ Next, `tl.board` makes one column for each distinct column key among the open st
 
 Each card comes from [`card`](throughline.lua#L882). The card is a `details` element. Its summary holds the state icon, the title and the chips, from [`cardChips`](throughline.lua#L868). The chips are the due and scheduled dates, each with an icon the stylesheet draws, and a progress ring when the task has subtasks or a `[progress]` value, from [`progressChip`](throughline.lua#L618). [`dateChips`](throughline.lua#L826) marks a due date as overdue when it has passed and either date as today when it is today, unless the task is closed. A passed scheduled date is left plain. The project is not a chip: every card on a board belongs to the board's project. [`projectOf`](throughline.lua#L844) still records it on the card.
 
-A card's state changes by dragging (below), or anywhere else on the page: from the task list's panel, or from a Focus row. [`tl.syncWidgets`](throughline.lua#L2505) compares each card's `data-state` with the cached state and moves the card when they differ, through [`placeCard`](throughline.lua#L956). That function moves the card element into the column of the new state, updates its icon and attributes, and recounts both columns with [`tl.recount`](throughline.lua#L940). It runs right after Throughline changes a state, and on every tick for changes made elsewhere. [`tl.moveCard`](throughline.lua#L993) is `placeCard` on every card of the task, since one task can show on more than one board, plus the write to the task page.
+A card's state changes by dragging (below), or anywhere else on the page: from the task list's panel, or from a Focus row. [`tl.syncWidgets`](throughline.lua#L2505) compares each card's `data-state` with the cached state and moves the card when they differ, through [`placeCard`](throughline.lua#L956). That function moves the card element into the column of the new state, updates its icon and attributes, and recounts both columns with [`tl.recount`](throughline.lua#L940). It runs right after Throughline changes a state from a projection's panel. A change made anywhere else reaches the board when SilverBullet rebuilds it after indexing the task page. [`tl.moveCard`](throughline.lua#L993) is `placeCard` on every card of the task, since one task can show on more than one board, plus the write to the task page.
 
 The card body is built the first time the card opens, in the card's `toggle` handler, so drawing a board reads no task page. SilverBullet rebuilds the board whenever a task on it changes, about half a second after the write, Throughline's own writes included. So the handler also records the card as open or closed in `tl.openUI`, keyed by task page, and the next build draws it open; the browser then fires `toggle` for it, which fills it the same way. The board's Done fold, project cards on the overview and Focus sections are remembered the same way, with [`openAttr`](throughline.lua#L197) and [`noteOpen`](throughline.lua#L205). A state button or a form control in the card also records itself in `tl.lastUsed`, so the rebuilt card gives it keyboard focus back. It starts with one button per state, from [`stateButtons`](throughline.lua#L665), the same row the projection panel shows: pressing one moves the card through `tl.moveCard`, which is how a state changes without a drag, on a touch screen or from the keyboard. Below it is the date, blocker and progress form from [`attrForm`](throughline.lua#L695), the same one the projection panel uses, with the blocking task shown as a link to it; after a change, [`tl.refreshCard`](throughline.lua#L975) redraws the chips of every card of the task from the page. The task's notes and subtasks stay on its page: the body ends with a View full task button and a Delete button. Subtasks still come from the index through [`subtasksByPage`](throughline.lua#L854), for the progress ring.
 
@@ -240,7 +240,7 @@ Dragging starts on the card. The drag carries the task page name. While a card h
 
 The drop calls [`tl.dropCard`](throughline.lua#L1085). It looks everything up on the board it was dropped on, since a page can show several boards, and ignores a card from another board. It moves the card to the marker. It notes the cards on either side of the marker. If the column changed, it sets the new state through [`tl.moveCard`](throughline.lua#L993). Then it calls [`tl.reorder`](throughline.lua#L1033) with the project. [`tl.reorder`](throughline.lua#L1033) moves the card's line in the project page to just before the card below it, else just after the card above it, else to the end of the task list. If the task is not listed at all, it adds a line for it. If no neighbour was found and the task is already listed, the list does not change. The card's `dragend` handler calls [`tl.clearMarker`](throughline.lua#L1057) to remove the marker.
 
-The board also changes the project page's look. [`tl.markProjectPage`](throughline.lua#L2843) runs on each `editor:pageLoaded` event and on every tick of the background clock. It adds the class `tl-project` to the body when the page has the `project` tag, and removes it otherwise. The stylesheet hides SilverBullet's Linked Tasks and Linked Mentions panels under that class.
+The board also changes the project page's look. A second, small `space-lua` block at the end of `Throughline.md` calls `tag.define` for the `project` tag. It gives every project page an icon and the class `tl-project-page`. It is a boot block (`-- boot: true`), so the first index on a fresh client already sees it, and SilverBullet applies the class when it indexes the page; no code runs for it when a page opens. SilverBullet puts the class on the page name in the top bar, `#sb-current-page`, and on links to the page, not on `<body>` as its documentation says (3.0.1). The stylesheet therefore hides the Linked Tasks and Linked Mentions panels under `body:has(#sb-current-page.tl-project-page)`. That block is not in `throughline.lua`, which holds only the main block.
 
 | Piece | Code |
 | --- | --- |
@@ -253,7 +253,7 @@ The board also changes the project page's look. [`tl.markProjectPage`](throughli
 | Card chips | [`cardChips`](throughline.lua#L868) |
 | Progress ring on a card | [`progressChip`](throughline.lua#L618) |
 | Showing a card in a new state | [`placeCard`](throughline.lua#L956) |
-| Moving cards to match states changed elsewhere | [`tl.syncWidgets`](throughline.lua#L2505) |
+| Moving cards after a change from a projection's panel | [`tl.syncWidgets`](throughline.lua#L2505) |
 | Redrawing a card's chips | [`tl.refreshCard`](throughline.lua#L975) |
 | State change | [`tl.moveCard`](throughline.lua#L993) |
 | Column counts | [`tl.recount`](throughline.lua#L940) |
@@ -265,8 +265,8 @@ The board also changes the project page's look. [`tl.markProjectPage`](throughli
 | Clear the drop marker | [`tl.clearMarker`](throughline.lua#L1057) |
 | Place the drop marker | [`tl.placeMarker`](throughline.lua#L1063) |
 | Drop | [`tl.dropCard`](throughline.lua#L1085) |
-| Project page panels | [`tl.markProjectPage`](throughline.lua#L2843) |
-| Hide the panels (CSS) | [`body.tl-project`](Throughline.md?plain=1#L4178) |
+| Project page class and icon | [`tag.define`](Throughline.md?plain=1#L4564) |
+| Hide the panels (CSS) | [`#sb-current-page.tl-project-page`](Throughline.md?plain=1#L4178) |
 | Board (CSS) | [Board block](Throughline.md?plain=1#L3605) |
 
 ![An expanded card: dates, blocker and progress](docs/explainer/board-card-open.png)
@@ -277,9 +277,9 @@ A project is a page tagged `project`. Its `status` frontmatter sets where it sta
 
 ### How it works
 
-[`tl.projectList`](throughline.lua#L1273) returns every page tagged `project`, except pages under `Library/`. [`tl.statusOf`](throughline.lua#L1285) matches the page's `status` against the configured statuses. It compares the status key or the label, ignoring case. A page with no status counts as the first started status. A status that matches nothing gets a section of its own, marked as unknown.
+[`tl.projectList`](throughline.lua#L1273) returns every page tagged `project`, except pages under `Library/`. It asks the index for the tag with `index.pages("project")`, so its cost follows the number of projects, not of pages. [`tl.statusOf`](throughline.lua#L1285) matches the page's `status` against the configured statuses. It compares the status key or the label, ignoring case. A page with no status counts as the first started status. A status that matches nothing gets a section of its own, marked as unknown.
 
-[`tl.updatesOf`](throughline.lua#L1304) reads the text of the page. It finds headings of the form `### 2026-10-19 [health: at-risk]`, and it keeps the text under each one. It returns the updates newest first. Each health word goes through [`normHealth`](throughline.lua#L1264). That function lowercases the word and turns spaces and underscores into hyphens. It also maps `ontrack`, `atrisk` and `offtrack` to their hyphenated forms.
+Updates are headings of the form `### 2026-10-19 [health: at-risk]`. SilverBullet indexes every heading with its attributes, so [`indexedUpdates`](throughline.lua#L1304) gets the date and health of every project's updates from one query, without reading any page. It returns them newest first, per page. [`tl.updatesOf`](throughline.lua#L1304) reads the same headings from a page's text, and keeps the text under each one. The overview needs that text only for the latest update in an open card, so it reads the page when a card opens, or when a card is drawn open. Each health word goes through [`normHealth`](throughline.lua#L1264). That function lowercases the word and turns spaces and underscores into hyphens. It also maps `ontrack`, `atrisk` and `offtrack` to their hyphenated forms.
 
 [`tl.healthOf`](throughline.lua#L1325) decides what the health pill shows. A completed or canceled project shows "No update expected". A project with no updates shows "No updates". For a started project, an update older than twice the update cadence shows "Update missing". An update older than the cadence is stale, and the pill still shows its health. Any other update shows its health. The cadence is the `throughline.updateDays` setting, which defaults to 7 days.
 
@@ -290,7 +290,8 @@ Changing a status goes through [`tl.setProjectStatus`](throughline.lua#L1359). I
 | Project list | [`tl.projectList`](throughline.lua#L1273) |
 | Status lookup | [`tl.statusOf`](throughline.lua#L1285) |
 | Health word | [`normHealth`](throughline.lua#L1264) |
-| Updates from the page | [`tl.updatesOf`](throughline.lua#L1304) |
+| Update dates and health | [`indexedUpdates`](throughline.lua#L1304) |
+| Update text from the page | [`tl.updatesOf`](throughline.lua#L1304) |
 | Health shown on the card | [`tl.healthOf`](throughline.lua#L1325) |
 | Frontmatter edit | [`frontmatterSet`](throughline.lua#L1347) |
 | Status write | [`tl.setProjectStatus`](throughline.lua#L1359) |
@@ -329,7 +330,7 @@ The cards sort in a fixed order. A project that the current page links to comes 
 
 The cards then go into sections, one for each configured status. Each status gets a section, even when it has no cards, and the stylesheet hides an empty one. Unknown statuses get a section too. The sections sort by category through [`categoryRank`](throughline.lua#L1597). Sections for completed and canceled statuses carry the class `tl-psection-closed`. The stylesheet hides those sections unless the widget also has the class `tl-show-closed`.
 
-[`projectData`](throughline.lua#L1397) counts the tasks linked to each project. It counts them per board column, and it counts open, done and canceled tasks. An open task that is due before today is overdue. An open task due within 7 days is due soon. The next due task is the earliest open task with a due date. Progress is the done share of all tasks except canceled ones, rounded to a percent. The last activity is the newest change to the project page or to one of its task pages.
+[`projectData`](throughline.lua#L1397) counts the tasks linked to each project. It sorts the tasks and time entries by the projects they link to in one pass, through [`byLinkedPage`](throughline.lua#L1397), instead of going through every task once per project. It counts them per board column, and it counts open, done and canceled tasks. An open task that is due before today is overdue. An open task due within 7 days is due soon. The next due task is the earliest open task with a due date. Progress is the done share of all tasks except canceled ones, rounded to a percent. The last activity is the newest change to the project page or to one of its task pages. A task carries its page's `pageLastModified`, so no page list is needed for it.
 
 [`projectCard`](throughline.lua#L1516) draws each card. The collapsed card shows the category icon, the name, the health pill from [`healthPill`](throughline.lua#L1467), the progress ring from [`progressRing`](throughline.lua#L1476), an overdue chip, and a count per board column. The expanded card shows the latest update and a grid of figures from [`stat`](throughline.lua#L1509). The grid holds the status dropdown from [`statusSelect`](throughline.lua#L1488), and it lists progress, open, overdue, due soon, next due, the three time figures, the update count and last activity. The card ends with Open project and Post update buttons.
 
@@ -337,7 +338,7 @@ Changing the status in the dropdown calls [`tl.changeProjectStatus`](throughline
 
 ![An expanded project card](docs/project-card.png)
 
-Show completed is a button in the toolbar. [`tl.toggleClosed`](throughline.lua#L1638) switches the class on the widget and saves the choice for the page. The saved value is kept with [`storeSet`](throughline.lua#L176) under a key that holds the page name. [`tl.projects`](throughline.lua#L1647) reads the choice back with [`storeGet`](throughline.lua#L171). Both store functions catch errors, so a failed save only loses the choice.
+Show completed is a button in the toolbar. [`tl.toggleClosed`](throughline.lua#L1638) switches the class on the widget and saves the choice for the page. The saved value is kept with [`storeSet`](throughline.lua#L176) under a key that holds the page name. [`tl.projects`](throughline.lua#L1647) reads the choice back with [`storeGet`](throughline.lua#L171). A saved choice wins over the `showCompleted` option, which only sets where the page starts. Both store functions catch errors, so a failed save only loses the choice. The toolbar's count is the number of projects that pass the `status` option.
 
 ![Show completed reveals Done and Dropped projects](docs/explainer/show-completed.png)
 
@@ -549,19 +550,19 @@ This part is for someone reading the code. It covers the background tick, the pa
 
 The code map, at [the top of the file](throughline.lua#L3), gives the sections in the order they appear. It states two facts that most of the code follows. First, widgets are plain HTML, and SilverBullet rebuilds one whenever data it read changes. When the user acts in a widget, the code updates that HTML in place at once and writes the page; the rebuild follows about half a second later, and keeps what the user had open. Second, the index can lag behind the text. Every write therefore re-reads the page and checks the line it is about to change. The code map also says that everything public hangs off the global `throughline` table, which the file calls `tl`. Widget directives and event handlers reach the code through that table.
 
-The [`cron:secondPassed`](throughline.lua#L2880) listener runs once a second. It counts ticks in `tl.tick`. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. On every third tick it clears `tl.stateMap`, which is the cache of task states, so the cache refreshes. Then it calls five steps. Each step runs under `pcall`, so one failure does not stop the others:
+The [`cron:secondPassed`](throughline.lua#L2738) listener runs once a second, and returns at once while the tab is hidden. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. Then it calls three steps. Each step runs under `pcall`, so one failure does not stop the others:
 
 - `tl.markLinks` draws each projection link's state.
-- `tl.syncWidgets` moves board cards and Focus rows whose state changed elsewhere.
-- `tl.markProjectPage` sets or clears the `tl-project` class on the body.
 - `tl.applyPendingFilters` applies starting filters to new Focus lists.
 - `tl.applyTheme` keeps the theme attribute right.
 
-Each step writes to the page only when something differs, so the tick stays cheap.
+Each step writes to the page only when something differs, so the tick stays cheap. Board cards and Focus rows need no step: SilverBullet rebuilds those widgets when a task they show changes.
+
+The tick does not refresh `tl.stateMap`, the cache of task states. A `page:indexed` listener clears it when SilverBullet indexes a page in the task folder, after any write, edit or synced change, and a `file:deleted` listener clears it when a file goes away. The next `tl.markLinks` rebuilds it once. `tl.markLinks` asks the cache only about links into the task folder, so a page without task links never rebuilds it.
 
 Overflow. One block of the stylesheet, [Overflow](Throughline.md?plain=1#L4182), keeps long text inside its box everywhere. Collapsed views (a card's front, a Focus row, chips, column and section heads) shorten one-line text with "…", and the element's title attribute holds the full text for hovering. Expanded views (an open card, an open project card, the task panel) wrap text instead, so everything is visible there; long words break anywhere. In a crowded Focus row the dates keep their size and the project, page and blocked-by chips give way. Two exceptions: a closed card's title stops at two lines (an open card shows all of it), and the blocking task's link in an open card or the task panel stops at three lines, with the full name in its title.
 
-The [`editor:pageLoaded`](throughline.lua#L2852) listener calls `tl.markProjectPage` when a page opens. On a fresh client, a page's tags may not be indexed yet when it loads. The tick repeats the check for that reason. [`tl.markProjectPage`](throughline.lua#L2843) reads the page's tags. A `project` tag adds the `tl-project` class, which hides SilverBullet's linked-task panels.
+The [`editor:pageLoaded`](throughline.lua#L2710) listener calls `tl.markLinks` when a page opens.
 
 The helpers are small. [`splitLines`](throughline.lua#L161) splits text into lines and drops the empty string after a final newline. [`pick`](throughline.lua#L182) wraps SilverBullet's `view.pick` over a list of rows, and [`pickState`](throughline.lua#L402) builds that list from the configured states, with any extra rows at the end. [`today`](throughline.lua#L199) returns the current date as `YYYY-MM-DD`, or `0000-00-00` if the clock fails.
 
@@ -572,9 +573,9 @@ Dates are handled as day numbers. [`dayNumber`](throughline.lua#L214) gives the 
 | Piece | Code |
 | --- | --- |
 | Code map and the two facts it states | [`How this file is laid out`](throughline.lua#L3) |
-| Background tick, once a second | [`cron:secondPassed`](throughline.lua#L2880) |
-| Page-load hook | [`editor:pageLoaded`](throughline.lua#L2852) |
-| Project page class | [`tl.markProjectPage`](throughline.lua#L2843) |
+| Background tick, once a second | [`cron:secondPassed`](throughline.lua#L2738) |
+| Page-load hook | [`editor:pageLoaded`](throughline.lua#L2710) |
+| Task state cache refresh | [`page:indexed`](throughline.lua#L2710) |
 | Split text into lines | [`splitLines`](throughline.lua#L161) |
 | Picker over rows | [`pick`](throughline.lua#L182) |
 | Picker over states | [`pickState`](throughline.lua#L402) |

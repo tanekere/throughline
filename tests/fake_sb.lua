@@ -11,7 +11,8 @@
 --               to fake.notes
 --   query       query[[...]] in Space Lua is query syntax; plain Lua reads it
 --               as a call with the query text. index.links() is computed from
---               fake.pages; index.tasks() returns fake.tasks
+--               fake.pages; index.tasks() returns fake.tasks;
+--               index.headers() returns the fake.headers that have a health
 --   js.window   CSS.escape (the ASCII part of the CSS spec) and
 --               performance.now(); everything else is a sink that accepts any
 --               field access or call
@@ -57,6 +58,7 @@ function fake.reset()
   fake.pages = {}
   fake.config = {}
   fake.tasks = {}
+  fake.headers = {}
   fake.current = nil
   fake.confirm = true
   fake.prompt = nil
@@ -124,6 +126,13 @@ function fake.install()
   query = function(q)
     if string.find(q, "index.links()", 1, true) then return links() end
     if string.find(q, "index.tasks()", 1, true) then return fake.tasks end
+    if string.find(q, "index.headers() where h.health", 1, true) then
+      local out = {}
+      for _, h in ipairs(fake.headers) do
+        if h.health then out[#out + 1] = h end
+      end
+      return out
+    end
     error("fake query does not know: " .. q)
   end
 

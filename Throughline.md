@@ -116,8 +116,7 @@ For the keyboard and vim, see KEYBOARD.md in the
 --   When the user acts in one (drops a card, changes a status), the code
 --   updates the HTML in place at once and writes the page. What the user
 --   opened is kept in tl.openUI, so a rebuild draws it the same way.
---   tl.syncWidgets keeps cards and Focus rows in step with state changes made
---   elsewhere on the page.
+--   Changes made elsewhere reach a widget the same way, through that rebuild.
 -- * The index is the source for reading, but positions and fields in it can
 --   lag behind the text. Every write therefore re-reads the page and checks
 --   that the line it is about to change is the one it expects, and states
@@ -1461,13 +1460,12 @@ local function normHealth(h)
   return h
 end
 
--- every page tagged #project, outside Library/
+-- every page tagged #project, outside Library/. The index looks the tag up,
+-- so this costs as much as there are projects, not pages.
 function tl.projectList()
   local out = {}
-  for _, p in ipairs(query[[from index.tag "page"]]) do
-    if contains(p.tags, "project") and not startsWith(p.name, "Library/") then
-      table.insert(out, p)
-    end
+  for _, p in ipairs(query[[from index.pages("project")]]) do
+    if not startsWith(p.name, "Library/") then table.insert(out, p) end
   end
   return out
 end
@@ -1491,8 +1489,8 @@ function tl.statusOf(p)
 end
 
 -- `### 2026-10-19 [health: at-risk]` headings and the text under each, newest
--- first. Read from the page text: SilverBullet also files the attribute as a
--- page attribute, but only one per page.
+-- first, read from the page text. The overview uses this only for the text,
+-- when a card opens; dates and health come from the index (indexedUpdates).
 function tl.updatesOf(text)
   local ups, cur = {}, nil
   for _, line in ipairs(splitLines(text)) do
@@ -1509,6 +1507,24 @@ function tl.updatesOf(text)
   for _, u in ipairs(ups) do u.text = trim(table.concat(u.lines, "\n")) end
   table.sort(ups, function(a, b) return a.date > b.date end)
   return ups
+end
+
+-- The same updates for every page in the set `pages`, without their text,
+-- from one query: SilverBullet indexes each heading with its attributes.
+-- Page name -> updates, newest first.
+local function indexedUpdates(pages)
+  local out = {}
+  for _, h in ipairs(query[[from h = index.headers() where h.health]]) do
+    local date = pages[h.page] and string.match(h.name or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)")
+    if date then
+      out[h.page] = out[h.page] or {}
+      table.insert(out[h.page], { date = date, health = normHealth(h.health) })
+    end
+  end
+  for _, ups in pairs(out) do
+    table.sort(ups, function(a, b) return a.date > b.date end)
+  end
+  return out
 end
 
 -- what the health pill shows: the latest health, or stale or missing when an
@@ -1597,27 +1613,43 @@ end
 -- How many days ahead the "Due in 7 days" stat looks.
 local SOON_DAYS = 7
 
+-- `list` (tasks or time entries) grouped by the pages in the set `pages`
+-- that each one links to: page name -> list. One pass over the list, rather
+-- than one per project; an entry linking a page twice counts once.
+local function byLinkedPage(list, pages)
+  local out = {}
+  for _, o in ipairs(list) do
+    local seen = {}
+    for _, l in ipairs(o.links or {}) do
+      if pages[l] and not seen[l] then
+        seen[l] = true
+        out[l] = out[l] or {}
+        table.insert(out[l], o)
+      end
+    end
+  end
+  return out
+end
+
 -- Everything the overview shows, per project, gathered once per render:
 -- status, updates, health, its tasks counted per board column, progress,
 -- overdue and due-soon counts, the next due task, time logged and the latest
--- change to the project page or any of its task pages.
+-- change to the project page or any of its task pages. Nothing here reads a
+-- page: the text of the latest update is read when its card opens.
 local function projectData(now)
-  local sources = tl.sources(nil)
-  local pageMeta = {}
-  for _, p in ipairs(query[[from index.tag "page"]]) do pageMeta[p.name] = p end
-  local times = timeEntries()
+  local projects, names = tl.projectList(), {}
+  for _, p in ipairs(projects) do names[p.name] = true end
+  local tasksOf = byLinkedPage(tl.sources(nil), names)
+  local timesOf = byLinkedPage(timeEntries(), names)
+  local updatesOf = indexedUpdates(names)
   local wk = weekStart(now)
   local monthAgo = addDays(now, -27)
   local out = {}
-  for _, p in ipairs(tl.projectList()) do
+  for _, p in ipairs(projects) do
     local d = { page = p, name = p.name, title = basename(p.name), status = tl.statusOf(p) }
-    local ok, text = pcall(tl.read, p.name)
-    d.updates = tl.updatesOf(ok and text or "")
+    d.updates = updatesOf[p.name] or {}
     d.health = tl.healthOf(d.status, d.updates, now)
-    d.tasks = {}
-    for _, t in ipairs(sources) do
-      if contains(t.links, p.name) then table.insert(d.tasks, t) end
-    end
+    d.tasks = tasksOf[p.name] or {}
     local counts, open, done, cancelled, overdue, soon = {}, 0, 0, 0, 0, 0
     local nextDue, nextTask
     local last = tostring(p.lastModified or "")
@@ -1636,20 +1668,18 @@ local function projectData(now)
           if not nextDue or due < nextDue then nextDue, nextTask = due, t end
         end
       end
-      local m = pageMeta[t.page]
-      if m and tostring(m.lastModified or "") > last then last = tostring(m.lastModified) end
+      local m = tostring(t.pageLastModified or "")
+      if m > last then last = m end
     end
     d.counts, d.open, d.done, d.overdue, d.soon = counts, open, done, overdue, soon
     d.total = #d.tasks - cancelled
     d.progress = d.total > 0 and math.floor(done * 100 / d.total + 0.5) or nil
     d.nextDue, d.nextTask, d.lastActivity = nextDue, nextTask, last
     local week, month, all = 0, 0, 0
-    for _, e in ipairs(times) do
-      if contains(e.links, p.name) then
-        all = all + e.minutes
-        if e.day and e.day >= wk then week = week + e.minutes end
-        if e.day and e.day >= monthAgo then month = month + e.minutes end
-      end
+    for _, e in ipairs(timesOf[p.name] or {}) do
+      all = all + e.minutes
+      if e.day and e.day >= wk then week = week + e.minutes end
+      if e.day and e.day >= monthAgo then month = month + e.minutes end
     end
     d.time = { week = week, month = month, all = all }
     table.insert(out, d)
@@ -1717,6 +1747,14 @@ local function stat(label, value, cls)
   return dom.div { class = "tl-stat " .. (cls or ""), dom.span { class = "tl-stat-label", label }, dom.span { class = "tl-stat-value", value } }
 end
 
+-- The text under project `name`'s latest update, read from the page.
+local function updateText(name)
+  local ok, text = pcall(tl.read, name)
+  local u = tl.updatesOf(ok and text or "")[1]
+  local t = u and u.text or ""
+  return dom.div { class = "tl-update-text", t ~= "" and t or "_No text._" }
+end
+
 -- A project card. Collapsed: name, health, progress, overdue count and tasks
 -- per board column. Expanded: the latest update and the numbers. Clicking the
 -- name opens the project; clicking anywhere else expands the card.
@@ -1732,6 +1770,8 @@ local function projectCard(d, now, cols)
     })
   end
   local u = d.updates[1]
+  local name = d.name
+  local open = openAttr("pcard:" .. name)
   local latest
   if u then
     latest = dom.div {
@@ -1741,18 +1781,22 @@ local function projectCard(d, now, cols)
         dom.span { class = "tl-update-date", shortDate(u.date) .. " · " .. ago(u.date, now) },
         healthPill({ key = u.health, label = healthLabels[u.health] or u.health }),
       },
-      dom.div { class = "tl-update-text", u.text ~= "" and u.text or "_No text._" },
+      -- the text needs a page read: only for a card drawn open, else on opening
+      open and updateText(name) or dom.div { class = "tl-update-text", ["data-pending"] = "1" },
     }
   else
     latest = dom.div { class = "tl-update tl-update-empty", "No updates yet. Post one with “Post update”." }
   end
   local nextDue = "–"
   if d.nextDue then nextDue = shortDate(d.nextDue) .. " · " .. tl.plainText(d.nextTask.name) end
-  local name = d.name
   return dom.details {
     class = "tl-pcard",
-    open = openAttr("pcard:" .. name),
-    ontoggle = function(e) noteOpen("pcard:" .. name, e.target.open) end,
+    open = open,
+    ontoggle = function(e)
+      noteOpen("pcard:" .. name, e.target.open)
+      local box = e.target.open and e.target.querySelector(".tl-update-text[data-pending]")
+      if box then box.replaceWith(updateText(name)) end
+    end,
     ["data-project"] = name,
     ["data-cat"] = d.status.category,
     dom.summary {
@@ -1851,6 +1895,14 @@ function tl.toggleClosed(el)
   storeSet("throughline.showClosed:" .. editor.getCurrentPage(), on and "1" or "0")
 end
 
+-- Whether Done and Dropped show: the reader's last Show/Hide completed
+-- choice on the page ("1" or "0") wins over the showCompleted option, which
+-- only sets where the page starts.
+local function showsClosed(remembered, showCompleted)
+  if remembered == "1" or remembered == "0" then return remembered == "1" end
+  return showCompleted == true
+end
+
 -- ${throughline.projects()}: every project as a card, in sections by status.
 -- opts.status limits it to some statuses, e.g. { status = { "active" } }.
 function tl.projects(opts)
@@ -1881,10 +1933,11 @@ function tl.projects(opts)
   for _, s in ipairs(tl.projectStatuses()) do section(s) end
   local only = opts.status
   if type(only) == "string" then only = { only } end
-  local hiddenCount = 0
+  local hiddenCount, shown = 0, 0
   for _, d in ipairs(data) do
     if not only or contains(only, d.status.status) then
       table.insert(section(d.status).cards, projectCard(d, now, cols))
+      shown = shown + 1
     end
   end
   local order = {}
@@ -1913,13 +1966,13 @@ function tl.projects(opts)
       dom.div { class = "tl-pgrid", table.unpack(s.cards) },
     })
   end
-  local show = opts.showCompleted or storeGet("throughline.showClosed:" .. host) == "1"
+  local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
   return widget.html(dom.div {
     class = show and "tl-projects tl-show-closed" or "tl-projects",
     dom.div {
       class = "tl-ptoolbar",
       dom.span { class = "tl-ptoolbar-title", "Projects" },
-      dom.span { class = "tl-ptoolbar-count", tostring(#data) },
+      dom.span { class = "tl-ptoolbar-count", tostring(shown) },
       dom.span { class = "tl-spacer" },
       dom.button {
         class = "tl-toggle-closed",
@@ -2661,9 +2714,8 @@ end
 ---------------------------------------------------------------------------
 
 -- The state of task page `page`, or nil if it is not one. Cached in
--- tl.stateMap, which the background tick clears every few seconds (the
--- page:index event does not reach client-side Space Lua) and every write
--- clears at once.
+-- tl.stateMap, which is cleared when SilverBullet indexes a page in the task
+-- folder (see below) and rebuilt the next time something asks.
 function tl.stateOf(page)
   if not tl.stateMap then
     local m, due, title = {}, {}, {}
@@ -2704,14 +2756,17 @@ function tl.noteState(page, state)
   if tl.stateMap then tl.stateMap[page] = state end
 end
 
--- Mark every link to a task page in the editor with its state.
+-- Mark every link to a task page in the editor with its state. Links
+-- outside the task folder are skipped before the cache is asked, so a page
+-- without task links never rebuilds it.
 function tl.markLinks()
   local links = js.window.document.querySelectorAll("#sb-main a.sb-wiki-link")
   local now = today()
+  local folder = tl.taskFolder()
   for i = 0, links.length - 1 do
     local a = links.item(i)
     local page = a.getAttribute("href") or ""
-    local st = tl.stateOf(page)
+    local st = startsWith(page, folder) and tl.stateOf(page)
     if st then
       local shown = shownState(st)
       if a.getAttribute("data-tl-state") ~= shown then a.setAttribute("data-tl-state", shown) end
@@ -2730,8 +2785,9 @@ function tl.markLinks()
 end
 
 -- Bring board cards and Focus rows on screen in line with the current task
--- states, for changes made outside them: a projection's picker, a Focus row,
--- editing the task page, or another device.
+-- states, right after Throughline changed one from a projection's panel.
+-- Changes made anywhere else reach the widgets when SilverBullet re-runs
+-- them after indexing.
 function tl.syncWidgets()
   local doc = js.window.document
   local cards = doc.querySelectorAll(".tl-card[data-state]")
@@ -2949,20 +3005,27 @@ view.define {
 }
 
 -- On project pages the board replaces SilverBullet's Linked Tasks and Linked
--- Mentions panels: the stylesheet hides them under body.tl-project.
-function tl.markProjectPage()
-  local meta = editor.getCurrentPageMeta() or {}
-  local body = js.window.document.body
-  local isProject = contains(meta.tags, "project")
-  if isProject ~= body.classList.contains("tl-project") then
-    if isProject then body.classList.add("tl-project") else body.classList.remove("tl-project") end
-  end
-end
+-- Mentions panels. The `project` tag gives those pages the class
+-- tl-project-page (the boot block at the end of this page), and the
+-- stylesheet hides the panels on them; no code runs for it.
+
+-- The state cache goes stale when SilverBullet indexes a task page: after a
+-- write from Throughline, an edit, or a change synced from elsewhere. The
+-- next markLinks, on the tick, rebuilds it once.
+event.listen {
+  name = "page:indexed",
+  run = function(e)
+    if startsWith(tostring(e.data or ""), tl.taskFolder()) then tl.stateMap = nil end
+  end,
+}
+event.listen {
+  name = "file:deleted",
+  run = function() tl.stateMap = nil end,
+}
 
 event.listen {
   name = "editor:pageLoaded",
   run = function()
-    pcall(tl.markProjectPage)
     pcall(tl.markLinks)
   end,
 }
@@ -2978,24 +3041,20 @@ pcall(tl.applyTheme)
 ---------------------------------------------------------------------------
 -- Background tick
 --
--- Once a second: mark projection links (new ones appear as the user scrolls
--- and types), move board cards and Focus rows whose state changed elsewhere
--- (the state cache is rebuilt from the index every third tick), mark project
--- pages (on a fresh client a page's tags may not be
--- indexed yet when it loads), apply Focus filters to lists that just
--- rendered, and pick up a changed theme. Each step is cheap when nothing
--- changed, and a failure in one does not stop the others.
+-- Once a second, while the tab is visible: mark projection links (their
+-- states change when a task page is indexed), apply Focus filters to lists
+-- that just rendered, and pick up a changed theme. Each step is cheap when
+-- nothing changed, and a failure in one does not stop the others. Board
+-- cards and Focus rows need no step: SilverBullet re-runs those widgets when
+-- a task they show changes.
 ---------------------------------------------------------------------------
 
 event.listen {
   name = "cron:secondPassed",
   run = function()
-    tl.tick = (tl.tick or 0) + 1
+    if js.window.document.visibilityState == "hidden" then return end
     tl.stateCache = nil
-    if tl.tick % 3 == 0 then tl.stateMap = nil end
     pcall(tl.markLinks)
-    pcall(tl.syncWidgets)
-    pcall(tl.markProjectPage)
     pcall(tl.applyPendingFilters)
     pcall(tl.applyTheme)
   end,
@@ -3508,6 +3567,8 @@ tl._test = {
   taskLineIn = taskLineIn, linkTarget = linkTarget,
   frontmatterSet = frontmatterSet, focusSection = focusSection,
   blockAt = blockAt, subtaskBlocks = subtaskBlocks,
+  byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,
+  showsClosed = showsClosed,
 }
 ```
 
@@ -4442,9 +4503,11 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 .tl-taskbar { display: flex; gap: 6px; padding: 2px 0 6px; font-family: var(--tl-font); }
 .tl-taskbar .tl-button { font-family: var(--tl-font) !important; }
 
-/* on project pages the board replaces SilverBullet's own task panels */
-body.tl-project .sb-page-widget[data-view="std.linkedTasks"],
-body.tl-project .sb-page-widget[data-view="std.linkedMentions"] { display: none; }
+/* on project pages the board replaces SilverBullet's own task panels. The
+   tag's class lands on the page name in the top bar (#sb-current-page), not
+   on <body> as SilverBullet's docs say (3.0.1) */
+body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linkedTasks"],
+body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linkedMentions"] { display: none; }
 
 /* ---- Overflow -------------------------------------------------------------
    Nothing may push out of its box. Two rules:
@@ -4619,4 +4682,17 @@ html[data-tl-theme="native"] .tl-button.tl-delete { color: var(--tl-red); }
 html[data-tl-theme="native"] .tl-projects { width: auto; left: auto; transform: none; }
 html[data-tl-theme="native"] .tl-pname { color: var(--editor-wiki-link-page-color, var(--link-color)) !important; }
 
+```
+
+```space-lua
+-- boot: true
+-- Pages tagged #project get an icon and the class tl-project-page, which
+-- the stylesheet uses to hide the Linked Tasks and Linked Mentions panels.
+-- A boot block, so the first index on a fresh client already sees it. Your
+-- own definition of the tag, or a page's own icon, still applies.
+tag.define {
+  name = "project",
+  icon = "folder-kanban",
+  pageDecoration = { cssClasses = { "tl-project-page" } },
+}
 ```

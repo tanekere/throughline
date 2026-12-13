@@ -18,7 +18,7 @@ assert(tl._test, "throughline.lua has no tl._test table")
 local files = {
   "dates_test", "text_test", "frontmatter_test", "task_line_test",
   "set_task_attr_test", "blocks_test", "focus_test", "settings_test",
-  "delete_projection_test",
+  "delete_projection_test", "overview_test",
 }
 
 local passed, failed = 0, 0
