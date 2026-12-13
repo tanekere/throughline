@@ -14,6 +14,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
   the line when changing the task's state or attributes or running task
   commands (#2).
+- Fixed: setting a project status added a second frontmatter block when the
+  page's frontmatter was empty, ended the file without a newline after the
+  closing `---`, or used CRLF line ends. A `status:` written as an indented
+  list is now replaced whole (#6).
 
 ## 0.2.0 (2026-11-17)
 
