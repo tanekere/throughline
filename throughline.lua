@@ -135,6 +135,12 @@ local function escapePattern(s)
   return (string.gsub(s, "%p", "%%%0"))
 end
 
+-- `[name="value"]` for a CSS selector, safe for any value: a page name or
+-- column may hold `"` or `\`, which would make the selector invalid.
+local function attrSelector(name, value)
+  return "[" .. name .. '="' .. js.window.CSS.escape(value) .. '"]'
+end
+
 local function trim(s)
   return (string.gsub(string.gsub(s, "^%s+", ""), "%s+$", ""))
 end
@@ -963,7 +969,7 @@ end
 local function placeCard(el, state, fromCol)
   local board = el.closest(".tl-board")
   local key = tl.columnOf(state)
-  local target = board and board.querySelector('.tl-col[data-col="' .. key .. '"] .tl-cards')
+  local target = board and board.querySelector(".tl-col" .. attrSelector("data-col", key) .. " .tl-cards")
   if not target then return end
   if not fromCol then
     fromCol = el.closest(".tl-col")
@@ -980,7 +986,7 @@ end
 -- Redraw the chips of task page `page`'s card on screen, from the page's
 -- current attributes: after its dates or progress changed in a form.
 function tl.refreshCard(page)
-  local el = js.window.document.querySelector('.tl-card[data-page="' .. page .. '"]')
+  local el = js.window.document.querySelector(".tl-card" .. attrSelector("data-page", page))
   if not el then return end
   local attrs = tl.taskAttrs(page)
   local auto = el.getAttribute("data-auto")
@@ -998,7 +1004,7 @@ end
 
 -- Move a card to its state's column at once, then write the task page.
 function tl.moveCard(page, state, fromCol)
-  local el = js.window.document.querySelector('.tl-card[data-page="' .. page .. '"]')
+  local el = js.window.document.querySelector(".tl-card" .. attrSelector("data-page", page))
   if el then placeCard(el, state, fromCol) end
   tl.setTaskPageState(page, state)
 end
@@ -1091,7 +1097,7 @@ end
 -- Land the dragged card `page` in column `columnKey` at the marker.
 function tl.dropCard(page, columnKey, project)
   local doc = js.window.document
-  local el = doc.querySelector('.tl-card[data-page="' .. page .. '"]')
+  local el = doc.querySelector(".tl-card" .. attrSelector("data-page", page))
   local m = doc.querySelector(".tl-drop-marker")
   if not el then tl.clearMarker(); return end
   el.classList.remove("tl-dragging")
@@ -1168,7 +1174,7 @@ local function column(title, columnKey, cards, project, opts)
     ["data-col"] = columnKey,
     ondragover = function(e)
       e.preventDefault()
-      local l = js.window.document.querySelector('.tl-col[data-col="' .. columnKey .. '"] .tl-cards')
+      local l = js.window.document.querySelector(".tl-col" .. attrSelector("data-col", columnKey) .. " .tl-cards")
       -- a folded Done column shows no line; the card lands at its end
       if l and l.offsetParent then tl.placeMarker(l, e.clientY) end
     end,
@@ -1350,17 +1356,32 @@ function tl.healthOf(status, ups, now)
 end
 
 -- `text` with frontmatter `key` set to `value`, adding the key, or the whole
--- frontmatter block, when missing
+-- frontmatter block, when missing. Walks the block line by line, so an empty
+-- block, a closing `---` at the end of the file and CRLF line ends all count.
+-- Only a top-level `key:` is replaced, with its indented continuation lines.
 local function frontmatterSet(text, key, value)
-  local fm = string.match(text, "^%-%-%-\n(.-\n)%-%-%-\n")
-  local line = key .. ": " .. value .. "\n"
-  if fm then
-    local body = string.sub(text, #fm + 9)
-    local newFm, n = string.gsub("\n" .. fm, "\n" .. escapePattern(key) .. ":[^\n]*\n", function() return "\n" .. line end, 1)
-    if n == 0 then newFm = "\n" .. fm .. line end
-    return "---\n" .. string.sub(newFm, 2) .. "---\n" .. body
+  local nl = string.match(text, "^%-%-%-(\r?\n)")
+  if nl then
+    local keyPat = "^" .. escapePattern(key) .. "%s*:"
+    local pos, from, to = 4 + #nl, nil, nil
+    while pos <= #text do
+      local e = string.find(text, "\n", pos, true)
+      local l = string.sub(text, pos, e or #text)
+      if string.match(l, "^%-%-%-%s*$") then
+        local new = key .. ": " .. value .. nl
+        if from then return string.sub(text, 1, from - 1) .. new .. string.sub(text, to + 1) end
+        return string.sub(text, 1, pos - 1) .. new .. string.sub(text, pos)
+      end
+      if from and to == pos - 1 and string.match(l, "^[ \t]") then
+        to = e
+      elseif not from and string.match(l, keyPat) then
+        from, to = pos, e
+      end
+      if not e then break end
+      pos = e + 1
+    end
   end
-  return "---\n" .. line .. "---\n" .. text
+  return "---\n" .. key .. ": " .. value .. "\n---\n" .. text
 end
 
 function tl.setProjectStatus(project, status)
@@ -1616,7 +1637,7 @@ function tl.changeProjectStatus(project, status, el)
     card.setAttribute("data-cat", cat)
     local icon = card.querySelector(".tl-picon")
     if icon then icon.setAttribute("data-cat", cat) end
-    local grid = root.querySelector('.tl-psection[data-status="' .. status .. '"] .tl-pgrid')
+    local grid = root.querySelector(".tl-psection" .. attrSelector("data-status", status) .. " .tl-pgrid")
     if grid then
       grid.appendChild(card)
       tl.recountSections(root)
@@ -2117,7 +2138,7 @@ function tl.filterFocus()
     if f.key == "" then
       tl.resetFocusFilter(root)
     else
-      local s = root.querySelector('.tl-filter[data-key="' .. f.key .. '"]')
+      local s = root.querySelector(".tl-filter" .. attrSelector("data-key", f.key))
       local opts = {}
       for i = 0, s.options.length - 1 do
         local o = s.options.item(i)
