@@ -380,7 +380,7 @@ Three commands in the command palette act on projects: Throughline: New project,
 
 `tl.createDemoProject` writes the pages `demoPages` builds: a project page in the project folder named "Throughline demo" and five task pages in a folder of the same name in the task folder, with dates counted from today. If any of them exists it writes nothing and says which. Otherwise it writes the task pages, then the project page, and opens it. The overview's empty state has a button for it.
 
-The three commands are defined at [`command.define`](throughline.lua#L3050). Each one calls the matching `throughline` function.
+The four commands are defined at [`command.define`](throughline.lua#L2080). Each one calls the matching `throughline` function.
 
 | Piece | Code |
 | --- | --- |
@@ -388,7 +388,8 @@ The three commands are defined at [`command.define`](throughline.lua#L3050). Eac
 | Post update | [`tl.postUpdate`](throughline.lua#L1751) |
 | Set status | [`tl.pickProjectStatus`](throughline.lua#L1785) |
 | New project | [`tl.newProject`](throughline.lua#L1798) |
-| Command definitions | [`command.define`](throughline.lua#L3050) |
+| Demo project | [`tl.createDemoProject`](throughline.lua#L2068), pages from [`demoPages`](throughline.lua#L2033) |
+| Command definitions | [`command.define`](throughline.lua#L2080) |
 
 ## The Focus list
 
