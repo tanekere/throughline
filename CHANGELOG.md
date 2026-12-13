@@ -9,6 +9,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Fixed: `/task` and Throughline: Make task page wrote at offsets taken
+  before their prompt, so an edit from another client while the prompt was
+  open (Hermes, another tab) made them overwrite other text. They now find
+  the task line again by its content after the prompt, and write nothing if
+  it is gone, changed or appears twice (#42).
 - Fixed: a linked list item such as `- [[Projects/Website]] context` or
   `- [text](url)` was treated as a task by `taskLineIn`, `subtaskBlocks`,
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting

@@ -2900,6 +2900,48 @@ local function indentOf(line)
   return #(string.match(line, "^(%s*)") or "")
 end
 
+-- Where the whole lines `want`, at offset `from` of `before`, are in `now`:
+-- still at `from` if nothing above them changed, else at their only
+-- occurrence. nil when they are gone or there are several.
+local function lineSpan(before, now, from, want)
+  local n = #want
+  local function whole(p)
+    return string.sub(now, p, p + n - 1) == want
+      and (p == 1 or string.sub(now, p - 1, p - 1) == "\n")
+      and (p + n > #now or string.sub(now, p + n, p + n) == "\n")
+  end
+  if string.sub(now, 1, from) == string.sub(before, 1, from) and whole(from + 1) then
+    return from, from + n
+  end
+  local found
+  local p = 1
+  while p <= #now + 1 do
+    if whole(p) then
+      if found then return nil end
+      found = p
+    end
+    local e = string.find(now, "\n", p, true)
+    if not e then break end
+    p = e + 1
+  end
+  if not found then return nil end
+  return found - 1, found - 1 + n
+end
+
+-- A prompt lets the page change under it: another client's edit merges into
+-- the editor while it is open. So offsets read before a prompt are found
+-- again in the current text before anything is written at them. Returns
+-- the fresh from, to and the current text, or nil after saying why.
+local function relocate(before, from, to)
+  local now = editor.getText()
+  local f, t = lineSpan(before, now, from, string.sub(before, from + 1, to))
+  if not f then
+    editor.flashNotification("The page changed while you were typing and the task line could not be found again. Nothing was changed.", "error")
+    return nil
+  end
+  return f, t, now
+end
+
 -- The task under the cursor and everything nested below it.
 local function blockAt(text, cursor)
   local ls, pos = {}, 0
@@ -2948,7 +2990,8 @@ end
 -- promotion: the new page records `partOf` its parent.
 function tl.makeTaskPage()
   local page = editor.getCurrentPage()
-  local b = blockAt(editor.getText(), editor.getCursor())
+  local before = editor.getText()
+  local b = blockAt(before, editor.getCursor())
   if not b then
     editor.flashNotification("Put the cursor on a task first", "error")
     return
@@ -2987,9 +3030,23 @@ function tl.makeTaskPage()
   local body = TASK_PAGE_FRONTMATTER .. table.concat(b.lines, "\n") .. "\n"
   local promoted = b.nested and startsWith(page, folder)
   if promoted then body = body .. "\n[partOf: [[" .. page .. "]]]\n" end
+  -- find the block again after the prompt: unchanged, and no new subtask
+  local from, to, now = relocate(before, b.from, b.to)
+  if not from then return end
+  local again = blockAt(now, from)
+  if not again or again.to ~= to then
+    editor.flashNotification("The task changed while you were typing. Nothing was changed.", "error")
+    return
+  end
   space.writePage(target, body)
+  -- and once more, for an edit that arrived while the page was written
+  from, to = relocate(now, from, to)
+  if not from then
+    editor.flashNotification("Created " .. target .. ", but the task line moved meanwhile: replace it with a link to the page by hand", "error")
+    return
+  end
   local projection = "- [[" .. target .. "|" .. alias .. "]]"
-  editor.replaceRange(b.from, b.to, b.indent .. projection)
+  editor.replaceRange(from, to, b.indent .. projection)
   if project and project ~= page and pageExists(project) then
     local ls = splitLines(tl.read(project))
     appendToList(ls, projection)
@@ -3200,14 +3257,19 @@ slashCommand.define {
       body = string.match(rest, "^[-*]%s+(.*)$") or ((rest == "-" or rest == "*") and "" or rest)
     end
     body = trim(body)
+    local from, to = line.from, line.to
     if body == "" then
+      local before = editor.getText()
       body = editor.prompt("New task", "")
       if not body or trim(body) == "" then return end
       body = trim(body)
+      -- the line may have moved while the prompt was open
+      from, to = relocate(before, from, to)
+      if not from then return end
     end
     local task = indent .. "- [" .. state .. "] " .. body
-    editor.replaceRange(line.from, line.to, task)
-    editor.moveCursor(line.from + #task)
+    editor.replaceRange(from, to, task)
+    editor.moveCursor(from + #task)
     throughline.makeTaskPage()
   end,
 }
