@@ -17,6 +17,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   open (Hermes, another tab) made them overwrite other text. They now find
   the task line again by its content after the prompt, and write nothing if
   it is gone, changed or appears twice (#42).
+- Fixed: on SilverBullet 3, a write rebuilt the board, the projects overview
+  and the Focus list, closing the open card, project card, Done column or
+  Focus section and dropping keyboard focus. They are now drawn as the user
+  left them, and the pressed button or edited field gets focus back (#36).
 - Fixed: a linked list item such as `- [[Projects/Website]] context` or
   `- [text](url)` was treated as a task by `taskLineIn`, `subtaskBlocks`,
   `blockAt`, `tl.setTaskStateAt`, `/task` and `taskLineAtCursor`, corrupting
