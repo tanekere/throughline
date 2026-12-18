@@ -9,6 +9,32 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Faster: a project card in the overview builds its expanded half (latest
+  update and figures) when it is first opened, as board cards do; cards
+  drawn open still build it at once. On a large test space (46 projects)
+  `throughline.projects()` went from about 320 to 120 ms warm (#61).
+- Changed: the cache of task states is also dropped once it is more than
+  60 seconds old, when it is next read, so a missed index event heals
+  within a minute (#62).
+- Changed: Throughline: Create demo project makes four projects, Build
+  Silverlineish, Launch party, Garden shed and User guide, whose tasks in
+  `Tasks/Demo/` use every state, dates, a blocker, progress, subtasks, time,
+  and every project status and health. It still writes nothing if any of
+  its pages exists (#63).
+- New: a New task button in the top bar runs Throughline: New task. Its
+  project picker lists the open project first when you are on one, then
+  No project, then the others (#64).
+- Changed: notifications name what changed, short and in the past tense:
+  `"Write the brief" moved to Doing`, `Due date of "Write the brief" set
+  to Dec 20`, `"Write the brief" deleted`. New: Throughline: Undo
+  (`Ctrl+.` `z`) undoes the last change that offered Undo for 30 seconds,
+  also after the notification is gone. A deleted task page is now deleted
+  after those 30 seconds (#65).
+- Changed: deleting a task page whose subtasks become tasks of their own
+  says "This cannot be undone" in the confirmation. A delete interrupted
+  by closing the tab within its 30 seconds is remembered in the browser:
+  the next load offers Undo again for 30 seconds, then deletes the page.
+  A page edited since, or listed again, is kept instead (#66).
 - New: `scripts/check.sh` runs every check (the copy matches the page, the
   version lines agree, Lua syntax, unit tests) and CI runs it on every push
   and pull request on the GitHub mirror. It also reports EXPLAINER.md line

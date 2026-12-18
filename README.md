@@ -119,8 +119,9 @@ Pick a state, set the due and scheduled dates with the calendar, choose the
 task it is blocked by, or drag Progress. Every change is written to the task
 page at once, and the board on the same page follows. A change written to
 another page than the one you are on says what it did, with an Undo button for
-a few seconds ("Moved to Doing · Undo"); on the page you are on, Ctrl+Z undoes
-it. A change that could not be written is outlined in red on the control you
+a few seconds (`"Write the brief" moved to Doing · Undo`). For 30 seconds,
+Throughline: Undo (`Ctrl+.` `z`) undoes the last such change, also after the
+notification is gone; on the page you are on, Ctrl+Z undoes it. A change that could not be written is outlined in red on the control you
 used, which says why. A task's progress is its share of done subtasks until
 you set it yourself; × goes back to that. Blocked by is written as
 `[blockedBy: [[Tasks/…]]]` on the task's line, and the board and the Focus list
@@ -305,16 +306,17 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Command | What it does |
 | --- | --- |
 | `/task`, or Throughline: Make task page | Moves the task under the cursor and its subtasks to a new task page, leaves a projection in their place, and adds the projection to the project's list. `/task` works on any line: an empty one asks for the task's text and takes the suggested page name, and plain text becomes a task first. Otherwise the page name field starts empty; Enter takes the suggested name. It replaces SilverBullet's own `/task` |
-| Throughline: New task (`Ctrl+.` `n`) | From any page: asks for the task's text, then its project ("No project" first), writes the task page and adds the projection to the project's list. You stay on the page you were on |
+| Throughline: New task (`Ctrl+.` `n`, or the pen button in the top bar) | From any page: asks for the task's text, then its project (the open project first when you are on one, then "No project", then the others), writes the task page and adds the projection to the project's list. You stay on the page you were on |
+| Throughline: Undo (`Ctrl+.` `z`) | Undoes the last change that offered Undo, if it was made in the last 30 seconds, also after its notification is gone. `Ctrl+Z` stays the editor's own undo |
 | Throughline: Open task (`Ctrl+.` `o`) | Opens the task linked from the cursor line (a projection, a `blockedBy`) with the cursor inside its state brackets |
 | `/due`, `/scheduled` | Writes `[due: <today>]` or `[scheduled: <today>]` on the task line with the date selected, so typing replaces it. A date already there stays and is selected |
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |
 | `/blocked` | Picks the blocking task by its title, among open tasks, and writes `[blockedBy: [[Tasks/…]]]` |
 | Throughline: Filter Focus | Sets a Focus list's filters from the keyboard: a filter, then one of its values, until Escape |
 | Throughline: Promote subtask | The same, for a subtask on a task page. The new page records `[partOf: [[Tasks/<parent>]]]` |
-| Throughline: Delete task page | Deletes the task page and every projection of it, after showing you where they are. If the task has subtasks, the first window asks whether they become tasks of their own (in the same project) or are deleted too, and a second confirms that choice. Undo, in the notification that follows, puts the projections back and keeps the page, which is only deleted once the notification is gone (not when subtasks were made tasks of their own). The Delete buttons on board cards and in the task panel do exactly the same |
+| Throughline: Delete task page | Deletes the task page and every projection of it, after showing you where they are. If the task has subtasks, the first window asks whether they become tasks of their own (in the same project) or are deleted too, and a second confirms that choice. Undo, in the notification that follows or with Throughline: Undo within 30 seconds, puts the projections back and keeps the page, which is only deleted after those 30 seconds. When subtasks are made tasks of their own the delete is immediate, and the confirmation says it cannot be undone. If the tab closes within the 30 seconds, the next time Throughline loads in that browser it offers Undo again for 30 seconds and then deletes the page, unless the page was edited or linked from a list again meanwhile: then it stays. The Delete buttons on board cards and in the task panel do exactly the same |
 | Throughline: New project | Creates `Projects/<name>` with a board and the `## Tasks` and `## Updates` headings. It refuses names SilverBullet cannot store, such as one starting with `.` or ending in `.md`, and says why |
-| Throughline: Create demo project | Creates `Projects/Throughline demo` and a few task pages in `Tasks/Throughline demo/`, with states, dates, a blocker, subtasks and an update, and opens it. Delete the page and the folder to remove it. The empty projects overview has a button for it |
+| Throughline: Create demo project | Creates four demo projects (Build Silverlineish, Launch party, Garden shed and User guide) with their task pages in `Tasks/Demo/`: every task state, dates, a blocker, progress, subtasks, a time entry, project statuses and updates of every health. It opens Build Silverlineish. Delete the four project pages and the folder to remove it. It writes nothing if any of its pages exists. The empty projects overview has a button for it |
 | `/throughline-overview` | Inserts the projects overview and the Focus list, the two lines of a main page |
 | Throughline: Post update | Asks how the project is going and for a line of text, then adds a dated update |
 | Throughline: Set project status | Sets the open project's `status:`, or one you pick |

@@ -523,16 +523,48 @@ function tl.clearFailed(el)
   if title ~= "" then el.setAttribute("title", title) else el.removeAttribute("title") end
 end
 
+-- A task or project named in a notification: its title in quotes, cut
+-- short when long. Notifications follow Linear: short, past tense, the
+-- object named ("Write the brief" moved to Doing).
+local function named(title)
+  title = tostring(title or "")
+  if #title > 40 then title = string.sub(title, 1, 39) .. "…" end
+  return "\"" .. title .. "\""
+end
+
 -- Say what a widget just changed on another page, with an Undo button that
--- runs `undo` (which writes the old value back) while the notification
--- shows. A change to the open page needs neither: it is in front of you,
--- and Ctrl+Z undoes it.
+-- runs `undo` (which writes the old value back and returns true when it
+-- did; then `undone` is said, by default "Undone: " and `msg`). The notification shows for UNDO_MS; Throughline: Undo runs the same
+-- undo for UNDO_WINDOW seconds, so it still works once the notification has
+-- gone. Only the last change can be undone this way, and only once. A change
+-- to the open page needs neither: it is in front of you, and Ctrl+Z undoes it.
 local UNDO_MS = 8000
-local function changed(msg, undo)
+local UNDO_WINDOW = 30
+local function changed(msg, undo, undone)
+  local entry = { at = clock() }
+  entry.run = function()
+    if tl.lastUndo == entry then tl.lastUndo = nil end
+    if entry.used then return end
+    entry.used = true
+    if undo() then editor.flashNotification(undone or ("Undone: " .. msg)) end
+  end
+  tl.lastUndo = entry
   editor.flashNotification(msg, "info", {
     timeout = UNDO_MS,
-    actions = { { name = "Undo", run = function() undo() end } },
+    actions = { { name = "Undo", run = function() entry.run() end } },
   })
+end
+
+-- Throughline: Undo. Undoes the last change that offered Undo, if it was
+-- made less than UNDO_WINDOW seconds ago.
+function tl.undoLast()
+  local u = tl.lastUndo
+  tl.lastUndo = nil
+  if not u or u.used or clock() - u.at > UNDO_WINDOW then
+    editor.flashNotification("Nothing to undo")
+    return
+  end
+  u.run()
 end
 
 -- Write `state` into the task that starts at offset `pos` of `page` (its "-"
@@ -856,14 +888,18 @@ function tl.markStateButtons(el, state)
   end
 end
 
--- What a notification says after an attribute change from the form.
-local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocked by" }
-local function attrMessage(key, value)
-  local name = attrNames[key] or key
-  if value == nil or value == "" then return name .. " cleared" end
+-- What a notification says after an attribute change from the form, on
+-- the task titled `title`.
+local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocker" }
+local function attrMessage(title, key, value)
+  local name = (attrNames[key] or key) .. " of " .. named(title)
+  if value == nil or value == "" then
+    if key == "blockedBy" then return named(title) .. " no longer blocked" end
+    return name .. " cleared"
+  end
   if key == "due" or key == "scheduled" then return name .. " set to " .. shortDate(value) end
   if key == "progress" then return name .. " set to " .. value .. "%" end
-  if key == "blockedBy" then return "Blocked by " .. tl.titleOf(linkTarget(value)) end
+  if key == "blockedBy" then return named(title) .. " blocked by " .. named(tl.titleOf(linkTarget(value))) end
   return name .. " set to " .. value
 end
 
@@ -876,6 +912,7 @@ function tl.undoAttr(page, key, old, now)
   if tl.popoverPage == page then tl.closePopover() end
   tl.refreshCard(page)
   tl.refreshStates()
+  return true
 end
 
 local function attrForm(page, attrs, subs, onChange)
@@ -894,7 +931,7 @@ local function attrForm(page, attrs, subs, onChange)
     attrs[key] = now and (key == "blockedBy" and linkTarget(now) or now) or nil
     if onChange then onChange(key, value) end
     if old ~= now and page ~= editor.getCurrentPage() then
-      changed(attrMessage(key, value), function() tl.undoAttr(page, key, old, now) end)
+      changed(attrMessage(tl.titleOf(page), key, value), function() return tl.undoAttr(page, key, old, now) end)
     end
   end
   local function dateRow(key, label)
@@ -1255,7 +1292,7 @@ function tl.changeState(page, state, el)
   local old = tl.moveCard(page, state, el)
   if not old then return false end
   if old ~= state and page ~= editor.getCurrentPage() then
-    changed("Moved to " .. tl.labelOf(state), function() tl.undoState(page, old, state) end)
+    changed(named(tl.titleOf(page)) .. " moved to " .. tl.labelOf(state), function() return tl.undoState(page, old, state) end)
   end
   return true
 end
@@ -1264,6 +1301,7 @@ end
 function tl.undoState(page, old, state)
   if not tl.moveCard(page, old, nil, state) then return end
   if tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
+  return true
 end
 
 -- the order in which the project page lists its task projections
@@ -1404,12 +1442,13 @@ function tl.dropCard(page, columnKey, project, col)
   local stateChanged = old and old ~= state and page ~= here
   local orderChanged = wasBefore ~= nil and project ~= here
   if not stateChanged and not orderChanged then return end
-  changed(stateChanged and ("Moved to " .. tl.labelOf(state)) or "Moved", function()
+  changed(named(title) .. (stateChanged and (" moved to " .. tl.labelOf(state)) or " reordered"), function()
     if stateChanged and not tl.moveCard(page, old, nil, state) then return end
     if wasBefore ~= nil then
       local done, err = pcall(tl.reorder, project, page, title, wasBefore or nil, wasAfter or nil)
-      if not done then tl.failed(nil, "Could not undo the order on " .. project .. ": " .. tostring(err)) end
+      if not done then return tl.failed(nil, "Could not undo the order on " .. project .. ": " .. tostring(err)) end
     end
+    return true
   end)
 end
 
@@ -1457,7 +1496,7 @@ function tl.newTaskCard(project, columnKey, el)
   local t = { page = target, ref = target, name = text, state = state, links = { project } }
   col.querySelector(".tl-cards").appendChild(card(t, today(), {}))
   tl.recount(col)
-  editor.flashNotification("Created " .. target)
+  editor.flashNotification(named(tl.plainText(text)) .. " created")
 end
 
 -- A board column. opts: `closed` folds its cards under a "N closed" summary;
@@ -1915,9 +1954,56 @@ local function updateText(name)
   return dom.div { class = "tl-update-text", t ~= "" and t or "_No text._" }
 end
 
+-- A project card's expanded half: the latest update (a page read) and the
+-- numbers. Built when the card opens, or at render for a card drawn open.
+local function projectBody(d, now)
+  local u = d.updates[1]
+  local name = d.name
+  local latest
+  if u then
+    latest = dom.div {
+      class = "tl-update",
+      dom.div {
+        class = "tl-update-head",
+        dom.span { class = "tl-update-date", shortDate(u.date) .. " · " .. ago(u.date, now) },
+        healthPill({ key = u.health, label = healthLabels[u.health] or u.health }),
+      },
+      updateText(name),
+    }
+  else
+    latest = dom.div { class = "tl-update tl-update-empty", "No updates yet. Post one with “Post update”." }
+  end
+  local nextDue = "–"
+  if d.nextDue then nextDue = shortDate(d.nextDue) .. " · " .. tl.plainText(d.nextTask.name) end
+  return dom.div {
+    class = "tl-pcard-body",
+    latest,
+    dom.div {
+      class = "tl-stats",
+      dom.div { class = "tl-stat", dom.span { class = "tl-stat-label", "Status" }, statusSelect(d) },
+      stat("Progress", d.total > 0 and (d.done .. " of " .. d.total .. " done") or "No task pages"),
+      stat("Open", tostring(d.open)),
+      stat("Overdue", tostring(d.overdue), d.overdue > 0 and "tl-bad" or nil),
+      stat("Due in " .. SOON_DAYS .. " days", tostring(d.soon)),
+      stat("Next due", nextDue),
+      stat("Time this week", fmtMinutes(d.time.week)),
+      stat("Time, 4 weeks", fmtMinutes(d.time.month)),
+      stat("Time, total", fmtMinutes(d.time.all)),
+      stat("Updates", #d.updates > 0 and (#d.updates .. ", last " .. ago(d.updates[1].date, now)) or "none"),
+      stat("Last activity", ago(d.lastActivity, now)),
+    },
+    dom.div {
+      class = "tl-actions",
+      dom.button { class = "tl-button", onclick = function() editor.navigate(name) end, "Open project" },
+      dom.button { class = "tl-button", onclick = function() tl.postUpdate(name) end, "Post update" },
+    },
+  }
+end
+
 -- A project card. Collapsed: name, health, progress, overdue count and tasks
--- per board column. Expanded: the latest update and the numbers. Clicking the
--- name opens the project; clicking anywhere else expands the card.
+-- per board column. Expanded: projectBody, built when the card first opens,
+-- as board cards do. Clicking the name opens the project; clicking anywhere
+-- else expands the card.
 local function projectCard(d, now, cols)
   local counts = {}
   for _, c in ipairs(cols) do
@@ -1929,33 +2015,17 @@ local function projectCard(d, now, cols)
       tostring(n),
     })
   end
-  local u = d.updates[1]
   local name = d.name
   local open = openAttr("pcard:" .. name)
-  local latest
-  if u then
-    latest = dom.div {
-      class = "tl-update",
-      dom.div {
-        class = "tl-update-head",
-        dom.span { class = "tl-update-date", shortDate(u.date) .. " · " .. ago(u.date, now) },
-        healthPill({ key = u.health, label = healthLabels[u.health] or u.health }),
-      },
-      -- the text needs a page read: only for a card drawn open, else on opening
-      open and updateText(name) or dom.div { class = "tl-update-text", ["data-pending"] = "1" },
-    }
-  else
-    latest = dom.div { class = "tl-update tl-update-empty", "No updates yet. Post one with “Post update”." }
-  end
-  local nextDue = "–"
-  if d.nextDue then nextDue = shortDate(d.nextDue) .. " · " .. tl.plainText(d.nextTask.name) end
+  local filled = open ~= nil
   return dom.details {
     class = "tl-pcard",
     open = open,
     ontoggle = function(e)
       noteOpen("pcard:" .. name, e.target.open)
-      local box = e.target.open and e.target.querySelector(".tl-update-text[data-pending]")
-      if box then box.replaceWith(updateText(name)) end
+      if filled or not e.target.open then return end
+      filled = true
+      e.target.appendChild(projectBody(d, now))
     end,
     ["data-project"] = name,
     ["data-cat"] = d.status.category,
@@ -1980,29 +2050,7 @@ local function projectCard(d, now, cols)
       },
       #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or dom.span {},
     },
-    dom.div {
-      class = "tl-pcard-body",
-      latest,
-      dom.div {
-        class = "tl-stats",
-        dom.div { class = "tl-stat", dom.span { class = "tl-stat-label", "Status" }, statusSelect(d) },
-        stat("Progress", d.total > 0 and (d.done .. " of " .. d.total .. " done") or "No task pages"),
-        stat("Open", tostring(d.open)),
-        stat("Overdue", tostring(d.overdue), d.overdue > 0 and "tl-bad" or nil),
-        stat("Due in " .. SOON_DAYS .. " days", tostring(d.soon)),
-        stat("Next due", nextDue),
-        stat("Time this week", fmtMinutes(d.time.week)),
-        stat("Time, 4 weeks", fmtMinutes(d.time.month)),
-        stat("Time, total", fmtMinutes(d.time.all)),
-        stat("Updates", #d.updates > 0 and (#d.updates .. ", last " .. ago(d.updates[1].date, now)) or "none"),
-        stat("Last activity", ago(d.lastActivity, now)),
-      },
-      dom.div {
-        class = "tl-actions",
-        dom.button { class = "tl-button", onclick = function() editor.navigate(name) end, "Open project" },
-        dom.button { class = "tl-button", onclick = function() tl.postUpdate(name) end, "Post update" },
-      },
-    },
+    open and projectBody(d, now) or nil,
   }
 end
 
@@ -2045,7 +2093,7 @@ function tl.changeProjectStatus(project, status, el, shown)
       tl.recountSections(root)
     end
   end
-  local msg = basename(project) .. ": " .. statusLabel(status)
+  local msg = named(basename(project)) .. " moved to " .. statusLabel(status)
   -- an old status spread over several lines is not put back
   if old == status or old == "" or project == editor.getCurrentPage() then
     editor.flashNotification(msg)
@@ -2053,7 +2101,7 @@ function tl.changeProjectStatus(project, status, el, shown)
     changed(msg, function()
       local back, err = tl.setProjectStatus(project, old or nil, status)
       if back == nil then return tl.failed(nil, "Could not undo: " .. err) end
-      editor.flashNotification(basename(project) .. ": " .. (old and statusLabel(old) or "no status"))
+      return true
     end)
   end
   return old
@@ -2283,58 +2331,98 @@ function tl.newProject()
 end
 
 -- Throughline: New task, from any page: asks for the text and the project,
--- and writes the task page without leaving the page you are on.
+-- and writes the task page without leaving the page you are on. The
+-- picker lists the open page first when it is a project, then No project,
+-- then the other projects.
 function tl.newTask()
   local text = newTaskText(editor.prompt("New task", ""))
   if not text then return end
-  local projects = {}
-  for _, p in ipairs(tl.projectList()) do table.insert(projects, { name = p.name, project = p.name }) end
+  local here = editor.getCurrentPage()
+  local projects, first = {}, nil
+  for _, p in ipairs(tl.projectList()) do
+    if p.name == here then first = p.name else table.insert(projects, { name = p.name, project = p.name }) end
+  end
   table.sort(projects, function(a, b) return a.name < b.name end)
   table.insert(projects, 1, { name = "No project" })
+  if first then table.insert(projects, 1, { name = first, project = first }) end
   local choice = pick("Project for " .. text, projects)
   if not choice then return end
   local ok, target = pcall(createTask, text, " ", choice.project)
   if not ok then return tl.failed(nil, "Could not create the task: " .. tostring(target)) end
-  editor.flashNotification("Created " .. target)
+  editor.flashNotification(named(tl.plainText(text)) .. " created")
 end
 
--- The demo project's pages: the project page last, so it is written once its
--- tasks exist. Built from `now` and the folder settings when the command runs.
+-- The demo's pages: four projects, one per status and health, with tasks
+-- in every state, dates, a blocker, progress, subtasks and time. Task pages
+-- first, project pages last, so a project page is written once its tasks
+-- exist. Built from `now` and the folder settings when the command runs.
 local function demoPages(now)
-  local project = tl.projectFolder() .. "Throughline demo"
-  local folder = tl.taskFolder() .. "Throughline demo/"
-  local tasks = {
-    { slug = "create-the-demo", line = "- [x] Create the demo project" },
-    { slug = "move-a-card", line = "- [DOING] Drag a card to another column",
-      attrs = " [due: " .. addDays(now, 3) .. "]",
-      rest = "  - [x] Open the project\n  - [ ] Drag a card to Done\n"
-        .. "  - [ ] Drag a card up or down to change the order\n"
-        .. "\nThe first task on a task page is the task. The rest of the page, like this note, is its notebook.\n" },
-    { slug = "edit-a-task", line = "- [ ] Click a task's icon to edit it",
-      attrs = " [scheduled: " .. now .. "]",
-      rest = "\nIn the list under the board, click a task's icon to pick a state, set dates, choose a blocker or drag Progress.\n" },
-    { slug = "post-an-update", line = "- [BLOCKED] Post an update",
-      attrs = " [blockedBy: [[" .. folder .. "edit-a-task]]]",
-      rest = "\nRun Throughline: Post update, pick a health and write a line. The overview shows it on the project's card.\n" },
-    { slug = "make-a-task", line = "- [BACKLOG] Make a task with /task",
-      rest = "\nOn an empty line under ## Tasks, type /task and press Enter.\n" },
+  local pf = tl.projectFolder()
+  local folder = tl.taskFolder() .. "Demo/"
+  local main = pf .. "Build Silverlineish"
+  local projects = {
+    { name = "Build Silverlineish", status = "active",
+      intro = "A demo of Throughline in four projects: this one, Launch party, Garden shed and "
+        .. "User guide (done, so the overview folds it away). Their tasks are in " .. folder
+        .. ". Delete those pages and that folder when you are done.\n\n"
+        .. "Try: drag a card to another column, click a card to open it, or click a task's icon in the list below.\n",
+      updates = { { 0, "at-risk", "The icons wait for the font licence. Release may slip a week." },
+                  { -7, "on-track", "Board, Focus and the overview work. Starting the rename." } },
+      tasks = {
+        { "pick-the-name", "- [x] Pick the new name",
+          rest = "\n- naming workshop [[" .. main .. "]] [time: 1h30m] [date: " .. now .. "]\n" },
+        { "rename-the-library", "- [DOING] Rename the library", " [due: " .. addDays(now, 2) .. "]",
+          rest = "  - [x] Rename the commands\n  - [ ] Rename the settings\n  - [ ] Update the README\n"
+            .. "\nThe first task on a task page is the task. Its subtasks set its progress. The rest of the page, like this note, is its notebook.\n" },
+        { "check-the-font-licence", "- [WAITING] Check the font licence", " [due: " .. addDays(now, -1) .. "]" },
+        { "draw-the-icons", "- [BLOCKED] Draw the new icons", " [blockedBy: [[" .. folder .. "check-the-font-licence]]]" },
+        { "write-the-release-notes", "- [ ] Write the release notes", " [scheduled: " .. now .. "]" },
+        { "dark-icons", "- [BACKLOG] Dark versions of the icons" },
+        { "keep-the-old-name", "- [CANCELLED] Keep the old name as an alias" },
+      } },
+    { name = "Launch party", status = "active",
+      updates = { { -2, "on-track", "Room booked, invitations going out." } },
+      tasks = {
+        { "send-the-invitations", "- [DOING] Send the invitations", " [due: " .. addDays(now, 5) .. "] [progress: 60]" },
+        { "order-the-cake", "- [ ] Order the cake", " [scheduled: " .. addDays(now, 3) .. "]" },
+      } },
+    { name = "Garden shed", status = "paused",
+      updates = { { -10, "off-track", "Paused: the timber is sold out until spring." } },
+      tasks = {
+        { "pour-the-foundation", "- [x] Pour the foundation" },
+        { "order-the-timber", "- [WAITING] Order the timber" },
+      } },
+    { name = "User guide", status = "done",
+      updates = { { -20, "on-track", "Published." } },
+      tasks = {
+        { "write-the-guide", "- [x] Write the first draft" },
+        { "review-the-guide", "- [x] Get it reviewed" },
+      } },
   }
-  local pages, list = {}, {}
-  for _, t in ipairs(tasks) do
-    local name = folder .. t.slug
-    table.insert(pages, { name = name, text = TASK_PAGE_FRONTMATTER .. t.line .. " [[" .. project .. "]]"
-      .. (t.attrs or "") .. "\n" .. (t.rest or "") })
-    table.insert(list, "- [[" .. name .. "|" .. string.gsub(t.line, "^%- %[[^%]]*%] ", "") .. "]]")
+  local pages, projectPages = {}, {}
+  for _, pr in ipairs(projects) do
+    local project = pf .. pr.name
+    local list, ups = {}, {}
+    for _, t in ipairs(pr.tasks) do
+      local name = folder .. t[1]
+      table.insert(pages, { name = name, text = TASK_PAGE_FRONTMATTER .. t[2] .. " [[" .. project .. "]]"
+        .. (t[3] or "") .. "\n" .. (t.rest or "") })
+      table.insert(list, "- [[" .. name .. "|" .. string.gsub(t[2], "^%- %[[^%]]*%] ", "") .. "]]")
+    end
+    for _, u in ipairs(pr.updates) do
+      table.insert(ups, "### " .. addDays(now, u[1]) .. " [health: " .. u[2] .. "]\n" .. u[3] .. "\n")
+    end
+    table.insert(projectPages, { name = project, text = "---\ntags: project\nstatus: " .. pr.status .. "\n---\n"
+      .. (pr.intro and (pr.intro .. "\n") or "")
+      .. "${throughline.board()}\n\n## Tasks\n\n" .. table.concat(list, "\n") .. "\n\n"
+      .. "## Updates\n\n" .. table.concat(ups, "\n") })
   end
-  table.insert(pages, { name = project, text = "---\ntags: project\nstatus: active\n---\n"
-    .. "A demo of Throughline. When you are done with it, delete this page and the folder " .. folder .. ".\n\n"
-    .. "${throughline.board()}\n\n## Tasks\n\n" .. table.concat(list, "\n") .. "\n\n"
-    .. "## Updates\n\n### " .. now .. " [health: on-track]\nDemo created.\n" })
-  return pages, project
+  for _, p in ipairs(projectPages) do table.insert(pages, p) end
+  return pages, main
 end
 
 -- Throughline: Create demo project, and the button in the empty overview.
--- Writes nothing if any of its pages exists.
+-- Writes nothing if any of its pages exists. Opens Build Silverlineish.
 function tl.createDemoProject()
   local pages, project = demoPages(today())
   for _, p in ipairs(pages) do
@@ -2348,6 +2436,8 @@ function tl.createDemoProject()
 end
 
 command.define { name = "Throughline: New task", key = "Mod-. n", opensInput = true, run = function() throughline.newTask() end }
+-- the same from the top bar, which phones show too
+actionButton.define { icon = "square-pen", description = "New task", command = "Throughline: New task" }
 command.define { name = "Throughline: New project", run = function() throughline.newProject() end }
 command.define { name = "Throughline: Create demo project", run = function() throughline.createDemoProject() end }
 command.define { name = "Throughline: Post update", run = function() throughline.postUpdate() end }
@@ -2511,10 +2601,11 @@ function tl.pickRowState(el, keyboard)
   markRow(row, state)
   tl.refreshStates()
   if old ~= state and page ~= editor.getCurrentPage() then
-    changed("Moved to " .. tl.labelOf(state), function()
+    changed(named(title) .. " moved to " .. tl.labelOf(state), function()
       local back, err = tl.setTaskStateAt(page, pos, title, old, state)
       if not back then return tl.failed(nil, "Could not undo: " .. err) end
       if row.isConnected then markRow(row, old) end
+      return true
     end)
   end
 end
@@ -3000,9 +3091,17 @@ end
 
 -- The state of task page `page`, or nil if it is not one. Cached in
 -- tl.stateMap, which is cleared when SilverBullet indexes a page in the task
--- folder (see below) and rebuilt the next time something asks.
+-- folder (see below) and rebuilt the next time something asks. In case an
+-- index event is missed, a map older than STATE_MAX_AGE seconds is also
+-- dropped when it is next read: no timer, so an idle page costs nothing.
+local STATE_MAX_AGE = 60
+local function stateCacheFresh()
+  if tl.stateMap and clock() - (tl.stateMapAt or 0) > STATE_MAX_AGE then tl.stateMap = nil end
+  return tl.stateMap ~= nil
+end
+
 function tl.stateOf(page)
-  if not tl.stateMap then
+  if not stateCacheFresh() then
     local m, due, title = {}, {}, {}
     for _, t in ipairs(tl.sources(nil)) do
       m[t.page] = t.state
@@ -3017,7 +3116,7 @@ function tl.stateOf(page)
     for p, w in pairs(tl.pendingDue) do
       if clock() - w.at > 20 or due[p] == w.due then tl.pendingDue[p] = nil else due[p] = w.due end
     end
-    tl.stateMap, tl.dueMap, tl.titleMap = m, due, title
+    tl.stateMap, tl.dueMap, tl.titleMap, tl.stateMapAt = m, due, title, clock()
   end
   return tl.stateMap[page]
 end
@@ -3025,13 +3124,13 @@ end
 -- The task text of task page `page`, from the same cache; the page name
 -- when it is not known (yet).
 function tl.titleOf(page)
-  if not tl.stateMap then tl.stateOf(page) end
+  if not stateCacheFresh() then tl.stateOf(page) end
   return (tl.titleMap and tl.titleMap[page]) or basename(page)
 end
 
 -- The due date of task page `page`, or false; from the same cache.
 function tl.dueOf(page)
-  if not tl.stateMap then tl.stateOf(page) end
+  if not stateCacheFresh() then tl.stateOf(page) end
   return tl.dueMap and tl.dueMap[page]
 end
 
@@ -3554,7 +3653,7 @@ function tl.makeTaskPage(suggested)
     tl.write(project, table.concat(ls, "\n") .. "\n")
   end
   tl.noteState(target, string.match(b.lines[1], "^[-*] %[([^%]]*)%]"))
-  editor.flashNotification((promoted and "Promoted to " or "Created ") .. target)
+  editor.flashNotification(named(alias) .. (promoted and " promoted to a task page" or " created"))
 end
 
 -- the first link into the task folder on line `text`, or nil
@@ -3670,20 +3769,43 @@ local function askAboutSubtasks(target, blocks, project, projections)
     msg = "Delete \"" .. name .. "\" and these " .. n .. " subtask(s) for good?\n\n" .. table.concat(list, "\n")
   end
   if projections ~= "" then msg = msg .. "\n\nThis also removes " .. projections end
+  -- this delete is immediate: there is no Undo afterwards
+  if choice.value == "keep" then msg = msg .. "\n\nThis cannot be undone." end
   if not editor.confirm(msg, { destructive = true }) then return nil end
   return choice.value
 end
 
--- Delete a task page and every projection of it, after confirmation. A
--- projection here is a list item that starts with a link to the page; other
--- links to it stay, as links to a missing page. When the task has subtasks,
--- the user chooses whether they become tasks of their own or go too.
-function tl.deleteTaskPage(target)
-  target = target or taskPageAtCursor()
-  if not target or not pageExists(target) then
-    editor.flashNotification("No task page to delete here", "error")
-    return
+-- Deletes not finished yet, in clientStore: target -> { at (os.time()),
+-- title, text (the task page's own text), pages = { { page, before, after } } },
+-- enough to check the page is unchanged and for
+-- tl.undoDelete. Read and written only when a delete starts or ends.
+local PENDING_DELETES_KEY = "throughline.pendingDeletes"
+local function pendingDeletes()
+  local out = {}
+  local all = storeGet(PENDING_DELETES_KEY)
+  if type(all) == "table" then
+    for k, v in pairs(all) do out[k] = v end
   end
+  return out
+end
+
+-- remember the delete of `target` (`text`: the page's text; `pages`: its
+-- removed projections), or forget it (`pages` nil)
+local function rememberDelete(target, title, pages, text)
+  local all = pendingDeletes()
+  if pages then
+    local saved = {}
+    for _, p in ipairs(pages) do table.insert(saved, { page = p.page, before = p.before, after = p.after }) end
+    all[target] = { at = os.time(), title = title, text = text, pages = saved }
+  else
+    all[target] = nil
+  end
+  storeSet(PENDING_DELETES_KEY, all)
+end
+
+-- The pages that hold projections of task page `target`: { { page, n } },
+-- their total, and the pattern that matches one (on "\n" .. text).
+local function projectionsOf(target)
   -- [ \t]* for the indent, not %s*, which would also eat blank lines above
   local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
   local pages, count, seen = {}, 0, {}
@@ -3698,6 +3820,32 @@ function tl.deleteTaskPage(target)
       end
     end
   end
+  return pages, count, pattern
+end
+
+-- The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
+-- Writing a page back right after deleting it races SilverBullet's sync,
+-- which can carry the deletion to the server after the page was written
+-- again. Until then the widgets leave it out (tl.deleting), and clientStore
+-- remembers it, in case the tab closes first.
+local function delayDelete(target, title, pages, here, msg, text)
+  tl.deleting[target] = true
+  rememberDelete(target, title, pages, text)
+  changed(msg, function() return tl.undoDelete(target, pages, here) end, named(title) .. " restored")
+  js.window.setTimeout(function() tl.finishDelete(target) end, UNDO_WINDOW * 1000)
+end
+
+-- Delete a task page and every projection of it, after confirmation. A
+-- projection here is a list item that starts with a link to the page; other
+-- links to it stay, as links to a missing page. When the task has subtasks,
+-- the user chooses whether they become tasks of their own or go too.
+function tl.deleteTaskPage(target)
+  target = target or taskPageAtCursor()
+  if not target or not pageExists(target) then
+    editor.flashNotification("No task page to delete here", "error")
+    return
+  end
+  local pages, count, pattern = projectionsOf(target)
   local where = {}
   for _, p in ipairs(pages) do table.insert(where, p.page .. " (" .. p.n .. ")") end
   local projections = count > 0 and (count .. " projection(s) on: " .. table.concat(where, ", ")) or ""
@@ -3744,6 +3892,7 @@ function tl.deleteTaskPage(target)
     table.insert(done, "removed its projection(s) on " .. p.page)
   end
   local here = editor.getCurrentPage() == target
+  local title = tl.titleOf(target)
   if here then editor.navigate("index") end
   tl.noteState(target, nil)
   if keep then
@@ -3753,22 +3902,17 @@ function tl.deleteTaskPage(target)
       if here then editor.navigate(target) end
       return stopped(err)
     end
-    editor.flashNotification("Deleted " .. target .. ", kept " .. #blocks .. " subtask(s) as tasks")
+    editor.flashNotification(named(title) .. " deleted, " .. #blocks .. " subtask(s) kept as tasks")
     return
   end
-  -- The page itself goes once the Undo is no longer offered. Writing a page
-  -- back right after deleting it races SilverBullet's sync, which can carry
-  -- the deletion to the server after the page was written again. Until then
-  -- the widgets leave it out (tl.deleting).
-  tl.deleting[target] = true
-  changed("Deleted " .. target, function() tl.undoDelete(target, pages, here) end)
-  js.window.setTimeout(function() tl.finishDelete(target) end, UNDO_MS + 500)
+  delayDelete(target, title, pages, here, named(title) .. " deleted", pageText)
 end
 
 -- Delete task page `target` for good, unless its delete was undone.
 function tl.finishDelete(target)
   if not tl.deleting[target] then return end
   tl.deleting[target] = nil
+  rememberDelete(target, nil)
   local ok, err = pcall(space.deletePage, target)
   if not ok then
     editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err) ..
@@ -3782,6 +3926,7 @@ end
 function tl.undoDelete(target, pages, navigateBack)
   if not tl.deleting[target] then return end
   tl.deleting[target] = nil
+  rememberDelete(target, nil)
   tl.stateMap = nil
   local left = {}
   for _, p in ipairs(pages) do
@@ -3795,14 +3940,69 @@ function tl.undoDelete(target, pages, navigateBack)
   if #left > 0 then
     editor.flashNotification("Kept " .. target .. ", but not its projection(s) on " ..
       table.concat(left, ", ") .. ", which changed since. Add the link there by hand.", "error")
-  else
-    editor.flashNotification("Kept " .. target)
+    return
   end
+  return true
+end
+
+-- A delete whose page was never deleted (the tab closed within its Undo
+-- window) is remembered in clientStore and resumed on the next load: the
+-- page is kept out of the widgets again, Undo is offered again for
+-- UNDO_WINDOW seconds, and then the page goes. A delete less than
+-- RESUME_AFTER seconds old may still belong to another open tab, so it is
+-- looked at again once it is that old; resuming it first marks it as new,
+-- so a second tab leaves it alone. Since that load can be days later, the
+-- delete is only resumed while the page's text is exactly what it was and
+-- no projection of it exists again; otherwise it is forgotten and the page
+-- stays. This browser's copy of the space can be a sync behind, so it syncs
+-- first (once per resumed delete, which is rare), and the pages the delete
+-- took projections from are read directly as well as asked of the index.
+local RESUME_AFTER = UNDO_WINDOW + 5
+function tl.resumeDelete(target)
+  local e = pendingDeletes()[target]
+  if not e or tl.deleting[target] then return end
+  local wait = (tonumber(e.at) or 0) + RESUME_AFTER - os.time()
+  if wait > 0 then
+    js.window.setTimeout(function() tl.resumeDelete(target) end, wait * 1000)
+    return
+  end
+  if not pageExists(target) then return rememberDelete(target, nil) end
+  local title = e.title or basename(target)
+  pcall(sync.performSpaceSync)
+  local ok, text = pcall(tl.read, target)
+  local _, count, pattern = projectionsOf(target)
+  for _, p in ipairs(e.pages or {}) do
+    local read, now = pcall(tl.read, p.page)
+    if read and string.find("\n" .. now, pattern) then count = count + 1 end
+  end
+  if not ok or e.text == nil or text ~= e.text or count > 0 then
+    rememberDelete(target, nil)
+    editor.flashNotification(named(title) .. " kept: it changed since its delete")
+    return
+  end
+  local pages = {}
+  for _, p in ipairs(e.pages or {}) do
+    table.insert(pages, { page = p.page, before = p.before, after = p.after })
+  end
+  tl.noteState(target, nil)
+  delayDelete(target, title, pages, false, "Finishing the delete of " .. named(title), text)
+end
+
+function tl.resumeDeletes()
+  for target in pairs(pendingDeletes()) do tl.resumeDelete(target) end
+end
+
+-- once per tab, a few seconds after it loaded
+if not tl.deletesResumed then
+  tl.deletesResumed = true
+  js.window.setTimeout(function() pcall(tl.resumeDeletes) end, 10000)
 end
 
 command.define { name = "Throughline: Make task page", run = function() throughline.makeTaskPage() end }
 command.define { name = "Throughline: Promote subtask", run = function() throughline.makeTaskPage() end }
 command.define { name = "Throughline: Delete task page", run = function() throughline.deleteTaskPage() end }
+-- Ctrl+Z stays the editor's own undo
+command.define { name = "Throughline: Undo", key = "Mod-. z", run = function() throughline.undoLast() end }
 
 command.define { name = "Throughline: Open task", key = "Mod-. o", run = function() throughline.openTaskAtCursor() end }
 

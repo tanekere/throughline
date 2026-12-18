@@ -22,9 +22,14 @@
 --               editor when the page is open. createPage(name, {}, body) writes
 --               body, and fails when the page exists. Both can be made to fail
 --               with fake.failWrites
+--   os.time()   without an argument: fake.time
 --   js.window   CSS.escape (the ASCII part of the CSS spec) and
---               performance.now(); everything else is a sink that accepts any
+--               performance.now();
+--               setTimeout queues its function in fake.timers instead of
+--               running it; everything else is a sink that accepts any
 --               field access or call
+--   clientStore get/set on fake.store
+--   sync        performSpaceSync() only counts its calls in fake.syncs
 -- Everything else (dom, widget, event, command, ...) is the same sink.
 
 local fake = {}
@@ -76,11 +81,16 @@ function fake.reset()
   fake.notes = {}
   fake.deleted = {}
   fake.failWrites = nil
+  fake.store = {}
+  fake.timers = {}
+  fake.syncs = 0
+  fake.time = 1800000000
   local tl = rawget(_G, "throughline")
   if tl then
     tl.stateMap, tl.dueMap, tl.titleMap, tl.stateCache = nil, nil, nil, nil
     tl.pending, tl.pendingDue = {}, {}
     tl.deleting = {}
+    tl.lastUndo = nil
   end
 end
 
@@ -119,6 +129,8 @@ end
 function fake.install()
   fake.reset()
   table.unpack = table.unpack or unpack -- LuaJIT has only unpack
+  local realTime = os.time
+  os.time = function(t) if t then return realTime(t) end return fake.time end
 
   config = {
     defineCategory = function() end,
@@ -155,7 +167,7 @@ function fake.install()
     getCurrentPage = function() return fake.current end,
     getText = function() return fake.pages[fake.current] end,
     setText = function(text) fake.pages[fake.current] = text end,
-    confirm = function() return fake.confirm end,
+    confirm = function(msg) fake.confirmed = msg; return fake.confirm end,
     prompt = function() return fake.prompt end,
     flashNotification = function(msg, kind) table.insert(fake.notes, { msg = msg, kind = kind }) end,
     navigate = function(page) fake.current = page end,
@@ -189,6 +201,7 @@ function fake.install()
     window = setmetatable({
       CSS = { escape = cssEscape },
       performance = { now = function() return os.clock() * 1000 end },
+      setTimeout = function(fn, ms) table.insert(fake.timers, { fn = fn, ms = ms }) end,
     }, { __index = sink }),
     new = sink,
     tojs = function(v) return v end,
@@ -231,8 +244,16 @@ function fake.install()
     end,
   }
 
+  -- sync.performSpaceSync(): nothing to sync in memory; counted
+  sync = { performSpaceSync = function() fake.syncs = (fake.syncs or 0) + 1; return 0 end }
+
+  clientStore = {
+    get = function(key) return fake.store[key] end,
+    set = function(key, value) fake.store[key] = value end,
+  }
+
   for _, name in ipairs({ "event", "command", "slashCommand", "taskState",
-                          "clientStore", "widget", "dom" }) do
+                          "widget", "dom", "actionButton" }) do
     _G[name] = sink
   end
 end

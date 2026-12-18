@@ -20,7 +20,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | --- | --- | --- |
 | Command palette | `Ctrl+/` | normal or insert |
 | Create a task, or give a task its page | `/task` | insert |
-| Create a task from any page | `Ctrl+.` then `n`, or palette: Throughline: New task | normal |
+| Create a task from any page | `Ctrl+.` then `n`, the pen button in the top bar, or palette: Throughline: New task | normal |
 | Change a state | type inside the brackets; a list of states appears | `ci[`, then a letter |
 | Due or scheduled date | `/due`, `/scheduled` | insert |
 | Blocked by | `/blocked` | insert |
@@ -37,6 +37,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | A demo project to look around | palette: Throughline: Create demo project | |
 | Put the overview on this page | `/throughline-overview` | insert |
 | Delete a task page | palette: Throughline: Delete task page | |
+| Undo the last change made from a widget, within 30 s | `Ctrl+.` then `z` (Throughline: Undo) | normal |
 | See which version is loaded | palette: Throughline: About | |
 | Find a page | `Ctrl+K` | |
 | Vim mode on or off | palette: Editor: Toggle Vim Mode | |
@@ -57,7 +58,8 @@ project page the task belongs to that project.
 
 `Ctrl+.` then `n` (Throughline: New task) creates a task without touching
 the page you are on: type the text, Enter, then pick the project, or
-Enter for "No project".
+Enter for the first one: the open project when you are on a project page,
+else "No project".
 
 Throughline's `/task` replaces SilverBullet's own.
 
@@ -123,8 +125,17 @@ Palette, then "Throughline: Delete task page", on the task page or with the
 cursor on a projection. Read the window: it says which projections go with it.
 Ok is focused and red, so Enter deletes. When the task has subtasks, a first
 window asks whether they become tasks of their own or are deleted too. Undo,
-in the notification that follows, brings it back, except when the subtasks
-became tasks of their own: that delete is immediate.
+in the notification that follows, or `Ctrl+.` then `z` within 30 seconds,
+brings it back, except when the subtasks became tasks of their own: that
+delete is immediate, and the window says it cannot be undone.
+
+## Undo
+
+A change made from a board, the overview, a Focus row or a task panel to
+another page than the one you are on shows a notification with Undo. The
+notification goes after a few seconds; `Ctrl+.` then `z` (Throughline: Undo)
+still undoes the last such change for 30 seconds. `Ctrl+Z` is the editor's
+own undo, for the page you are on.
 
 ## Vim mode
 
