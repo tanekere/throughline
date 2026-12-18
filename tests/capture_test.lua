@@ -75,69 +75,74 @@ return function(t)
     eq(fake.notes[1], { msg = "Give the task some text first", kind = "error" })
   end)
 
-  test("the demo project: a project page, its task pages, and it opens", function()
+  test("the demo: four projects, their task pages, and it opens Build Silverlineish", function()
     tl.createDemoProject()
-    local project = "Projects/Throughline demo"
-    local text = fake.pages[project]
-    eq(text ~= nil, true, "project page")
-    eq(string.match(text, "^%-%-%-\ntags: project\nstatus: active\n%-%-%-\n") ~= nil, true, "frontmatter")
-    eq(string.find(text, "${throughline.board()}", 1, true) ~= nil, true, "board")
-    eq(string.match(text, "\n### %d%d%d%d%-%d%d%-%d%d %[health: on%-track%]\n") ~= nil, true, "update")
-    eq(fake.current, project)
-    -- every task page is in the demo's folder, links the project, and is listed
-    local tasks, states = 0, {}
+    local main = "Projects/Build Silverlineish"
+    eq(fake.current, main)
+    local projects, statuses, health = {}, {}, {}
     for name, body in pairs(fake.pages) do
-      if name ~= project then
-        tasks = tasks + 1
-        eq(string.sub(name, 1, #"Tasks/Throughline demo/"), "Tasks/Throughline demo/", name)
-        eq(string.sub(body, 1, #FM), FM, name)
-        local state = string.match(body, "\n%- %[([^%]]*)%] [^\n]*%[%[" .. "Projects/Throughline demo%]%]")
-        eq(state ~= nil, true, name .. " links the project")
-        states[state] = true
-        eq(string.find(text, "\n- [[" .. name .. "|", 1, true) ~= nil, true, name .. " is listed")
+      local status = string.match(body, "^%-%-%-\ntags: project\nstatus: (%a+)\n%-%-%-\n")
+      if status then
+        projects[#projects + 1] = name
+        statuses[status] = true
+        eq(string.find(body, "${throughline.board()}", 1, true) ~= nil, true, name .. " board")
+        for h in string.gmatch(body, "\n### %d%d%d%d%-%d%d%-%d%d %[health: ([%a-]+)%]\n") do health[h] = true end
       end
     end
-    eq(tasks >= 4, true, "a few tasks")
-    eq(states, { [" "] = true, ["x"] = true, DOING = true, BLOCKED = true, BACKLOG = true })
-    -- a blocker that exists, dates, subtasks
-    local all = table.concat((function()
-      local out = {}
-      for _, body in pairs(fake.pages) do out[#out + 1] = body end
-      return out
-    end)(), "\n")
+    table.sort(projects)
+    eq(projects, { main, "Projects/Garden shed", "Projects/Launch party", "Projects/User guide" })
+    eq(statuses, { active = true, paused = true, done = true })
+    eq(health, { ["on-track"] = true, ["at-risk"] = true, ["off-track"] = true })
+    -- every task page is in the demo's folder, links one project, and is listed there
+    local states = {}
+    for name, body in pairs(fake.pages) do
+      if string.find(name, "^Tasks/") then
+        eq(string.sub(name, 1, #"Tasks/Demo/"), "Tasks/Demo/", name)
+        eq(string.sub(body, 1, #FM), FM, name)
+        local state, project = string.match(body, "^%-%-%-.-\n%-%-%-\n%- %[([^%]]*)%] [^\n]-%[%[(Projects/[^%]]+)%]%]")
+        eq(state ~= nil, true, name .. " links a project")
+        states[state] = true
+        eq(string.find(fake.pages[project], "\n- [[" .. name .. "|", 1, true) ~= nil, true, name .. " is listed")
+      end
+    end
+    eq(states, { [" "] = true, x = true, DOING = true, BLOCKED = true, BACKLOG = true,
+      WAITING = true, CANCELLED = true })
+    -- a blocker that exists, dates, progress, subtasks, time
+    local all = {}
+    for _, body in pairs(fake.pages) do all[#all + 1] = body end
+    all = table.concat(all, "\n")
     local blocker = string.match(all, "%[blockedBy: %[%[([^%]]+)%]%]%]")
     eq(fake.pages[blocker] ~= nil, true, "blocker exists")
-    eq(string.find(all, "[due: ", 1, true) ~= nil, true, "a due date")
-    eq(string.find(all, "[scheduled: ", 1, true) ~= nil, true, "a scheduled date")
-    eq(string.find(all, "\n  - [x] ", 1, true) ~= nil, true, "a subtask")
+    for _, attr in ipairs({ "[due: ", "[scheduled: ", "[progress: ", "[time: ", "\n  - [x] " }) do
+      eq(string.find(all, attr, 1, true) ~= nil, true, attr)
+    end
   end)
 
-  test("the demo project follows the folder settings", function()
+  test("the demo follows the folder settings", function()
     fake.config["throughline.projectFolder"] = "Areas"
     fake.config["throughline.taskFolder"] = "Todo"
     tl.createDemoProject()
-    eq(fake.current, "Areas/Throughline demo")
+    eq(fake.current, "Areas/Build Silverlineish")
     for name, body in pairs(fake.pages) do
-      if name ~= "Areas/Throughline demo" then
-        eq(string.sub(name, 1, #"Todo/Throughline demo/"), "Todo/Throughline demo/", name)
-        eq(string.find(body, "[[Areas/Throughline demo]]", 1, true) ~= nil, true, name)
+      if string.find(name, "^Todo/") then
+        eq(string.sub(name, 1, #"Todo/Demo/"), "Todo/Demo/", name)
+        eq(string.find(body, "[[Areas/", 1, true) ~= nil, true, name)
+      else
+        eq(string.sub(name, 1, #"Areas/"), "Areas/", name)
       end
     end
   end)
 
-  test("the demo project never writes over an existing page", function()
-    fake.pages["Projects/Throughline demo"] = "mine\n"
+  test("the demo never writes over an existing page", function()
     tl.createDemoProject()
-    eq(fake.pages, { ["Projects/Throughline demo"] = "mine\n" })
-    eq(fake.notes[1].kind, "error")
-    fake.reset()
-    tl.createDemoProject()
-    local name
-    for k in pairs(fake.pages) do
-      if string.find(k, "^Tasks/") then name = k end
+    local names = {}
+    for k in pairs(fake.pages) do names[#names + 1] = k end
+    for _, name in ipairs(names) do
+      fake.reset()
+      fake.pages = { [name] = "mine\n" }
+      tl.createDemoProject()
+      eq(fake.pages, { [name] = "mine\n" }, name)
+      eq(fake.notes[1].kind, "error")
     end
-    fake.pages = { [name] = "mine\n" }
-    tl.createDemoProject()
-    eq(fake.pages, { [name] = "mine\n" })
   end)
 end
