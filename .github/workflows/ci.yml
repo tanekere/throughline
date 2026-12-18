@@ -1,0 +1,27 @@
+# Runs scripts/check.sh on every push, to any branch, and on pull requests.
+# Gitea has no Actions runner, so this runs on the GitHub mirror only; run
+# scripts/check.sh locally before merging on Gitea.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua
+        run: sudo apt-get update -q && sudo apt-get install -y -q luajit lua5.4
+
+      - name: Checks
+        run: scripts/check.sh
+
+      # Known to have drifted; listed here, not enforced yet.
+      - name: EXPLAINER.md line links
+        continue-on-error: true
+        run: python3 scripts/check-explainer-links.py

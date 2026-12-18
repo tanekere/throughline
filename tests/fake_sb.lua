@@ -11,7 +11,9 @@
 --               to fake.notes
 --   query       query[[...]] in Space Lua is query syntax; plain Lua reads it
 --               as a call with the query text. index.links() is computed from
---               fake.pages; index.pages("project") lists the fake.pages whose
+--               fake.pages, and so is index.relations("mention"), filtered by
+--               r.to == target, where target is the caller's local of that
+--               name (plain Lua cannot see it otherwise); index.pages("project") lists the fake.pages whose
 --               frontmatter has "tags: project"; index.tasks() returns fake.tasks;
 --               index.headers() returns the fake.headers that have a health
 --   object      update() changes a task's state only, for an object
@@ -78,6 +80,7 @@ function fake.reset()
   if tl then
     tl.stateMap, tl.dueMap, tl.titleMap, tl.stateCache = nil, nil, nil, nil
     tl.pending, tl.pendingDue = {}, {}
+    tl.deleting = {}
   end
 end
 
@@ -89,6 +92,28 @@ local function links()
     end
   end
   return out
+end
+
+-- index.relations("mention"): one row { page, to } per link, like links()
+local function mentions(target)
+  local out = {}
+  for _, l in ipairs(links()) do
+    if l.toPage == target then out[#out + 1] = { page = l.page, to = l.toPage } end
+  end
+  return out
+end
+
+-- The value of the local `name` in the function that called query().
+local function callerLocal(name)
+  local found, value, i = false, nil, 1
+  while true do
+    local k, v = debug.getlocal(3, i)
+    if k == nil then break end
+    if k == name then found, value = true, v end -- the last one is innermost
+    i = i + 1
+  end
+  if not found then error("fake query: the caller has no local " .. name) end
+  return value
 end
 
 function fake.install()
@@ -138,6 +163,9 @@ function fake.install()
 
   query = function(q)
     if string.find(q, "index.links()", 1, true) then return links() end
+    if string.find(q, 'index.relations("mention") where r.to == target', 1, true) then
+      return mentions(callerLocal("target"))
+    end
     if string.find(q, "index.tasks()", 1, true) then return fake.tasks end
     if string.find(q, 'index.pages("project")', 1, true) then
       local out = {}

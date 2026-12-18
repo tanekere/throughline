@@ -9,6 +9,13 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- New: `scripts/check.sh` runs every check (the copy matches the page, the
+  version lines agree, Lua syntax, unit tests) and CI runs it on every push
+  and pull request on the GitHub mirror. It also reports EXPLAINER.md line
+  links that no longer point at what they name, without failing yet (#12).
+- Fixed: the unit tests pass again: the test fake answers the mention query
+  the task delete uses, and the tests follow the current overdue rule and
+  the delete that waits for Undo (#54).
 - New: a change made from a widget to another page than the one you are on
   says what it did, with an Undo button for eight seconds: "Moved to Doing",
   "Due date cleared", "Website: Paused", "Deleted Tasks/x". Undo writes the

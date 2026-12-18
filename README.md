@@ -415,6 +415,11 @@ python3 scripts/extract-lua.py
 luajit tests/run.lua        # or lua5.4
 ```
 
+`scripts/check.sh` runs these and every other check CI runs: the copy matches
+`Throughline.md`, the version lines agree, `throughline.lua` parses. CI runs
+it on every push to the GitHub mirror; Gitea runs no CI, so run it before
+merging there.
+
 A browser smoke test opens `test-space/` in a real SilverBullet and checks
 that the projects overview, Focus, a board and a task page's bar render with
 the expected counts and no Lua errors. It needs Node and Playwright
@@ -440,8 +445,9 @@ To release a version:
 
 `python3 scripts/check-version.py vX.Y.Z` checks the first step; the release
 fails if the tag and `tl.version` differ. After the release, set `tl.version`
-to the next version with `-dev`, such as `0.3.1-dev`, so a copy taken from
-`main` does not claim to be the release.
+to the next version with `-dev`, such as `0.3.1-dev`, change the `Version`
+line to match and run `python3 scripts/extract-lua.py`, so a copy taken from
+`main` does not claim to be the release. CI fails while the two differ.
 
 The workflow in `.github/workflows/release.yml` then creates the GitHub release,
 with `Throughline.md` attached and the changelog section as its notes. A tag

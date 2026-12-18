@@ -5,10 +5,19 @@ return function(t)
   local now, horizon = "2026-12-13", "2026-12-20"
   local function section(task) return fn.focusSection(task, now, horizon) end
 
-  test("a past due or scheduled date is overdue, whatever the state", function()
+  test("a past due date is overdue, whatever the state", function()
     eq(section({ state = " ", due = "2026-12-12" }), "overdue")
-    eq(section({ state = "DOING", scheduled = "2026-12-01" }), "overdue")
+    eq(section({ state = "DOING", due = "2026-12-01" }), "overdue")
     eq(section({ state = "BACKLOG", due = "2026-11-30" }), "overdue")
+    eq(section({ state = "WAITING", due = "2026-12-12", scheduled = "2026-12-20" }), "overdue")
+  end)
+
+  test("a past scheduled date alone is not overdue: Today, or Doing if active", function()
+    eq(section({ state = " ", scheduled = "2026-12-01" }), "today")
+    eq(section({ state = "BACKLOG", scheduled = "2026-12-12" }), "today")
+    eq(section({ state = "WAITING", scheduled = "2026-12-12" }), "today")
+    eq(section({ state = "DOING", scheduled = "2026-12-01" }), "doing")
+    eq(section({ state = " ", due = "2026-12-20", scheduled = "2026-12-01" }), "today")
   end)
 
   test("active tasks are Doing before Today", function()
