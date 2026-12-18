@@ -29,6 +29,7 @@
 --               running it; everything else is a sink that accepts any
 --               field access or call
 --   clientStore get/set on fake.store
+--   sync        performSpaceSync() only counts its calls in fake.syncs
 -- Everything else (dom, widget, event, command, ...) is the same sink.
 
 local fake = {}
@@ -82,6 +83,7 @@ function fake.reset()
   fake.failWrites = nil
   fake.store = {}
   fake.timers = {}
+  fake.syncs = 0
   fake.time = 1800000000
   local tl = rawget(_G, "throughline")
   if tl then
@@ -241,6 +243,9 @@ function fake.install()
       return { page = name, ref = name }
     end,
   }
+
+  -- sync.performSpaceSync(): nothing to sync in memory; counted
+  sync = { performSpaceSync = function() fake.syncs = (fake.syncs or 0) + 1; return 0 end }
 
   clientStore = {
     get = function(key) return fake.store[key] end,

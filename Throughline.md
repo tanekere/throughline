@@ -3869,7 +3869,8 @@ local function askAboutSubtasks(target, blocks, project, projections)
 end
 
 -- Deletes not finished yet, in clientStore: target -> { at (os.time()),
--- title, pages = { { page, before, after } } }, enough for
+-- title, text (the task page's own text), pages = { { page, before, after } } },
+-- enough to check the page is unchanged and for
 -- tl.undoDelete. Read and written only when a delete starts or ends.
 local PENDING_DELETES_KEY = "throughline.pendingDeletes"
 local function pendingDeletes()
@@ -3881,42 +3882,23 @@ local function pendingDeletes()
   return out
 end
 
--- remember the delete of `target` (`pages`: its removed projections), or
--- forget it (`pages` nil)
-local function rememberDelete(target, title, pages)
+-- remember the delete of `target` (`text`: the page's text; `pages`: its
+-- removed projections), or forget it (`pages` nil)
+local function rememberDelete(target, title, pages, text)
   local all = pendingDeletes()
   if pages then
     local saved = {}
     for _, p in ipairs(pages) do table.insert(saved, { page = p.page, before = p.before, after = p.after }) end
-    all[target] = { at = os.time(), title = title, pages = saved }
+    all[target] = { at = os.time(), title = title, text = text, pages = saved }
   else
     all[target] = nil
   end
   storeSet(PENDING_DELETES_KEY, all)
 end
 
--- The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
--- Writing a page back right after deleting it races SilverBullet's sync,
--- which can carry the deletion to the server after the page was written
--- again. Until then the widgets leave it out (tl.deleting), and clientStore
--- remembers it, in case the tab closes first.
-local function delayDelete(target, title, pages, here, msg)
-  tl.deleting[target] = true
-  rememberDelete(target, title, pages)
-  changed(msg, function() return tl.undoDelete(target, pages, here) end, named(title) .. " restored")
-  js.window.setTimeout(function() tl.finishDelete(target) end, UNDO_WINDOW * 1000)
-end
-
--- Delete a task page and every projection of it, after confirmation. A
--- projection here is a list item that starts with a link to the page; other
--- links to it stay, as links to a missing page. When the task has subtasks,
--- the user chooses whether they become tasks of their own or go too.
-function tl.deleteTaskPage(target)
-  target = target or taskPageAtCursor()
-  if not target or not pageExists(target) then
-    editor.flashNotification("No task page to delete here", "error")
-    return
-  end
+-- The pages that hold projections of task page `target`: { { page, n } },
+-- their total, and the pattern that matches one (on "\n" .. text).
+local function projectionsOf(target)
   -- [ \t]* for the indent, not %s*, which would also eat blank lines above
   local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
   local pages, count, seen = {}, 0, {}
@@ -3931,6 +3913,32 @@ function tl.deleteTaskPage(target)
       end
     end
   end
+  return pages, count, pattern
+end
+
+-- The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
+-- Writing a page back right after deleting it races SilverBullet's sync,
+-- which can carry the deletion to the server after the page was written
+-- again. Until then the widgets leave it out (tl.deleting), and clientStore
+-- remembers it, in case the tab closes first.
+local function delayDelete(target, title, pages, here, msg, text)
+  tl.deleting[target] = true
+  rememberDelete(target, title, pages, text)
+  changed(msg, function() return tl.undoDelete(target, pages, here) end, named(title) .. " restored")
+  js.window.setTimeout(function() tl.finishDelete(target) end, UNDO_WINDOW * 1000)
+end
+
+-- Delete a task page and every projection of it, after confirmation. A
+-- projection here is a list item that starts with a link to the page; other
+-- links to it stay, as links to a missing page. When the task has subtasks,
+-- the user chooses whether they become tasks of their own or go too.
+function tl.deleteTaskPage(target)
+  target = target or taskPageAtCursor()
+  if not target or not pageExists(target) then
+    editor.flashNotification("No task page to delete here", "error")
+    return
+  end
+  local pages, count, pattern = projectionsOf(target)
   local where = {}
   for _, p in ipairs(pages) do table.insert(where, p.page .. " (" .. p.n .. ")") end
   local projections = count > 0 and (count .. " projection(s) on: " .. table.concat(where, ", ")) or ""
@@ -3990,7 +3998,7 @@ function tl.deleteTaskPage(target)
     editor.flashNotification(named(title) .. " deleted, " .. #blocks .. " subtask(s) kept as tasks")
     return
   end
-  delayDelete(target, title, pages, here, named(title) .. " deleted")
+  delayDelete(target, title, pages, here, named(title) .. " deleted", pageText)
 end
 
 -- Delete task page `target` for good, unless its delete was undone.
@@ -4036,7 +4044,12 @@ end
 -- UNDO_WINDOW seconds, and then the page goes. A delete less than
 -- RESUME_AFTER seconds old may still belong to another open tab, so it is
 -- looked at again once it is that old; resuming it first marks it as new,
--- so a second tab leaves it alone.
+-- so a second tab leaves it alone. Since that load can be days later, the
+-- delete is only resumed while the page's text is exactly what it was and
+-- no projection of it exists again; otherwise it is forgotten and the page
+-- stays. This browser's copy of the space can be a sync behind, so it syncs
+-- first (once per resumed delete, which is rare), and the pages the delete
+-- took projections from are read directly as well as asked of the index.
 local RESUME_AFTER = UNDO_WINDOW + 5
 function tl.resumeDelete(target)
   local e = pendingDeletes()[target]
@@ -4047,13 +4060,25 @@ function tl.resumeDelete(target)
     return
   end
   if not pageExists(target) then return rememberDelete(target, nil) end
+  local title = e.title or basename(target)
+  pcall(sync.performSpaceSync)
+  local ok, text = pcall(tl.read, target)
+  local _, count, pattern = projectionsOf(target)
+  for _, p in ipairs(e.pages or {}) do
+    local read, now = pcall(tl.read, p.page)
+    if read and string.find("\n" .. now, pattern) then count = count + 1 end
+  end
+  if not ok or e.text == nil or text ~= e.text or count > 0 then
+    rememberDelete(target, nil)
+    editor.flashNotification(named(title) .. " kept: it changed since its delete")
+    return
+  end
   local pages = {}
   for _, p in ipairs(e.pages or {}) do
     table.insert(pages, { page = p.page, before = p.before, after = p.after })
   end
-  local title = e.title or basename(target)
   tl.noteState(target, nil)
-  delayDelete(target, title, pages, false, "Finishing the delete of " .. named(title))
+  delayDelete(target, title, pages, false, "Finishing the delete of " .. named(title), text)
 end
 
 function tl.resumeDeletes()

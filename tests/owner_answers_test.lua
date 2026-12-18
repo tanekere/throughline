@@ -85,7 +85,7 @@ return function(t)
     setup()
     tl.deleteTaskPage("Tasks/c")
     eq(fake.store["throughline.pendingDeletes"], { ["Tasks/c"] = {
-      at = fake.time, title = "c",
+      at = fake.time, title = "c", text = "- [ ] the task\n",
       pages = { { page = "Projects/P", before = P, after = "x\n\n" } },
     } })
     fake.timers[#fake.timers].fn()
@@ -140,5 +140,66 @@ return function(t)
     fake.pick = "Delete it and its 1 subtask(s)"
     tl.deleteTaskPage("Tasks/c")
     eq(string.find(fake.confirmed, "cannot be undone", 1, true), nil, "that one has Undo")
+  end)
+
+  -- an interrupted delete, found again an hour later
+  local function interrupted()
+    setup()
+    tl.deleteTaskPage("Tasks/c")
+    tl.deleting, tl.lastUndo, fake.timers, fake.notes = {}, nil, {}, {}
+    fake.time = fake.time + 3600
+  end
+
+  test("an unchanged page with no projection is resumed", function()
+    interrupted()
+    tl.resumeDeletes()
+    eq(tl.deleting["Tasks/c"], true)
+    eq(noteTexts(), { 'Finishing the delete of "c"' })
+    eq(fake.store["throughline.pendingDeletes"]["Tasks/c"].text, "- [ ] the task\n")
+    eq(fake.syncs, 1, "synced before comparing")
+  end)
+
+  test("a projection put back on the page it was taken from keeps the page", function()
+    interrupted()
+    -- not in the index yet: found by reading Projects/P itself
+    local query0 = query
+    query = function(q) if string.find(q, "mention", 1, true) then return {} end return query0(q) end
+    fake.pages["Projects/P"] = P
+    tl.resumeDeletes()
+    query = query0
+    eq(tl.deleting["Tasks/c"], nil)
+    eq(fake.store["throughline.pendingDeletes"], {})
+    eq(fake.pages["Tasks/c"], "- [ ] the task\n")
+  end)
+
+  test("a page edited since its delete is kept, and the delete forgotten", function()
+    interrupted()
+    fake.pages["Tasks/c"] = "- [ ] the task\nnew note\n"
+    tl.resumeDeletes()
+    eq(tl.deleting["Tasks/c"], nil)
+    eq(fake.timers, {})
+    eq(fake.store["throughline.pendingDeletes"], {})
+    eq(fake.pages["Tasks/c"], "- [ ] the task\nnew note\n")
+    eq(fake.pages["Projects/P"], "x\n\n")
+    eq(fake.notes, { { msg = '"c" kept: it changed since its delete' } })
+  end)
+
+  test("a page that has a projection again is kept, and the delete forgotten", function()
+    interrupted()
+    fake.pages["Notes/n"] = "- [[Tasks/c]]\n"
+    tl.resumeDeletes()
+    eq(tl.deleting["Tasks/c"], nil)
+    eq(fake.timers, {})
+    eq(fake.store["throughline.pendingDeletes"], {})
+    eq(fake.pages["Tasks/c"], "- [ ] the task\n")
+    eq(noteTexts(), { '"c" kept: it changed since its delete' })
+  end)
+
+  test("an entry without the page's text is not resumed", function()
+    fake.pages["Tasks/c"] = "- [ ] the task\n"
+    fake.store["throughline.pendingDeletes"] = { ["Tasks/c"] = { at = 0, title = "c", pages = {} } }
+    tl.resumeDeletes()
+    eq(tl.deleting["Tasks/c"], nil)
+    eq(fake.store["throughline.pendingDeletes"], {})
   end)
 end

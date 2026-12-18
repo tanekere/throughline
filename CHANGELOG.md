@@ -33,7 +33,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Changed: deleting a task page whose subtasks become tasks of their own
   says "This cannot be undone" in the confirmation. A delete interrupted
   by closing the tab within its 30 seconds is remembered in the browser:
-  the next load offers Undo again for 30 seconds, then deletes the page (#66).
+  the next load offers Undo again for 30 seconds, then deletes the page.
+  A page edited since, or listed again, is kept instead (#66).
 - New: `scripts/check.sh` runs every check (the copy matches the page, the
   version lines agree, Lua syntax, unit tests) and CI runs it on every push
   and pull request on the GitHub mirror. It also reports EXPLAINER.md line
