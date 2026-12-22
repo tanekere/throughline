@@ -333,16 +333,19 @@ Run Configuration: Open and find the Throughline section.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Theme | native | native follows your SilverBullet theme: the same cards and panels, in its colours, light or dark. lineish has a palette of its own, after Linear |
 | Task folder | `Tasks/` | where task pages go; `Tasks` works too |
 | Project folder | `Projects/` | where New project puts projects; `Projects` works too |
 | Update cadence (days) | 7 | when an active project's health goes stale; twice this and it says Update missing |
 | Upcoming (days) | 7 | how far ahead Focus's Upcoming section looks |
 | Project icon | `folder-kanban` | the icon of project pages: any Lucide icon name |
 
+There is no theme setting: the widgets take their background, text, lines and
+accent from your SilverBullet theme, and follow it when you change it or
+switch between light and dark. Only the status colours are Throughline's own.
+
 <p>
-<img src="docs/lineish-projects.png" alt="The lineish theme" width="49%">
-<img src="docs/lineish-board.png" alt="A board in the lineish theme" width="49%">
+<img src="docs/lineish-projects.png" alt="The projects overview" width="49%">
+<img src="docs/lineish-board.png" alt="A board" width="49%">
 </p>
 
 The state and project status lists cannot be edited in the menu, which only
@@ -406,9 +409,8 @@ it to the lines that implement it.
 `test-space/` is a small space with projects, task pages and journal entries
 that exercise every feature. Copy it, together with `Throughline.md` under
 `Library/`, into an empty SilverBullet space to try changes.
-`test-overrides/` adds a custom state and folder settings; `test-lineish/`
-switches the theme. `test-perf/Perf.md` times the main pieces on whatever
-space it is copied into.
+`test-overrides/` adds a custom state and folder settings.
+`test-perf/Perf.md` times the main pieces on whatever space it is copied into.
 
 ### Tests
 

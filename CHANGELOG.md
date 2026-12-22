@@ -9,6 +9,12 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Changed: one look instead of two themes. Cards, panels and shadows are
+  lineish's; backgrounds, text, lines and the accent come from your
+  SilverBullet theme, and follow it and light/dark without a reload. Status
+  colours stay Throughline's own, and small text is easier to read (#57).
+- Removed: the Theme setting, `throughline.theme`. A `config.set` for it left
+  in `Library/Config` does nothing and can be deleted (#57).
 - Fixed: a board could fail its first draw after a cold start with "attempt
   to get length of a nil value" and then draw itself again (#60).
 - Fixed: short vertical bars before and after the board and the overview

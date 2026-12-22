@@ -212,14 +212,6 @@ config.define("throughline.upcomingDays", {
   ui = { category = "Throughline", label = "Upcoming (days)", priority = 2 },
 })
 
-config.define("throughline.theme", {
-  description = "How the widgets look: native (cards and panels in your SilverBullet theme's colours) or lineish (a palette of its own, in the style of Linear).",
-  type = "string",
-  enum = { "native", "lineish" },
-  default = "native",
-  ui = { category = "Throughline", label = "Theme", priority = 6 },
-})
-
 -- A folder setting, trimmed, with repeated slashes collapsed and with its
 -- trailing slash, so "Projects" cannot match ProjectsOld/. Blank or "/" means
 -- the default. These run on every render and tick: the normalised value is
@@ -246,7 +238,6 @@ function tl.states() return config.get("throughline.states", {}) end
 function tl.projectStatuses() return config.get("throughline.projectStatuses", {}) end
 function tl.updateDays() return config.get("throughline.updateDays", 7) end
 function tl.upcomingDays() return config.get("throughline.upcomingDays", 7) end
-function tl.theme() return config.get("throughline.theme", "native") end
 
 -- Defining the custom states gives completion and SilverBullet's state picker.
 for _, st in ipairs(tl.states()) do
@@ -3532,23 +3523,14 @@ event.listen {
   end,
 }
 
--- The stylesheet keys every theme off one attribute on <html>.
-function tl.applyTheme()
-  local root = js.window.document.documentElement
-  local theme = tl.theme()
-  if root.getAttribute("data-tl-theme") ~= theme then root.setAttribute("data-tl-theme", theme) end
-end
-pcall(tl.applyTheme)
-
 ---------------------------------------------------------------------------
 -- Background tick
 --
 -- Once a second, while the tab is visible: mark projection links (their
--- states change when a task page is indexed), apply Focus filters to lists
--- that just rendered, and pick up a changed theme. Each step is cheap when
--- nothing changed, and a failure in one does not stop the others. Board
--- cards and Focus rows need no step: SilverBullet re-runs those widgets when
--- a task they show changes.
+-- states change when a task page is indexed) and apply Focus filters to lists
+-- that just rendered. Each step is cheap when nothing changed, and a failure
+-- in one does not stop the other. Board cards and Focus rows need no step:
+-- SilverBullet re-runs those widgets when a task they show changes.
 ---------------------------------------------------------------------------
 
 event.listen {
@@ -3558,7 +3540,6 @@ event.listen {
     tl.stateCache = nil
     pcall(tl.markLinks)
     pcall(tl.applyPendingFilters)
-    pcall(tl.applyTheme)
   end,
 }
 
@@ -4253,59 +4234,54 @@ tl._test = {
    Board, Projects overview, Focus list
    Task popover      the editing panel and its form
    Overflow          how long text is shortened or wrapped, everywhere
-   Keyboard, touch and small screens
-   Theme: native     overrides for the default theme
+   Keyboard, touch and small screens */
 
-   Everything above "Theme: native" is the lineish theme. native has the same
-   layout and shapes, in SilverBullet's own colours; it applies when <html>
-   has data-tl-theme="native", which the Lua sets from the theme setting. */
-
-/* ---- Tokens ------------------------------------------------------------- */
+/* ---- Tokens ---------------------------------------------------------------
+   Neutrals and the accent are mixed out of the SilverBullet theme's own
+   colours, so the widgets follow any theme and light/dark by themselves.
+   Status colours are fixed, one set for light and one for dark; as text they
+   are mixed with the page's text colour, to stay readable. */
 html {
-  --tl-font: "Inter", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --tl-ink: #1b1c1f;
-  --tl-ink-2: #3c3e45;
-  --tl-muted: #6b6f78;
-  --tl-faint: #a0a3ab;
-  --tl-line: #e8e8eb;
-  --tl-line-strong: #d7d8dd;
-  --tl-surface: #ffffff;
-  --tl-surface-2: #f8f8f9;
-  --tl-hover: #f2f2f4;
-  --tl-accent: #5e6ad2;
+  --tl-font: "Inter", "Inter Variable", var(--ui-font, system-ui, sans-serif);
+  --tl-ink: var(--root-color);
+  --tl-ink-2: color-mix(in srgb, var(--root-color) 85%, transparent);
+  --tl-muted: color-mix(in srgb, var(--subtle-color) 75%, var(--root-color));
+  --tl-line: color-mix(in srgb, var(--root-color) 10%, transparent);
+  --tl-line-strong: color-mix(in srgb, var(--root-color) 19%, transparent);
+  --tl-hover: color-mix(in srgb, var(--root-color) 6%, transparent);
+  --tl-surface: var(--root-background-color); /* cards; raised in dark */
+  --tl-surface-2: color-mix(in srgb, var(--root-color) 3%, var(--root-background-color)); /* what cards lie on */
+  --tl-surface-hover: color-mix(in srgb, var(--root-color) 6%, var(--tl-surface)); /* controls that are raised themselves */
+  --tl-accent: var(--ui-accent-color);
+  --tl-accent-text: var(--ui-accent-text-color);
+  --tl-accent-bg: color-mix(in srgb, var(--tl-accent) 9%, transparent);
+
   --tl-amber: #e3a008;
   --tl-blue: #4b8de8;
   --tl-green: #46a876;
   --tl-orange: #f08c3c;
   --tl-red: #e5484d;
-  --tl-violet: #5e6ad2;
   --tl-grey: #9ca0a8;
+  --tl-tone: 48%; /* how much of a status colour its text keeps */
+  --tl-amber-text: color-mix(in srgb, var(--tl-amber) var(--tl-tone), var(--root-color));
+  --tl-green-text: color-mix(in srgb, var(--tl-green) var(--tl-tone), var(--root-color));
+  --tl-orange-text: color-mix(in srgb, var(--tl-orange) var(--tl-tone), var(--root-color));
+  --tl-red-text: color-mix(in srgb, var(--tl-red) 70%, var(--root-color));
+
   --tl-shadow: 0 1px 1px rgba(16, 17, 20, 0.03), 0 2px 5px rgba(16, 17, 20, 0.05);
   --tl-shadow-lift: 0 2px 4px rgba(16, 17, 20, 0.06), 0 8px 24px rgba(16, 17, 20, 0.10);
-  --tl-overdue-bg: rgba(229, 72, 77, 0.10);
-  --tl-today-bg: rgba(227, 160, 8, 0.13);
 }
 html[data-sb-scheme="dark"] {
-  --tl-ink: #e8e9ec;
-  --tl-ink-2: #c8cad0;
-  --tl-muted: #8c8f98;
-  --tl-faint: #5f626b;
-  --tl-line: #2a2b31;
-  --tl-line-strong: #383a42;
-  --tl-surface: #1d1e23;
-  --tl-surface-2: #17181c;
-  --tl-hover: #26272d;
+  --tl-surface: color-mix(in srgb, var(--root-color) 5%, var(--root-background-color));
   --tl-amber: #f0b429;
   --tl-blue: #6aa1ef;
   --tl-green: #4fbf87;
   --tl-orange: #f59e57;
   --tl-red: #f06a6e;
-  --tl-violet: #7c86e6;
   --tl-grey: #6f737c;
+  --tl-tone: 70%;
   --tl-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --tl-shadow-lift: 0 4px 18px rgba(0, 0, 0, 0.5);
-  --tl-overdue-bg: rgba(240, 106, 110, 0.14);
-  --tl-today-bg: rgba(240, 180, 41, 0.14);
 }
 
 /* ---- State icons ---------------------------------------------------------
@@ -4445,7 +4421,7 @@ html[data-sb-scheme="dark"] {
   font-weight: 650;
   line-height: 1.55;
   vertical-align: 0.15em;
-  color: #fff;
+  color: var(--root-background-color);
   background: var(--tl-muted);
 }
 .tl-icon:not([data-tl-state="todo"], [data-tl-state="done"], [data-tl-state="DOING"],
@@ -4455,10 +4431,10 @@ html[data-sb-scheme="dark"] {
 }
 
 /* closed tasks: grey text (SilverBullet already strikes it) */
-.cm-line:has([data-task-state="CANCELLED"]) .cm-task-checked { color: #8a8f98; }
+.cm-line:has([data-task-state="CANCELLED"]) .cm-task-checked { color: var(--tl-muted); }
 #sb-main a.sb-wiki-link:is([data-tl-state="CANCELLED"], [data-tl-state="done"]) {
   text-decoration: line-through;
-  opacity: 0.75;
+  opacity: 0.9;
 }
 
 /* Everything is plain text. On the line that holds the cursor (SilverBullet
@@ -4545,9 +4521,8 @@ html[data-sb-scheme="dark"] {
   border-radius: 999px;
   white-space: nowrap;
 }
-.tl-overdue { color: var(--tl-red); background: var(--tl-overdue-bg); padding: 0 7px; font-weight: 550; }
-.tl-today { color: #a36c00; background: var(--tl-today-bg); padding: 0 7px; font-weight: 550; }
-html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
+.tl-overdue { color: var(--tl-red-text); background: color-mix(in srgb, var(--tl-red) 12%, transparent); padding: 0 7px; font-weight: 550; }
+.tl-today { color: var(--tl-amber-text); background: color-mix(in srgb, var(--tl-amber) 14%, transparent); padding: 0 7px; font-weight: 550; }
 /* the icons of the date and blocked-by chips, in the chip's own colour */
 :is(.tl-d-due, .tl-d-scheduled, .tl-blocked)::before {
   content: "";
@@ -4573,10 +4548,10 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   cursor: pointer;
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
 }
-.tl-button:hover { background: var(--tl-hover); }
+.tl-button:hover { background: var(--tl-surface-hover); }
 .tl-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--tl-muted); }
-.tl-ghost:hover { color: var(--tl-ink); }
-.tl-delete { color: var(--tl-red); }
+.tl-ghost:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-delete, .tl-delete:hover { color: var(--tl-red-text); }
 .tl-hide { display: none !important; }
 .tl-spacer { flex: 1; }
 .tl-actions { display: flex; gap: 6px; margin-top: 10px; }
@@ -4658,7 +4633,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   margin: -1px 2px;
   border-radius: 2px;
   background: var(--tl-accent);
-  box-shadow: 0 0 0 3px rgba(94, 106, 210, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tl-accent) 18%, transparent);
 }
 .tl-card-head {
   list-style: none;
@@ -4722,7 +4697,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   padding: 12px 0;
   font-size: 12px;
   text-align: center;
-  color: var(--tl-faint);
+  color: var(--tl-muted);
   border: 1px dashed var(--tl-line);
   border-radius: 8px;
 }
@@ -4738,13 +4713,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 }
 
 /* ---- Projects overview -------------------------------------------------- */
-.tl-projects {
-  width: min(96vw, 1200px);
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 0 8px;
-}
+.tl-projects { padding: 2px 0 8px; }
 .tl-toggle-closed {
   font: inherit;
   font-size: 12px;
@@ -4815,13 +4784,13 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 .tl-pname:hover { text-decoration: underline !important; text-underline-offset: 2px; }
 .tl-chev {
   margin-left: auto;
-  color: var(--tl-faint);
+  color: var(--tl-muted);
   font-size: 11px;
   transition: transform 0.15s;
   padding: 2px 4px;
   border-radius: 4px;
 }
-.tl-pcard-head:hover .tl-chev { color: var(--tl-muted); background: var(--tl-hover); }
+.tl-pcard-head:hover .tl-chev { color: var(--tl-ink); background: var(--tl-hover); }
 .tl-pcard[open] .tl-chev { transform: rotate(180deg); }
 .tl-pcard-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tl-pcard-counts { display: flex; gap: 12px; flex-wrap: wrap; }
@@ -4834,7 +4803,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   font-variant-numeric: tabular-nums;
 }
 .tl-ccount .tl-icon { font-size: 12px; }
-.tl-ccount.tl-zero { color: var(--tl-faint); }
+.tl-ccount.tl-zero { color: var(--tl-muted); }
 .tl-ccount.tl-zero .tl-icon { opacity: 0.45; }
 
 /* health: Linear's on track / at risk / off track */
@@ -4861,9 +4830,9 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 .tl-health[data-health="on-track"] .tl-health-dot { background: var(--tl-green); }
 .tl-health[data-health="at-risk"] .tl-health-dot { background: var(--tl-orange); }
 .tl-health[data-health="off-track"] .tl-health-dot { background: var(--tl-red); }
-.tl-health[data-health="on-track"] { color: var(--tl-green); }
-.tl-health[data-health="at-risk"] { color: var(--tl-orange); }
-.tl-health[data-health="off-track"] { color: var(--tl-red); }
+.tl-health[data-health="on-track"] { color: var(--tl-green-text); }
+.tl-health[data-health="at-risk"] { color: var(--tl-orange-text); }
+.tl-health[data-health="off-track"] { color: var(--tl-red-text); }
 .tl-health[data-health="none"], .tl-health[data-health="missing"] { color: var(--tl-muted); }
 .tl-health[data-health="missing"] .tl-health-dot { background: transparent; border: 1.5px dashed var(--tl-grey); }
 .tl-health.tl-stale { border-style: dashed; }
@@ -4882,12 +4851,11 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: conic-gradient(var(--tl-violet) calc(var(--tl-pct) * 1%), var(--tl-line-strong) 0);
+  background: conic-gradient(var(--tl-accent) calc(var(--tl-pct) * 1%), var(--tl-line-strong) 0);
   /* the hole is cut out, so the ring sits on any background */
   -webkit-mask: radial-gradient(closest-side, transparent 60%, #000 64%);
           mask: radial-gradient(closest-side, transparent 60%, #000 64%);
 }
-.tl-progress-none { color: var(--tl-faint); }
 
 /* the expanded card: a stats sheet */
 .tl-pcard-body {
@@ -4933,7 +4901,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tl-stat.tl-bad .tl-stat-value { color: var(--tl-red); }
+.tl-stat.tl-bad .tl-stat-value { color: var(--tl-red-text); }
 .tl-pstatus {
   font: inherit;
   font-size: 13px;
@@ -4973,13 +4941,14 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   max-width: 12em;
   text-overflow: ellipsis;
 }
-.tl-filter:hover { background-color: var(--tl-hover); }
+.tl-filter:hover { background-color: var(--tl-surface-hover); }
 .tl-filter-on {
   border-color: var(--tl-accent);
-  color: var(--tl-accent);
-  background-color: color-mix(in srgb, var(--tl-accent) 9%, var(--tl-surface));
+  color: var(--tl-accent-text);
+  background-color: var(--tl-accent-bg);
   font-weight: 550;
 }
+.tl-filter-on:hover { background-color: color-mix(in srgb, var(--tl-accent) 17%, transparent); }
 /* Reset sits at the end of the bar, and only shows while a filter is set */
 .tl-reset { margin-left: auto; visibility: hidden; }
 .tl-filterbar:has(.tl-filter-on) .tl-reset { visibility: visible; }
@@ -5011,9 +4980,9 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   color: var(--tl-ink-2);
 }
 .tl-fsection[open] .tl-fsection-head { border-bottom: 1px solid var(--tl-line); }
-.tl-fchev { color: var(--tl-faint); font-size: 10px; transition: transform 0.15s; }
+.tl-fchev { color: var(--tl-muted); font-size: 10px; transition: transform 0.15s; }
 .tl-fsection[open] .tl-fchev { transform: rotate(90deg); }
-.tl-fsection[data-section="overdue"] .tl-fsection-title { color: var(--tl-red); }
+.tl-fsection[data-section="overdue"] .tl-fsection-title { color: var(--tl-red-text); }
 .tl-row {
   display: flex;
   align-items: center;
@@ -5040,10 +5009,8 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   width: 7px;
   height: 7px;
   border-radius: 2px;
-  background: var(--tl-violet);
-  opacity: 0.8;
+  background: var(--tl-accent);
 }
-.tl-src { color: var(--tl-faint); }
 .tl-row-closed .tl-row-title { text-decoration: line-through; color: var(--tl-muted); }
 /* the icon is small; its click area is not */
 .tl-row .tl-icon::after { content: ""; position: absolute; inset: -10px; }
@@ -5051,8 +5018,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 
 /* ---- Task popover and attribute form ------------------------------------
    The popover opens from a projection's icon; the same form sits in an
-   expanded board card. The popover lives outside the widgets, so it takes
-   SilverBullet's modal colours. */
+   expanded board card. */
 
 /* a projection's due date, after the link; red once past */
 #sb-main a.sb-wiki-link[data-tl-due]::after {
@@ -5062,7 +5028,7 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   color: var(--tl-muted);
   cursor: pointer;
 }
-#sb-main a.sb-wiki-link[data-tl-late]::after { color: var(--tl-red); font-weight: 600; }
+#sb-main a.sb-wiki-link[data-tl-late]::after { color: var(--tl-red-text); font-weight: 600; }
 
 .tl-pop {
   position: fixed;
@@ -5072,11 +5038,11 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   padding: 10px 12px;
   font-family: var(--tl-font);
   font-size: 13px;
-  color: var(--modal-color, var(--tl-ink));
-  background: var(--modal-background-color, var(--root-background-color, #fff));
-  border: 1px solid var(--modal-border-color, var(--tl-line));
+  color: var(--tl-ink);
+  background: var(--tl-surface);
+  border: 1px solid var(--tl-line-strong);
   border-radius: 8px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--tl-shadow-lift);
 }
 .tl-pop :is(button, input) { font-family: var(--tl-font) !important; }
 .tl-pop-head { margin-bottom: 8px; }
@@ -5108,8 +5074,8 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
 .tl-pop-state:hover { background: var(--tl-hover); }
 .tl-pop-state.tl-on {
   border-color: var(--tl-accent);
-  color: var(--tl-accent);
-  background: color-mix(in srgb, var(--tl-accent) 9%, transparent);
+  color: var(--tl-accent-text);
+  background: var(--tl-accent-bg);
   font-weight: 550;
 }
 .tl-pop-state .tl-icon { font-size: 12px; }
@@ -5132,7 +5098,6 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   border: 1px solid var(--tl-line);
   border-radius: 6px;
   padding: 2px 6px;
-  color-scheme: light dark;
 }
 .tl-range { accent-color: var(--tl-accent); }
 .tl-attr > .tl-date { justify-self: start; }
@@ -5150,23 +5115,23 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   grid-column: 4;
   cursor: pointer;
 }
-.tl-attr-clear:hover { color: var(--tl-red); }
+.tl-attr-clear:hover { color: var(--tl-red-text); }
 .tl-card-notes .tl-attrs { margin-bottom: 0; }
 .tl-card-body .tl-actions { padding-top: 10px; border-top: 1px solid var(--tl-line); }
-.tl-blocker { color: var(--tl-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-blocker { color: var(--tl-accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-blocker.tl-blocker-none { color: var(--tl-muted); cursor: default; text-decoration: none; }
 :is(.tl-card-body, .tl-pop) .tl-blocker.tl-blocker-none { display: block; white-space: nowrap; }
 .tl-attr-pick {
   font: inherit;
   font-size: 12px;
-  color: var(--tl-accent);
+  color: var(--tl-accent-text);
   background: transparent;
   border: none;
   padding: 0 2px;
   cursor: pointer;
 }
-.tl-blocked { color: var(--tl-orange); }
-.tl-unblocked { color: var(--tl-faint); text-decoration: line-through; }
+.tl-blocked { color: var(--tl-orange-text); }
+.tl-unblocked { color: var(--tl-muted); text-decoration: line-through; }
 .tl-tprog { gap: 4px; }
 
 /* the Edit task bar at the top of a task page */
@@ -5318,46 +5283,6 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
 @media (prefers-reduced-motion: reduce) {
   :is(.tl-board, .tl-projects, .tl-focus) * { transition: none !important; }
 }
-
-/* ---- Theme: native -------------------------------------------------------
-   Everything above is the lineish theme, with its own palette. native is the
-   same design in SilverBullet's colours: every colour is taken from, or mixed
-   out of, the page's text, background and accent colours, so it follows any
-   SilverBullet theme, light or dark. Widgets use the interface font, as
-   SilverBullet's own panels do; your text keeps the editor font. Selected by
-   throughline.theme, which sets html[data-tl-theme]. */
-html[data-tl-theme="native"] {
-  --tl-font: var(--ui-font, system-ui, sans-serif);
-  --tl-ink: var(--root-color);
-  --tl-ink-2: color-mix(in srgb, var(--root-color) 84%, transparent);
-  --tl-muted: var(--subtle-color);
-  --tl-faint: color-mix(in srgb, var(--subtle-color) 70%, transparent);
-  --tl-line: color-mix(in srgb, var(--root-color) 11%, transparent);
-  --tl-line-strong: color-mix(in srgb, var(--root-color) 22%, transparent);
-  --tl-surface: var(--root-background-color);
-  --tl-surface-2: color-mix(in srgb, var(--root-color) 4%, var(--root-background-color));
-  --tl-hover: color-mix(in srgb, var(--root-color) 7%, transparent);
-  --tl-accent: var(--ui-accent-color);
-  --tl-violet: var(--ui-accent-color);
-}
-html[data-tl-theme="native"] :is(.tl-board, .tl-projects, .tl-focus) { font-size: 14px; }
-html[data-tl-theme="native"] :is(.tl-pop, .tl-taskbar) { font-size: 14px; }
-
-/* buttons are SilverBullet's own */
-html[data-tl-theme="native"] .tl-button {
-  color: var(--button-color);
-  background: var(--button-background-color);
-  border-color: var(--button-border-color);
-}
-html[data-tl-theme="native"] .tl-button:hover { background: var(--button-hover-background-color); }
-html[data-tl-theme="native"] .tl-ghost { background: transparent; border-color: transparent; color: var(--tl-muted); }
-html[data-tl-theme="native"] .tl-button.tl-delete { color: var(--tl-red); }
-
-/* the overview stays in the text column, like the rest of the page, and a
-   project's name is a link in the page's link colour */
-html[data-tl-theme="native"] .tl-projects { width: auto; left: auto; transform: none; }
-html[data-tl-theme="native"] .tl-pname { color: var(--editor-wiki-link-page-color, var(--link-color)) !important; }
-
 ```
 
 ```space-lua

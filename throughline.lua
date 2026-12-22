@@ -119,14 +119,6 @@ config.define("throughline.upcomingDays", {
   ui = { category = "Throughline", label = "Upcoming (days)", priority = 2 },
 })
 
-config.define("throughline.theme", {
-  description = "How the widgets look: native (cards and panels in your SilverBullet theme's colours) or lineish (a palette of its own, in the style of Linear).",
-  type = "string",
-  enum = { "native", "lineish" },
-  default = "native",
-  ui = { category = "Throughline", label = "Theme", priority = 6 },
-})
-
 -- A folder setting, trimmed, with repeated slashes collapsed and with its
 -- trailing slash, so "Projects" cannot match ProjectsOld/. Blank or "/" means
 -- the default. These run on every render and tick: the normalised value is
@@ -153,7 +145,6 @@ function tl.states() return config.get("throughline.states", {}) end
 function tl.projectStatuses() return config.get("throughline.projectStatuses", {}) end
 function tl.updateDays() return config.get("throughline.updateDays", 7) end
 function tl.upcomingDays() return config.get("throughline.upcomingDays", 7) end
-function tl.theme() return config.get("throughline.theme", "native") end
 
 -- Defining the custom states gives completion and SilverBullet's state picker.
 for _, st in ipairs(tl.states()) do
@@ -3439,23 +3430,14 @@ event.listen {
   end,
 }
 
--- The stylesheet keys every theme off one attribute on <html>.
-function tl.applyTheme()
-  local root = js.window.document.documentElement
-  local theme = tl.theme()
-  if root.getAttribute("data-tl-theme") ~= theme then root.setAttribute("data-tl-theme", theme) end
-end
-pcall(tl.applyTheme)
-
 ---------------------------------------------------------------------------
 -- Background tick
 --
 -- Once a second, while the tab is visible: mark projection links (their
--- states change when a task page is indexed), apply Focus filters to lists
--- that just rendered, and pick up a changed theme. Each step is cheap when
--- nothing changed, and a failure in one does not stop the others. Board
--- cards and Focus rows need no step: SilverBullet re-runs those widgets when
--- a task they show changes.
+-- states change when a task page is indexed) and apply Focus filters to lists
+-- that just rendered. Each step is cheap when nothing changed, and a failure
+-- in one does not stop the other. Board cards and Focus rows need no step:
+-- SilverBullet re-runs those widgets when a task they show changes.
 ---------------------------------------------------------------------------
 
 event.listen {
@@ -3465,7 +3447,6 @@ event.listen {
     tl.stateCache = nil
     pcall(tl.markLinks)
     pcall(tl.applyPendingFilters)
-    pcall(tl.applyTheme)
   end,
 }
 
