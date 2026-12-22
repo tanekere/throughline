@@ -11,8 +11,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 - Fixed: a board could fail its first draw after a cold start with "attempt
   to get length of a nil value" and then draw itself again (#60).
-- Fixed: short vertical bars before and after the board, the overview and the
-  Focus list (#68).
+- Fixed: short vertical bars before and after the board and the overview
+  (#68).
 - New: a Project icon setting, `folder-kanban` by default, for the icon of
   project pages (#68).
 - Faster: a project card in the overview builds its expanded half (latest
