@@ -223,16 +223,19 @@ config.define("throughline.theme", {
 -- A folder setting, trimmed, with repeated slashes collapsed and with its
 -- trailing slash, so "Projects" cannot match ProjectsOld/. Blank or "/" means
 -- the default. These run on every render and tick: the normalised value is
--- kept until the setting itself changes.
+-- kept until the setting itself changes. SilverBullet can run a second render
+-- while this one waits inside a string function, so `raw` is set last: set
+-- first, it told that render the value was ready while it was still nil.
 local function folderSetting(key, default)
   local raw, value
   return function()
     local v = config.get(key, default)
     if v ~= raw then
+      local folder = string.gsub(string.match(tostring(v or ""), "^%s*(.-)%s*$"), "/+", "/")
+      if folder == "" or folder == "/" then folder = default
+      elseif string.sub(folder, -1) ~= "/" then folder = folder .. "/" end
+      value = folder
       raw = v
-      value = string.gsub(string.match(tostring(v or ""), "^%s*(.-)%s*$"), "/+", "/")
-      if value == "" or value == "/" then value = default
-      elseif string.sub(value, -1) ~= "/" then value = value .. "/" end
     end
     return value
   end
@@ -4724,12 +4727,14 @@ html[data-sb-scheme="dark"] .tl-today { color: var(--tl-amber); }
   border-radius: 8px;
 }
 
-/* SilverBullet draws a border round the element holding a widget. The board
-   and the overview are wider than the text column, so only slivers of that
-   border showed above and below them; hide it for Throughline's widgets. The
-   selector matches SilverBullet's own, to win over it. */
+/* SilverBullet draws a border, or for an inline widget an inset shadow, round
+   the element holding a widget. That element is inline and the widget in it is
+   a block, so the shadow also showed as a short bar on the empty line before
+   and after the widget; hide both for Throughline's widgets. The selector
+   matches SilverBullet's own, to win over it. */
 #sb-main .cm-editor :is(.sb-lua-directive-inline, .sb-lua-directive-block):has(> .tl-board, > .tl-projects, > .tl-focus) {
   border-color: transparent;
+  box-shadow: none;
 }
 
 /* ---- Projects overview -------------------------------------------------- */
@@ -5359,11 +5364,19 @@ html[data-tl-theme="native"] .tl-pname { color: var(--editor-wiki-link-page-colo
 -- boot: true
 -- Pages tagged #project get an icon and the class tl-project-page, which
 -- the stylesheet uses to hide the Linked Tasks and Linked Mentions panels.
--- A boot block, so the first index on a fresh client already sees it. Your
--- own definition of the tag, or a page's own icon, still applies.
+-- A boot block, so the first index on a fresh client already sees it. The
+-- icon is only decoration: nothing in Throughline looks at it. A page's own
+-- icon still wins.
+config.define("throughline.projectIcon", {
+  description = "Icon of project pages: a Lucide icon name, such as folder-kanban or rocket. A page's own icon wins.",
+  type = "string",
+  default = "folder-kanban",
+  ui = { category = "Throughline", label = "Project icon", priority = 1 },
+})
+
 tag.define {
   name = "project",
-  icon = "folder-kanban",
+  icon = config.get("throughline.projectIcon", "folder-kanban"),
   pageDecoration = { cssClasses = { "tl-project-page" } },
 }
 ```
