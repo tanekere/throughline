@@ -3056,40 +3056,85 @@ fillFilterBar = function(list)
   list.bar.replaceChildren(table.unpack(focusFilters(list, list.used)))
 end
 
--- Get a piece of a title without code spans ready for titleMarkdown.
+-- Whether `inner`, the text between the ( ) after a [label], makes it a link.
+local function isLinkTarget(inner)
+  return string.find(inner, "^%s*<[^<>]*>%s*$") or string.find(inner, "^%s*[^%s<]%S*%s*$")
+    or string.find(inner, "^%s*[^%s<]%S*%s+\"[^\"]*\"%s*$")
+end
+
+-- Escape what SilverBullet's Markdown would drop or run instead of showing:
+-- HTML tags, ${...}, [x] without a link after it, and unclosed backticks.
+-- Code, links, <https://...> and what is already escaped stay as they are.
+-- A space before code or a link gets a zero-width space after it: without it
+-- SilverBullet moves the space into the code or link, where it shows.
 local function escapeTitle(s)
-  -- [x] without a link after it, and ${...}, are text
-  s = string.gsub(s, "%[([^%[%]]*)%](%(?)", function(inside, paren)
-    if paren == "" then return "\\[" .. inside .. "\\]" end
-  end)
-  s = string.gsub(s, "%${", "\\${")
-  -- SilverBullet moves a space before a link into the link, where it is
-  -- underlined; a zero-width space after it keeps it out
-  s = string.gsub(s, " (%[[^%]]*%]%()", " \u{200B}%1")
-  s = string.gsub(s, " (~~%S)", " \u{200B}%1")
-  return (string.gsub(s, " (==%S)", " \u{200B}%1"))
+  local out = ""
+  local function add(piece)
+    if string.sub(out, -1) == " " then out = out .. "\u{200B}" end
+    out = out .. piece
+  end
+  while s ~= "" do
+    local at = string.find(s, "[\\`<%[%]$]")
+    local plain = at and string.sub(s, 1, at - 1) or s
+    plain = string.gsub(plain, " (~~%S)", " \u{200B}%1")
+    out = out .. string.gsub(plain, " (==%S)", " \u{200B}%1")
+    if not at then break end
+    s = string.sub(s, at)
+    local c = string.sub(s, 1, 1)
+    local used = 1 -- how much of s this round takes
+    if c == "\\" then
+      used = 2
+      out = out .. string.sub(s, 1, 2)
+    elseif c == "`" then
+      local ticks = string.match(s, "^`+")
+      local n = #ticks
+      -- the closing run has as many backticks as the opening one
+      local from, close = n + 1, nil
+      while true do
+        local a, b = string.find(s, "`+", from)
+        if not a then break end
+        if b - a + 1 == n then close = b; break end
+        from = b + 1
+      end
+      used = close or n
+      if close then add(string.sub(s, 1, close)) else out = out .. string.gsub(ticks, "`", "\\`") end
+    elseif c == "<" then
+      local link = string.match(s, "^<https?://[^%s<>]*>")
+      used = link and #link or 1
+      if link then add(link) else out = out .. "\\<" end
+    elseif c == "[" then
+      local label = string.match(s, "^%b[]")
+      local target = label and string.match(string.sub(s, #label + 1), "^%b()")
+      if target and string.find(label, "[^%[%]%s]") and isLinkTarget(string.sub(target, 2, -2)) then
+        used = #label + #target
+        add("[" .. escapeTitle(string.sub(label, 2, -2)) .. "]" .. target)
+      else
+        out = out .. "\\["
+      end
+    elseif c == "]" then
+      out = out .. "\\]"
+    else
+      out = out .. (string.sub(s, 2, 2) == "{" and "\\$" or "$")
+    end
+    s = string.sub(s, used + 1)
+  end
+  return out
 end
 
 -- The title of a task as Markdown for a Focus row, or nil when it has no
 -- markup and the plain label will do. That is faster: SilverBullet parses
 -- only the titles that get one. A title is one line of text, so what would
--- start a heading, list or quote is escaped; SilverBullet leaves those out.
+-- start a heading, list, quote, rule or code block is escaped; SilverBullet
+-- leaves those marks, or the whole line, out.
 -- `page`, where the task is, is what a relative link in it starts from.
 local function titleMarkdown(title, page)
   if not string.find(title, "[%*_`~=%[<\\]") and not string.find(title, "://", 1, true) then return nil end
   local text = string.gsub(title, "^(%d+)([%.%)] )", "%1\\%2")
-  text = string.gsub(text, "^([#>%+%-%*]+ )", "\\%1")
-  -- escape around code spans, not in them
-  local out, from = "", 1
-  while true do
-    local a, b = string.find(text, "`[^`]+`", from)
-    if not a then break end
-    out = out .. escapeTitle(string.sub(text, from, a - 1))
-    if string.sub(out, -1) == " " then out = out .. "\u{200B}" end
-    out = out .. string.sub(text, a, b)
-    from = b + 1
+  if string.find(text, "^#+ ") or string.find(text, "^[%+%-%*] ") or string.find(text, "^>")
+    or string.find(text, "^~~~") or string.find(text, "^[%*_%-][%*_%- ]*$") then
+    text = "\\" .. text
   end
-  return { text = out .. escapeTitle(string.sub(text, from)), sourcePage = page, maxChars = 2000 }
+  return { text = escapeTitle(text), sourcePage = page, maxChars = 2000 }
 end
 
 -- Every open task as rows for SilverBullet's tree: a folder row per

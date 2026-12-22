@@ -131,7 +131,26 @@ return function(t)
     eq(md("- a *dash*"), "\\- a *dash*")
     -- nothing is escaped inside code
     eq(md("use `t[1]` and `${x}` [y]"), "use |`t[1]` and |`${x}` \\[y\\]")
-    eq(md("unclosed `tick [z]"), "unclosed `tick \\[z\\]")
+    eq(md("unclosed `tick [z]"), "unclosed \\`tick \\[z\\]")
+    -- HTML shows as written, outside code, in a link's label and at the start
+    eq(md("<table> overflows"), "\\<table> overflows")
+    eq(md("fix <b>x</b> `<i>`"), "fix \\<b>x\\</b> |`<i>`")
+    eq(md("a < b <!-- c -->"), "a \\< b \\<!-- c -->")
+    eq(md("[a <b>](u) <https://e.org/a> <javascript:x>"), "[a \\<b>](u) |<https://e.org/a> \\<javascript:x>")
+    eq(md("``a `<b>` c`` <i>"), "``a `<b>` c`` \\<i>")
+    eq(md("\\`<b>\\` *x*"), "\\`\\<b>\\` *x*")
+    -- brackets before what is no link, and an empty label
+    eq(md("[Bob](mobile"), "\\[Bob\\](mobile")
+    eq(md("[Bob](see the note)"), "\\[Bob\\](see the note)")
+    eq(md("[a](u \"t\") [a [b] c](u)"), "[a](u \"t\") |[a \\[b\\] c](u)")
+    eq(md("![](u.png) ![pic](u.png)"), "!\\[\\](u.png) ![pic](u.png)")
+    -- what is already escaped stays that way
+    eq(md("\\${1+1} \\<b> \\[x] \\"), "\\${1+1} \\<b> \\[x\\] \\")
+    -- a rule, a code block or a quote would leave the row blank
+    eq(md("***"), "\\***")
+    eq(md("```js"), "\\`\\`\\`js")
+    eq(md("~~~ *x*"), "\\~~~ *x*")
+    eq(md(">*x*"), "\\>*x*")
   end)
 
   test("a filter survives being stored as text", function()

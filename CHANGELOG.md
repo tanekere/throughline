@@ -22,8 +22,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   separate Tab stops. A starting filter that no task matches now stays set and
   shows an empty list; before, it was dropped without a word. Titles keep
   their Markdown, on one line: a title starting with `#`, `>` or `-` no
-  longer becomes a heading, quote or list. HTML and `${...}` in a title are no
-  longer rendered. A link in a title opens in a new tab without also opening
+  longer becomes a heading, quote or list. HTML tags and `${...}` in a title
+  show as written, and an image shows as its description. A link in a title opens in a new tab without also opening
   the task (#40).
 - Fixed: on SilverBullet 3 the board was held inside the text column, so an
   open card's form was unreadable. The board is as wide as the editor again,
