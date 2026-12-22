@@ -25,7 +25,8 @@
 --   changes, about half a second after a write, Throughline's own included.
 --   When the user acts in one (drops a card, changes a status), the code
 --   updates the HTML in place at once and writes the page. What the user
---   opened is kept in tl.openUI, so a rebuild draws it the same way.
+--   opened is kept in tl.openUI, so a rebuild draws it the same way
+--   (SilverBullet does this itself for the sections of a Focus list).
 --   Changes made elsewhere reach a widget the same way, through that rebuild.
 -- * The index is the source for reading, but positions and fields in it can
 --   lag behind the text. Every write therefore re-reads the page and checks

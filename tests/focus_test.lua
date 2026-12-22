@@ -56,4 +56,63 @@ return function(t)
     eq(section({ state = "REVIEW" }), "held")
     eq(section({ state = "NOW" }), "doing")
   end)
+
+  -- Filtering: facetsOf names what a task can be found by, filterCounts and
+  -- filterCss turn a filter into numbers and a style sheet.
+  local ends = { week = "2026-12-20", month = "2027-01-12" }
+  local function facets(task)
+    local set = fn.facetsOf(task, now, ends, "Tasks/")
+    local list = {}
+    for f in pairs(set) do table.insert(list, f) end
+    table.sort(list)
+    return list
+  end
+
+  test("facetsOf: project, state, category, dates, tags and place", function()
+    eq(facets({ page = "Tasks/a", state = "DOING", _project = "Projects/P", tags = { "x", "y z" },
+      due = "2026-12-14", _date = "2026-12-14" }), {
+      "project=Projects/P", "source=Tasks", "source=task-pages", "state=c:active", "state=s:DOING",
+      "tag=x", "tag=y z", "when=month", "when=week" })
+    eq(facets({ page = "index", state = " " }), {
+      "project=none", "source=/", "source=other-pages", "state=c:planned", "state=s: ", "when=undated" })
+  end)
+
+  local function task(section, project, state, tag)
+    local t2 = { page = "Journal/x", state = state, _project = project, tags = tag and { tag } or nil }
+    return { section = section, facets = fn.facetsOf(t2, now, ends, "Tasks/") }
+  end
+  local index = fn.facetIndex({
+    task("doing", "Projects/P", "DOING", "a"), task("doing", nil, "DOING"),
+    task("later", "Projects/P", " "), task("held", "Projects/Q", "WAITING", "a"),
+  })
+  local function counts(f)
+    local total, by = fn.filterCounts(index, f)
+    return { total, by }
+  end
+
+  test("filterCounts: no filter, one, several, and one nothing matches", function()
+    eq(counts({}), { 4, { doing = 2, later = 1, held = 1 } })
+    eq(counts({ project = "" }), { 4, { doing = 2, later = 1, held = 1 } })
+    eq(counts({ project = "Projects/P" }), { 2, { doing = 1, later = 1, held = 0 } })
+    eq(counts({ project = "Projects/P", state = "c:active", tag = "a" }), { 1, { doing = 1, later = 0, held = 0 } })
+    eq(counts({ project = "none" }), { 1, { doing = 1, later = 0, held = 0 } })
+    eq(counts({ tag = "gone" }), { 0, { doing = 0, later = 0, held = 0 } })
+  end)
+
+  test("filterCss hides rows without every facet and sections with none left", function()
+    local p, a = fn.facetClass("project=Projects/P"), fn.facetClass("tag=a")
+    eq(p ~= a and fn.facetClass("project=Projects/P") == p, true)
+    local css = fn.filterCss("#l", { project = "Projects/P", tag = "a" }, { doing = 1, held = 0 })
+    eq(string.find(css, "#l .tl-task:not(." .. p .. "." .. a .. ") { display: none", 1, true) ~= nil, true)
+    eq(string.find(css, "#l .sb-treeitem:has(> .tl-sec-held) { display: none", 1, true) ~= nil, true)
+    eq(string.find(css, '.tl-sec-doing .sb-nav-primary::after { content: "1"; }', 1, true) ~= nil, true)
+    eq(string.find(fn.filterCss("#l", {}, { doing = 2 }), ".tl-task:not", 1, true), nil)
+  end)
+
+  test("a filter survives being stored as text", function()
+    local f = { project = "Projects/a = b", state = "s: ", when = "week" }
+    eq(fn.decodeFilter(fn.encodeFilter(f)), f)
+    eq(fn.decodeFilter(fn.encodeFilter({})), {})
+    eq(fn.decodeFilter(nil), {})
+  end)
 end

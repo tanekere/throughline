@@ -33,10 +33,11 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // What test-space/ renders. Index: 6 project pages; 19 open tasks for
 // Focus (every open task outside Library/, except the 4 undated subtasks on
-// task pages). Projects/Website: 8 task pages link to it, closed ones
+// task pages), 12 of them outside Later and Backlog, which start folded and
+// have no rows on the page until opened. Projects/Website: 8 task pages link to it, closed ones
 // included. A task page shows the task bar.
 const checks = [
-  { page: 'index', expect: { '.tl-projects': 1, '.tl-pcard': 6, '.tl-focus': 1, '.tl-row': 19 } },
+  { page: 'index', expect: { '.tl-projects': 1, '.tl-pcard': 6, '.tl-focus': 1, '.tl-task': 12 } },
   { page: 'Projects/Website', expect: { '.tl-board': 1, '.tl-card': 8 } },
   { page: 'Tasks/rerun-load-test', expect: { '.tl-taskbar': 1 } },
 ];
