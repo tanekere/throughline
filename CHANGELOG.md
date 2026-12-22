@@ -24,8 +24,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: on SilverBullet 3 the board was held inside the text column, so an
   open card's form was unreadable. The board is as wide as the editor again,
   up to 1200 px, and in a narrow card each field goes under its label (#40).
-- Faster: the projects overview; and its text shows as written, where a
-  project name with Markdown characters was formatted before (#40).
+- Fixed: a project name with Markdown characters, such as `*`, shows as
+  written in the overview, where it was formatted before (#40).
 - Fixed: a board could fail its first draw after a cold start with "attempt
   to get length of a nil value" and then draw itself again (#60).
 - Fixed: short vertical bars before and after the board and the overview
