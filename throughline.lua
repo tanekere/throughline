@@ -130,16 +130,19 @@ config.define("throughline.theme", {
 -- A folder setting, trimmed, with repeated slashes collapsed and with its
 -- trailing slash, so "Projects" cannot match ProjectsOld/. Blank or "/" means
 -- the default. These run on every render and tick: the normalised value is
--- kept until the setting itself changes.
+-- kept until the setting itself changes. SilverBullet can run a second render
+-- while this one waits inside a string function, so `raw` is set last: set
+-- first, it told that render the value was ready while it was still nil.
 local function folderSetting(key, default)
   local raw, value
   return function()
     local v = config.get(key, default)
     if v ~= raw then
+      local folder = string.gsub(string.match(tostring(v or ""), "^%s*(.-)%s*$"), "/+", "/")
+      if folder == "" or folder == "/" then folder = default
+      elseif string.sub(folder, -1) ~= "/" then folder = folder .. "/" end
+      value = folder
       raw = v
-      value = string.gsub(string.match(tostring(v or ""), "^%s*(.-)%s*$"), "/+", "/")
-      if value == "" or value == "/" then value = default
-      elseif string.sub(value, -1) ~= "/" then value = value .. "/" end
     end
     return value
   end

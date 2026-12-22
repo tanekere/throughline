@@ -32,6 +32,27 @@ return function(t)
     eq(get(), "D/")
   end)
 
+  -- SilverBullet can run a second render while the first waits inside a
+  -- string function; the second must not see a half-made value.
+  test("a folder setting read while it is being worked out is never nil (#60)", function()
+    fake.config["test.folder"] = "A"
+    local get = fn.folderSetting("test.folder", "D/")
+    local gsub, inner, busy = string.gsub, {}, false
+    string.gsub = function(...)
+      if not busy then
+        busy = true
+        table.insert(inner, get() or "nil")
+        busy = false
+      end
+      return gsub(...)
+    end
+    local ok, outer = pcall(get)
+    string.gsub = gsub
+    eq(ok, true)
+    eq(outer, "A/")
+    eq(inner, { "A/" })
+  end)
+
   test("New project writes the page under the project folder", function()
     fake.config["throughline.projectFolder"] = "Areas"
     fake.prompt = "  Garden "

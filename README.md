@@ -131,7 +131,9 @@ show the blocking task's name, struck through once that task is finished.
 where it stands: `active`, `planned`, `paused`, `idea`, `done` or `dropped`. A
 page without `status:` counts as active. Throughline gives project pages an
 icon, and hides SilverBullet's Linked Tasks and Linked Mentions panels on
-them, since the board replaces those. A page's own icon wins.
+them, since the board replaces those. The Project icon setting takes the name
+of any [Lucide icon](https://lucide.dev/icons/) and changes nothing else. A
+page's own icon wins.
 
 ## States
 
@@ -336,6 +338,7 @@ Run Configuration: Open and find the Throughline section.
 | Project folder | `Projects/` | where New project puts projects; `Projects` works too |
 | Update cadence (days) | 7 | when an active project's health goes stale; twice this and it says Update missing |
 | Upcoming (days) | 7 | how far ahead Focus's Upcoming section looks |
+| Project icon | `folder-kanban` | the icon of project pages: any Lucide icon name |
 
 <p>
 <img src="docs/lineish-projects.png" alt="The lineish theme" width="49%">
