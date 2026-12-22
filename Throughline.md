@@ -901,7 +901,7 @@ end
 -- SilverBullet's for the chips of a list row, so Focus hands its chips over
 -- as they are and the board draws the same ones with this.
 local function chipElement(c)
-  return dom.span { class = c.cssClass, title = c.title, dom.text(c.text) }
+  return dom.span { class = c.cssClass, title = c.title, dom.span { dom.text(c.text) } }
 end
 
 -- The small ring and percentage shown for a task's progress.
@@ -1996,18 +1996,18 @@ local function healthPill(h)
   if h.stale then cls = cls .. " tl-stale" end
   local title = h.label
   if h.age then title = title .. ", updated " .. ago(addDays(today(), -h.age), today()) end
-  return dom.span { class = cls, ["data-health"] = h.key, title = title, dom.span { class = "tl-health-dot" }, h.label }
+  return dom.span { class = cls, ["data-health"] = h.key, title = title, dom.span { class = "tl-health-dot" }, dom.text(h.label) }
 end
 
 -- a ring filled to `pct` percent; the stylesheet draws it from --tl-pct
 local function progressRing(pct)
-  if not pct then return dom.span { class = "tl-progress tl-progress-none", "No tasks" } end
+  if not pct then return dom.span { class = "tl-progress tl-progress-none", dom.text("No tasks") } end
   return dom.span {
     class = "tl-progress",
     title = pct .. "% of tasks done",
     style = "--tl-pct:" .. pct,
     dom.span { class = "tl-ring" },
-    pct .. "%",
+    dom.text(pct .. "%"),
   }
 end
 
@@ -2015,12 +2015,12 @@ end
 local function statusSelect(d)
   local options = {}
   for _, s in ipairs(tl.projectStatuses()) do
-    local o = { value = s.status, s.label }
+    local o = { value = s.status, dom.text(s.label) }
     if s.status == d.status.status then o.selected = "selected" end
     table.insert(options, dom.option(o))
   end
   if d.status.unknown then
-    table.insert(options, dom.option { value = d.status.status, selected = "selected", d.status.label })
+    table.insert(options, dom.option { value = d.status.status, selected = "selected", dom.text(d.status.label) })
   end
   local name = d.name
   local shown = d.status.status
@@ -2038,7 +2038,7 @@ end
 
 -- one label and value in the expanded card's grid of numbers
 local function stat(label, value, cls)
-  return dom.div { class = "tl-stat " .. (cls or ""), dom.span { class = "tl-stat-label", label }, dom.span { class = "tl-stat-value", value } }
+  return dom.div { class = "tl-stat " .. (cls or ""), dom.span { class = "tl-stat-label", dom.text(label) }, dom.span { class = "tl-stat-value", dom.text(value) } }
 end
 
 -- The text under project `name`'s latest update, read from the page.
@@ -2060,7 +2060,7 @@ local function projectBody(d, now)
       class = "tl-update",
       dom.div {
         class = "tl-update-head",
-        dom.span { class = "tl-update-date", shortDate(u.date) .. " · " .. ago(u.date, now) },
+        dom.span { class = "tl-update-date", dom.text(shortDate(u.date) .. " · " .. ago(u.date, now)) },
         healthPill({ key = u.health, label = healthLabels[u.health] or u.health }),
       },
       updateText(name),
@@ -2095,6 +2095,12 @@ local function projectBody(d, now)
   }
 end
 
+-- In the overview all text but the update's own goes in with dom.text: a plain
+-- string child of a dom element is run through SilverBullet's Markdown
+-- renderer, which costs time for every word and changes text that only looks
+-- like Markdown. (The cards are not SilverBullet's list rows, as in Focus: a
+-- row has no room for the stats sheet.)
+
 -- A project card. Collapsed: name, health, progress, overdue count and tasks
 -- per board column. Expanded: projectBody, built when the card first opens,
 -- as board cards do. Clicking the name opens the project; clicking anywhere
@@ -2107,7 +2113,7 @@ local function projectCard(d, now, cols)
       class = n == 0 and "tl-ccount tl-zero" or "tl-ccount",
       title = c.label .. ": " .. n,
       dom.span { class = "tl-icon", ["data-tl-state"] = shownState(c.state) },
-      tostring(n),
+      dom.text(tostring(n)),
     })
   end
   local name = d.name
@@ -2133,15 +2139,15 @@ local function projectCard(d, now, cols)
           class = "tl-pname",
           href = "/" .. name,
           onclick = function(e) e.preventDefault(); e.stopPropagation(); editor.navigate(name) end,
-          d.title,
+          dom.text(d.title),
         },
-        dom.span { class = "tl-chev", "▾" },
+        dom.span { class = "tl-chev", dom.text("▾") },
       },
       dom.div {
         class = "tl-pcard-line",
         healthPill(d.health),
         progressRing(d.progress),
-        d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", d.overdue .. " overdue" } or dom.span {},
+        d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", dom.text(d.overdue .. " overdue") } or dom.span {},
       },
       #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or dom.span {},
     },
@@ -2291,8 +2297,8 @@ function tl.projects(opts)
       dom.div {
         class = "tl-psection-head",
         dom.span { class = "tl-picon", ["data-cat"] = s.status.category },
-        dom.span { class = "tl-psection-title", s.status.label },
-        dom.span { class = "tl-count", tostring(#s.cards) },
+        dom.span { class = "tl-psection-title", dom.text(s.status.label) },
+        dom.span { class = "tl-count", dom.text(tostring(#s.cards)) },
       },
       dom.div { class = "tl-pgrid", table.unpack(s.cards) },
     })
@@ -2302,8 +2308,8 @@ function tl.projects(opts)
     class = show and "tl-projects tl-show-closed" or "tl-projects",
     dom.div {
       class = "tl-ptoolbar",
-      dom.span { class = "tl-ptoolbar-title", "Projects" },
-      dom.span { class = "tl-ptoolbar-count", tostring(shown) },
+      dom.span { class = "tl-ptoolbar-title", dom.text("Projects") },
+      dom.span { class = "tl-ptoolbar-count", dom.text(tostring(shown)) },
       dom.span { class = "tl-spacer" },
       dom.button {
         class = "tl-toggle-closed",
@@ -4734,8 +4740,9 @@ html[data-sb-scheme="dark"] {
 
 /* ---- Board -------------------------------------------------------------- */
 .tl-board {
-  /* break out of the text column: the board wants width, prose does not */
-  width: min(96vw, 1200px);
+  /* break out of the text column: the board wants width, prose does not. cqw
+     is a share of the editor (#sb-editor), so an open sidebar counts */
+  width: min(96cqw, 1200px);
   position: relative;
   left: 50%;
   transform: translateX(-50%);
@@ -4746,6 +4753,9 @@ html[data-sb-scheme="dark"] {
   overflow-x: auto;
   padding: 2px 0 10px;
 }
+/* SilverBullet keeps an inline widget inside the text column; as long a
+   selector as its own, to win over it */
+#sb-main .cm-editor .sb-lua-directive-inline > .tl-board { max-width: none; }
 .tl-col {
   background: var(--tl-surface-2);
   border: 1px solid var(--tl-line);
@@ -4811,6 +4821,7 @@ html[data-sb-scheme="dark"] {
 .tl-card-body {
   border-top: 1px solid var(--tl-line);
   padding: 8px 12px 10px;
+  container: tl-card / inline-size;
 }
 
 /* Hide backlog, in the To do column's header on every board. While backlog
@@ -4866,7 +4877,7 @@ html[data-sb-scheme="dark"] {
    a block, so the shadow also showed as a short bar on the empty line before
    and after the widget; hide both for Throughline's widgets. The selector
    matches SilverBullet's own, to win over it. */
-#sb-main .cm-editor :is(.sb-lua-directive-inline, .sb-lua-directive-block):has(> .tl-board, > .tl-projects, > .tl-focus) {
+#sb-main .cm-editor :is(.sb-lua-directive-inline, .sb-lua-directive-block):has(> .tl-board, > .tl-projects, .tl-focus) {
   border-color: transparent;
   box-shadow: none;
 }
@@ -5282,6 +5293,17 @@ html[data-sb-scheme="dark"] {
   cursor: pointer;
 }
 .tl-attr-clear:hover { color: var(--tl-red-text); }
+/* in a card too narrow for one line per field, a field goes under its label:
+   label and clear button first, then the field, and its extra after it */
+@container tl-card (max-width: 235px) {
+  .tl-attr { grid-template-columns: minmax(0, 1fr) auto 1.9em; gap: 2px 6px; }
+  .tl-attr-label { grid-area: 1 / 1 / 2 / 3; }
+  .tl-attr-clear { grid-area: 1 / 3; }
+  .tl-attr > :is(.tl-date, .tl-range, .tl-blocker) { grid-row: 2; grid-column: 1; }
+  .tl-attr > .tl-date { grid-column: 1 / 4; }
+  .tl-attr > :is(.tl-range ~ .tl-attr-value, .tl-attr-pick) { grid-row: 2; grid-column: 2 / 4; }
+}
+.tl-attr-pick { white-space: nowrap; }
 .tl-card-notes .tl-attrs { margin-bottom: 0; }
 .tl-card-body .tl-actions { padding-top: 10px; border-top: 1px solid var(--tl-line); }
 .tl-blocker { color: var(--tl-accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
