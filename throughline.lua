@@ -2643,21 +2643,21 @@ local function decodeFilter(s)
   return f
 end
 
--- What the filter bar can match task `t` on, as a list of "key=value"
+-- What the filter bar can match task `t` on, as a set of "key=value"
 -- strings in the filter's own words. A task passes a filter when it has
 -- every pair of the filter. `t` has the _project and _date tl.focus works
 -- out; `folder` is the task folder, `now` and `ends` are as in whenTokens.
 local function facetsOf(t, now, ends, folder)
   local top = folderOf(t.page)
   local out = {
-    "project=" .. (t._project or "none"),
-    "state=s:" .. t.state,
-    "state=c:" .. tl.categoryOf(t.state),
-    "source=" .. (startsWith(t.page, folder) and "task-pages" or "other-pages"),
-    "source=" .. (top == "" and "/" or top),
+    ["project=" .. (t._project or "none")] = true,
+    ["state=s:" .. t.state] = true,
+    ["state=c:" .. tl.categoryOf(t.state)] = true,
+    ["source=" .. (startsWith(t.page, folder) and "task-pages" or "other-pages")] = true,
+    ["source=" .. (top == "" and "/" or top)] = true,
   }
-  for w in string.gmatch(whenTokens(t, now, ends), "%S+") do table.insert(out, "when=" .. w) end
-  for _, tag in ipairs(t.tags or {}) do table.insert(out, "tag=" .. tag) end
+  for w in string.gmatch(whenTokens(t, now, ends), "%S+") do out["when=" .. w] = true end
+  for _, tag in ipairs(t.tags or {}) do out["tag=" .. tag] = true end
   return out
 end
 
@@ -2674,21 +2674,39 @@ local function facetClass(facet)
   return c.of[facet]
 end
 
--- What filter `f` leaves of `tasks`, a list of { section =, facets = }: how
--- many there are, and how many per section.
-local function filterCounts(tasks, f)
+-- Group `tasks`, a list of { section =, facets = }, for filterCounts: how many
+-- there are, how many per section, and the tasks that have each facet.
+local function facetIndex(tasks)
+  local index = { total = #tasks, sections = {}, having = {} }
+  for _, t in ipairs(tasks) do
+    index.sections[t.section] = (index.sections[t.section] or 0) + 1
+    for f in pairs(t.facets) do
+      index.having[f] = index.having[f] or {}
+      table.insert(index.having[f], t)
+    end
+  end
+  return index
+end
+
+-- What filter `f` leaves of the tasks in `index`: how many there are, and how
+-- many per section, 0 for a section it empties.
+local function filterCounts(index, f)
   local want = {}
   for _, k in ipairs(filterKeys) do
     if f[k] and f[k] ~= "" then table.insert(want, k .. "=" .. f[k]) end
   end
+  if #want == 0 then return index.total, index.sections end
   local total, by = 0, {}
-  for _, t in ipairs(tasks) do
+  for s in pairs(index.sections) do by[s] = 0 end
+  for _, t in ipairs(index.having[want[1]] or {}) do
     local ok = true
-    for _, w in ipairs(want) do
-      if not contains(t.facets, w) then ok = false; break end
+    for i = 2, #want do
+      if not t.facets[want[i]] then ok = false; break end
     end
-    by[t.section] = (by[t.section] or 0) + (ok and 1 or 0)
-    if ok then total = total + 1 end
+    if ok then
+      total = total + 1
+      by[t.section] = by[t.section] + 1
+    end
   end
   return total, by
 end
@@ -2701,11 +2719,11 @@ local function filterCss(scope, f, by)
   for _, k in ipairs(filterKeys) do
     if f[k] and f[k] ~= "" then need = need .. "." .. facetClass(k .. "=" .. f[k]) end
   end
-  if need ~= "" then table.insert(css, scope .. " .tl-task:not(" .. need .. ") { display: none; }") end
+  if need ~= "" then table.insert(css, scope .. " .tl-task:not(" .. need .. ") { display: none !important; }") end
   for _, s in ipairs(focusSections) do
     local n = by[s.key]
     if n == 0 then
-      table.insert(css, scope .. " .sb-treeitem:has(> .tl-sec-" .. s.key .. ") { display: none; }")
+      table.insert(css, scope .. " .sb-treeitem:has(> .tl-sec-" .. s.key .. ") { display: none !important; }")
     elseif n then
       table.insert(css, scope .. " .tl-sec-" .. s.key .. ' .sb-nav-primary::after { content: "' .. n .. '"; }')
     end
@@ -2730,11 +2748,11 @@ local function applyFilter(list, remember)
   end
   list.filter = f
   if remember then storeSet("throughline.focus:" .. list.key, encodeFilter(f)) end
-  if not list.tasks then return end -- not loaded yet
-  local shown, by = filterCounts(list.tasks, f)
+  if not list.index then return end -- not loaded yet
+  local shown, by = filterCounts(list.index, f)
   list.style.textContent = filterCss(list.scope, f, by)
   list.count.textContent = tostring(shown)
-  list.empty.textContent = #list.tasks == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
+  list.empty.textContent = list.index.total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
     or "Nothing matches. Clear a filter, or enjoy the quiet."
   if shown == 0 then list.empty.classList.remove("tl-hide") else list.empty.classList.add("tl-hide") end
 end
@@ -2858,11 +2876,16 @@ end
 
 -- The dropdowns of the filter bar. Their choices are built from what the list
 -- actually contains (projects, tags and folders in use), plus the configured
--- open states. `used` holds sets of projects, tags and folders. What the
+-- open states. `inUse` holds sets of projects, tags and folders. What the
 -- filter is set to, or starts from, is a choice even with no task there.
 local fillFilterBar
-local function focusFilters(list, used)
+local function focusFilters(list, inUse)
   local current = list.filter
+  local used = {}
+  for what, set in pairs(inUse) do
+    used[what] = {}
+    for k in pairs(set) do used[what][k] = true end
+  end
   for _, f in ipairs({ current, list.defaults }) do
     if f.project and f.project ~= "none" then used.projects[f.project] = true end
     if f.tag then used.tags[f.tag] = true end
@@ -2919,7 +2942,7 @@ local function focusFilters(list, used)
       class = "tl-button tl-ghost tl-reset",
       onclick = function()
         list.filter = list.defaults
-        fillFilterBar(list, list.used)
+        fillFilterBar(list)
         applyFilter(list, false)
         storeSet("throughline.focus:" .. list.key, nil)
       end,
@@ -2929,18 +2952,19 @@ local function focusFilters(list, used)
 end
 
 -- Draw the filter bar of `list` for the tasks it has now.
-fillFilterBar = function(list, used)
-  list.used = used
-  list.bar.replaceChildren(table.unpack(focusFilters(list, used)))
+fillFilterBar = function(list)
+  list.bar.replaceChildren(table.unpack(focusFilters(list, list.used)))
 end
 
--- The rows of Focus list `list` for SilverBullet's tree: a folder row per
+-- Every open task as rows for SilverBullet's tree: a folder row per
 -- section, and under it a row per task, its chips, and in `cls` the classes
 -- for its state and for each thing it can be filtered on. The tree reads the
 -- hierarchy from `name`, "<section>TAB<task>"; a task page's own task is
--- "p:<page>" there, so tl.syncWidgets can find its row. SilverBullet calls
--- this when the list appears and again when the tasks it read change.
-local function focusRows(list)
+-- "p:<page>" there, so tl.syncWidgets can find its row. Every Focus list has
+-- the same rows; what differs is the filter. Returns { rows =, byName = (the
+-- task rows by `name`), index = (for filterCounts), used = (for focusFilters),
+-- choices = (`used` as text, to see whether it changed) }.
+local function focusData()
   local now = today()
   local horizon = addDays(now, tl.upcomingDays())
   local ends = { week = addDays(now, 7), month = addDays(now, 30) }
@@ -2983,7 +3007,7 @@ local function focusRows(list)
       local isSource = own ~= nil and own.ref == t.ref
       local facets = facetsOf(t, now, ends, folder)
       local cls = "tl-task " .. stateClass(t.state)
-      for _, f in ipairs(facets) do cls = cls .. " " .. facetClass(f) end
+      for f in pairs(facets) do cls = cls .. " " .. facetClass(f) end
       local chips = {}
       if t._project then
         table.insert(chips, { cssClass = "tl-chip tl-pchip", title = t._project, text = basename(t._project) })
@@ -3005,22 +3029,51 @@ local function focusRows(list)
       table.insert(all, { section = s.key, facets = facets })
     end
   end
-  list.rows, list.tasks = byName, all
-
-  -- the bar is drawn again only when its choices changed, and not while one
-  -- of its dropdowns is in use
   local choices = {}
   for _, set in ipairs({ used.projects, used.tags, used.folders }) do
     table.insert(choices, table.concat(sortedKeys(set), "\n"))
   end
-  choices = table.concat(choices, "\t")
-  if choices ~= list.choices and not list.bar.contains(js.window.document.activeElement) then
-    list.choices = choices
-    fillFilterBar(list, used)
+  return { rows = rows, byName = byName, index = facetIndex(all), used = used, choices = table.concat(choices, "\t") }
+end
+
+-- The rows for the tree of Focus list `list`; SilverBullet asks for them when
+-- the list appears and again when the tasks they were made from change. A
+-- list that appears starts with the rows of the last one, on this page or
+-- another, and asks to be loaded again at once: working them out is most of
+-- the time a list takes to appear, and they have rarely changed.
+local function focusRows(list)
+  local data
+  if not list.index and tl.focusLast then
+    data = tl.focusLast
+    event.dispatch(list.refresh)
+  else
+    data = focusData()
+    tl.focusLast = data
+  end
+  list.rows, list.index, list.used = data.byName, data.index, data.used
+
+  -- the bar is drawn again only when its choices changed, and not while one
+  -- of its dropdowns is in use
+  if data.choices ~= list.choices and not list.bar.contains(js.window.document.activeElement) then
+    list.choices = data.choices
+    fillFilterBar(list)
   end
   applyFilter(list, false)
-  return rows
+
+  -- remember how tall the tree is, to keep its place the next time the list
+  -- comes on screen (see --tl-tree-height in the stylesheet)
+  if #data.rows == 0 then
+    list.tree.style.removeProperty("--tl-tree-height")
+  else
+    js.window.setTimeout(function()
+      if list.tree.isConnected then tl.focusHeights[list.key] = list.tree.offsetHeight end
+    end, 500)
+  end
+  return data.rows
 end
+
+-- The height the tree of each Focus list last had, by list key.
+tl.focusHeights = tl.focusHeights or {}
 
 -- Later and Backlog start folded. The tree has no option for that: with
 -- expandAll everything starts open and the sections the user folded are kept
@@ -3039,18 +3092,10 @@ local function foldByDefault(host, stateKey)
   end)
 end
 
--- ${throughline.focus()}, or with a starting filter for this placement:
--- ${throughline.focus { project = "Projects/Website", when = "week" }}
--- Keys: project (a page, "this" for the page it is on, or "none"), state (a
--- state like "DOING"), category (e.g. "held"), when (overdue, today, week,
--- month, undated), tag, source (a top-level folder, "/", "task-pages" or
--- "other-pages"), and id, to tell apart two lists on one page. The filter
--- bar starts from these, or from what it was last set to in this browser.
---
--- This builds the frame, once; only the tree in it reads the index, so when
--- tasks change SilverBullet updates the rows and leaves the rest alone.
-function tl.focus(opts)
-  opts = opts or {}
+-- The frame of a Focus list: title, filter bar, and the tree. Only the tree
+-- reads the index, so when tasks change SilverBullet updates its rows and
+-- leaves the rest alone. `opts` as for tl.focus.
+local function focusFrame(opts)
   local host = editor.getCurrentPage()
 
   -- the starting filter, in the filter bar's own encoding
@@ -3064,26 +3109,29 @@ function tl.focus(opts)
   local key = host .. "#" .. (opts.id or "")
   local remembered = storeGet("throughline.focus:" .. key)
 
-  tl.focusSeq = (tl.focusSeq or 0) + 1
+  -- a number of its own; kept, as another list can be built while this one waits
+  local n = (tl.focusSeq or 0) + 1
+  tl.focusSeq = n
   local list = {
     key = key,
-    scope = '.tl-focus[data-n="' .. tl.focusSeq .. '"]',
+    scope = '.tl-focus[data-n="' .. n .. '"]',
     defaults = defaults,
     filter = remembered and decodeFilter(remembered) or defaults,
+    refresh = "throughline:focus:" .. n, -- the event that loads the rows again
     count = dom.span { class = "tl-ptoolbar-count" },
     bar = dom.div { class = "tl-filterbar" },
     empty = dom.div { class = "tl-focus-empty tl-hide" },
     style = dom.style {},
   }
-  fillFilterBar(list, { projects = {}, tags = {}, folders = {} })
 
   -- the element of the row for `o`, one of focusRows' rows
   local function rowOf(o) return list.root.querySelector(".tl-task" .. attrSelector("data-path", o.name)) end
   local stateKey = "throughline.focus" .. (opts.id and ":" .. opts.id or "")
   foldByDefault(host, stateKey)
-  local tree = markdown.renderToDom(widget.new {
+  list.tree = markdown.renderToDom(widget.new {
     stateKey = stateKey,
     source = function() return focusRows(list) end,
+    refreshOn = { list.refresh },
     presentation = {
       mode = "tree",
       expandAll = true,
@@ -3118,16 +3166,19 @@ function tl.focus(opts)
     },
   })
 
+  local height = tl.focusHeights[key]
+  if height then list.tree.style.setProperty("--tl-tree-height", height .. "px") end
+
   list.root = dom.div {
     -- sb-lua-view: SilverBullet's own styles for a tree on a page
     class = "tl-focus sb-lua-view",
     ["data-key"] = key,
-    ["data-n"] = tostring(tl.focusSeq),
+    ["data-n"] = tostring(n),
     list.style,
     dom.div { class = "tl-ftoolbar", dom.span { class = "tl-ptoolbar-title", dom.text("Focus") }, list.count },
     list.bar,
     list.empty,
-    tree,
+    list.tree,
   }
   -- A press on a row's icon changes the state instead of opening the task.
   -- The tree has one click for the whole row, so this looks first.
@@ -3151,7 +3202,22 @@ function tl.focus(opts)
       el.title = el.scrollWidth > el.clientWidth and o.label or ""
     end
   end)
-  return widget.html(list.root)
+  return list.root
+end
+
+-- ${throughline.focus()}, or with a starting filter for this placement:
+-- ${throughline.focus { project = "Projects/Website", when = "week" }}
+-- Keys: project (a page, "this" for the page it is on, or "none"), state (a
+-- state like "DOING"), category (e.g. "held"), when (overdue, today, week,
+-- month, undated), tag, source (a top-level folder, "/", "task-pages" or
+-- "other-pages"), and id, to tell apart two lists on one page. The filter
+-- bar starts from these, or from what it was last set to in this browser.
+--
+-- The result is a content widget: SilverBullet runs the function each time the
+-- list comes on screen. A plain element would not do, since SilverBullet
+-- keeps it when the list scrolls out of view but takes the tree in it down.
+function tl.focus(opts)
+  return widget.new { content = function() return focusFrame(opts or {}) end }
 end
 
 ---------------------------------------------------------------------------
@@ -4204,7 +4270,7 @@ tl._test = {
   blockAt = blockAt, subtaskBlocks = subtaskBlocks,
   byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,
   showsClosed = showsClosed,
-  facetsOf = facetsOf, filterCounts = filterCounts, filterCss = filterCss,
+  facetsOf = facetsOf, facetIndex = facetIndex, filterCounts = filterCounts, filterCss = filterCss,
   encodeFilter = encodeFilter, decodeFilter = decodeFilter,
-  facetClass = facetClass, focusRows = focusRows,
+  facetClass = facetClass, focusData = focusData,
 }
