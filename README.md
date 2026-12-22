@@ -442,7 +442,8 @@ node dev/smoke.mjs http://localhost:3000/ --load
 `--load` first writes `test-space/` and this checkout's `Throughline.md`
 (as `Library/tanekere/Throughline.md`) into that space over SilverBullet's
 `/.fs/` API, so point it at an empty space. Leave it out when the space is
-already loaded. `PLAYWRIGHT` (path to a playwright or playwright-core module)
+already loaded. The test changes the state of `Tasks/about-page` and puts it
+back. `PLAYWRIGHT` (path to a playwright or playwright-core module)
 and `CHROME` (a Chrome executable) override where they are found.
 
 To release a version:

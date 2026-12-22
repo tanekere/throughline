@@ -127,7 +127,7 @@ one of its dropdowns, or on a section, which folds or unfolds it. Then:
 | Key | Does |
 | --- | --- |
 | Tab / Shift+Tab | next or previous row, section or ⋯ button |
-| Enter | opens the task; on a section, folds or unfolds it |
+| Enter | opens the task; on a link in a title, follows the link; on a section, folds or unfolds it |
 | Left / Right | folds or unfolds a section |
 | Shift+F10 | the row's menu: Change state…, Open |
 

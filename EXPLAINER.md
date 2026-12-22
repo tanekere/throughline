@@ -403,11 +403,11 @@ The Focus list shows every open task in your space, sorted into sections: Overdu
 
 The rows, sections, folding, ⋯ menu and keyboard handling are SilverBullet's own: a `widget.new` with `presentation.mode = "tree"`. Throughline gives it the rows and adds the header, the filter bar and the look. The projects overview is not built this way, because a tree row has no room for a project's stats sheet.
 
-[`tl.focus`](throughline.lua#L3226) returns a widget whose `content` is [`focusFrame`](throughline.lua#L3105), so the list is built again each time it comes on screen; SilverBullet stops the tree when it scrolls away. `focusFrame` starts from the widget's options, and `project = "this"` means the page the list sits on. It also reads any filter this browser remembers for that page and id. The next section covers the filter.
+[`tl.focus`](throughline.lua#L3267) returns a widget whose `content` is [`focusFrame`](throughline.lua#L3142), so the list is built again each time it comes on screen; SilverBullet stops the tree when it scrolls away. `focusFrame` starts from the widget's options, and `project = "this"` means the page the list sits on. It also reads any filter this browser remembers for that page and id. The next section covers the filter.
 
-[`focusTasks`](throughline.lua#L1855) collects the tasks. It reads every task in the index, then drops tasks on `Library/` pages and closed tasks. A task on a task page stays only when it is the page's source task or has a date, so undated subtasks stay off the list. It also returns `sourceOf`, a map from each task page to its source task.
+[`focusTasks`](throughline.lua#L2505) collects the tasks. It reads every task in the index, then drops tasks on `Library/` pages and closed tasks. A task on a task page stays only when it is the page's source task or has a date, so undated subtasks stay off the list. It also returns `sourceOf`, a map from each task page to its source task.
 
-[`focusSection`](throughline.lua#L1839) picks the one section a task belongs to. It checks in this order:
+[`focusSection`](throughline.lua#L2487) picks the one section a task belongs to. It checks in this order:
 
 1. Overdue, when the due date is before today. A scheduled date is when work can start, so a passed one does not make a task overdue.
 2. Doing, when the task's category is `active`.
@@ -417,36 +417,36 @@ The rows, sections, folding, ⋯ menu and keyboard handling are SilverBullet's o
 6. Backlog, when the category is `backlog`.
 7. Later, for everything else.
 
-Dates come before the category check at step 6, so a backlog task that is due still appears. The section list and its labels are in [`focusSections`](throughline.lua#L1822). Backlog and Later start folded: [`foldByDefault`](throughline.lua#L3090) writes that into SilverBullet's own store for the page once, and SilverBullet remembers every fold after it. [`earliest`](throughline.lua#L1832) returns the earlier of two optional dates. It is how a task gets one date from its due and scheduled fields.
+Dates come before the category check at step 6, so a backlog task that is due still appears. The section list and its labels are in [`focusSections`](throughline.lua#L2467). Backlog and Later start folded: [`foldByDefault`](throughline.lua#L3127) writes that into SilverBullet's own store for the page once, and SilverBullet remembers every fold after it. [`earliest`](throughline.lua#L2477) returns the earlier of two optional dates. It is how a task gets one date from its due and scheduled fields.
 
-[`focusProjectOf`](throughline.lua#L2165) names the project a row belongs to. It takes the first project the task links to. If there is none, it takes the project page the task sits on. For a subtask on a task page, it takes the project that the page's source task links to.
+[`focusProjectOf`](throughline.lua#L2864) names the project a row belongs to. It takes the first project the task links to. If there is none, it takes the project page the task sits on. For a subtask on a task page, it takes the project that the page's source task links to.
 
-[`focusData`](throughline.lua#L2974) makes the rows. Each has a title, chips for the project, for the page the task is on, and for the dates, and a list of classes: one for the state, which the stylesheet turns into the icon, and one for each thing the filter can match. A task page's own task gets no page chip. Inside each section it sorts in three steps. Active tasks come first. Then the earlier date comes first, with undated tasks last. Then the plain task name decides. A section with no task gets no row.
+[`focusData`](throughline.lua#L3010) makes the rows. Each has a title, chips for the project, for the page the task is on, and for the dates, and a list of classes: one for the state, which the stylesheet turns into the icon, and one for each thing the filter can match. A task page's own task gets no page chip. A title with Markdown in it is also passed as Markdown, by [`titleMarkdown`](throughline.lua#L2985), and SilverBullet formats it; a plain title skips that work. Inside each section it sorts in three steps. Active tasks come first. Then the earlier date comes first, with undated tasks last. Then the plain task name decides. A section with no task gets no row.
 
-[`focusRows`](throughline.lua#L3051) hands the rows to the tree. SilverBullet calls it when the list appears and again when a task it read changes, and then changes only the rows that differ. A list that has just appeared gets the rows of the last list drawn and asks for fresh ones at once, so it does not wait for the index.
+[`focusRows`](throughline.lua#L3088) hands the rows to the tree. SilverBullet calls it when the list appears and again when a task it read changes, and then changes only the rows that differ. A list that has just appeared gets the rows of the last list drawn and asks for fresh ones, which arrive about half a second later, so it does not wait for the index.
 
 The tree has one click for a whole row. A listener on the list looks at each click first, and a click on an icon goes to [`tl.pickRowState`](throughline.lua#L2611) instead. A click on a row opens the task page for a source task, and the task's line for any other task.
 
-Changing a state works in place. For a task page's own task, [`tl.pickRowState`](throughline.lua#L1941) opens the task panel under the icon; opened from the keyboard, the panel's current state gets focus, and Escape gives it back to the row. For any other task it opens the state picker and calls [`tl.setTaskStateAt`](throughline.lua#L1895) with the position from the index. On success, the row's icon changes at once, and a notification offers Undo when the task is on another page. SilverBullet updates the list once it has indexed the change, and the row moves to its new section.
+Changing a state works in place. For a task page's own task, [`tl.pickRowState`](throughline.lua#L2611) opens the task panel under the icon; opened from the keyboard, the panel's current state gets focus, and Escape gives it back to the row. For any other task it opens the state picker and calls [`tl.setTaskStateAt`](throughline.lua#L2551) with the position from the index. On success, the row's icon changes at once, and a notification offers Undo when the task is on another page. SilverBullet updates the list once it has indexed the change, and the row moves to its new section.
 
-[`tl.setTaskStateAt`](throughline.lua#L1895) checks the position first. The index can give a stale position after an earlier line on the page changes length. The check passes when the line at that position is a task line whose text contains the first 30 characters of the task's name. When the check fails, the function scans the page for the first task line that contains those characters. If it finds none, it returns `nil` and the reason, which the caller shows. Otherwise it writes the new state with SilverBullet's `object.update`, as `tl.setTaskPageState` does, and returns the state the task had.
+[`tl.setTaskStateAt`](throughline.lua#L2551) checks the position first. The index can give a stale position after an earlier line on the page changes length. The check passes when the line at that position is a task line whose text contains the first 30 characters of the task's name. When the check fails, the function scans the page for the first task line that contains those characters. If it finds none, it returns `nil` and the reason, which the caller shows. Otherwise it writes the new state with SilverBullet's `object.update`, as `tl.setTaskPageState` does, and returns the state the task had.
 
 The styling for the list is in the [`Focus list`](Throughline.md?plain=1#L3952) CSS block.
 
 | Piece | Code |
 | --- | --- |
-| Section keys and labels | [`focusSections`](throughline.lua#L1822) |
-| Earlier of two optional dates | [`earliest`](throughline.lua#L1832) |
-| Section for one task | [`focusSection`](throughline.lua#L1839) |
-| Open tasks and their source map | [`focusTasks`](throughline.lua#L1855) |
-| Project a row belongs to | [`focusProjectOf`](throughline.lua#L2165) |
-| The rows, sorted into sections | [`focusData`](throughline.lua#L2974) |
-| Rows for the tree | [`focusRows`](throughline.lua#L3051) |
-| Later and Backlog start folded | [`foldByDefault`](throughline.lua#L3090) |
-| The list: header, filter bar, tree, clicks | [`focusFrame`](throughline.lua#L3105) |
-| The widget | [`tl.focus`](throughline.lua#L3226) |
-| Icon click: task panel, or state picker and row update | [`tl.pickRowState`](throughline.lua#L1941) |
-| Write a state, re-checking the line | [`tl.setTaskStateAt`](throughline.lua#L1895) |
+| Section keys and labels | [`focusSections`](throughline.lua#L2467) |
+| Earlier of two optional dates | [`earliest`](throughline.lua#L2477) |
+| Section for one task | [`focusSection`](throughline.lua#L2487) |
+| Open tasks and their source map | [`focusTasks`](throughline.lua#L2505) |
+| Project a row belongs to | [`focusProjectOf`](throughline.lua#L2864) |
+| The rows, sorted into sections | [`focusData`](throughline.lua#L3010) |
+| Rows for the tree | [`focusRows`](throughline.lua#L3088) |
+| Later and Backlog start folded | [`foldByDefault`](throughline.lua#L3127) |
+| The list: header, filter bar, tree, clicks | [`focusFrame`](throughline.lua#L3142) |
+| The widget | [`tl.focus`](throughline.lua#L3267) |
+| Icon click: task panel, or state picker and row update | [`tl.pickRowState`](throughline.lua#L2611) |
+| Write a state, re-checking the line | [`tl.setTaskStateAt`](throughline.lua#L2551) |
 | Focus list styles | [`Focus list`](Throughline.md?plain=1#L3952) |
 
 ## Focus filters
@@ -457,36 +457,36 @@ The bar above the Focus list has five dropdowns and a Reset button: project, sta
 
 ### How it works
 
-[`focusFilters`](throughline.lua#L2889) builds the bar from what the list holds. The project dropdown offers the projects in use, a starting project even if no open task has it, and "No project". The state dropdown offers the open states, grouped with the categories. The when dropdown has fixed choices. The tag and folder dropdowns offer only tags and folders in use. [`sortedKeys`](throughline.lua#L2263) gives those sets in alphabetical order. Each dropdown comes from [`filterSelect`](throughline.lua#L2136). Its `onchange` calls `applyFilter` and asks it to remember the choice.
+[`focusFilters`](throughline.lua#L2889) builds the bar from what the list holds. The project dropdown offers the projects in use, a starting project even if no open task has it, and "No project". The state dropdown offers the open states, grouped with the categories. The when dropdown has fixed choices. The tag and folder dropdowns offer only tags and folders in use. [`sortedKeys`](throughline.lua#L2877) gives those sets in alphabetical order. Each dropdown comes from [`filterSelect`](throughline.lua#L2838). Its `onchange` calls `applyFilter` and asks it to remember the choice.
 
-A filter is a table with five keys, listed in [`filterKeys`](throughline.lua#L1962). [`encodeFilter`](throughline.lua#L1964) writes it as `key=value` lines. [`decodeFilter`](throughline.lua#L1970) reads those lines back and drops empty values. The widget stores its starting filter in this form, and the browser stores the remembered one in this form.
+A filter is a table with five keys, listed in [`filterKeys`](throughline.lua#L2637). [`encodeFilter`](throughline.lua#L2639) writes it as `key=value` lines. [`decodeFilter`](throughline.lua#L2645) reads those lines back and drops empty values. The widget stores its starting filter in this form, and the browser stores the remembered one in this form.
 
-The state dropdown uses a prefix. `s:DOING` matches one state, and `c:held` matches a category. The when dropdown matches words. [`whenTokens`](throughline.lua#L1880) gives each row the words it qualifies for: `overdue` (the due date has passed), `today` (due today, or scheduled today or earlier, as in the Today section), `week` (within 7 days), `month` (within 30 days), or `undated`. A task due tomorrow gets both `week` and `month`. For the source key, the folder comes from [`folderOf`](throughline.lua#L1872), which returns the top-level folder of a page, or an empty string at the top level.
+The state dropdown uses a prefix. `s:DOING` matches one state, and `c:held` matches a category. The when dropdown matches words. [`whenTokens`](throughline.lua#L2533) gives each row the words it qualifies for: `overdue` (the due date has passed), `today` (due today, or scheduled today or earlier, as in the Today section), `week` (within 7 days), `month` (within 30 days), or `undated`. A task due tomorrow gets both `week` and `month`. For the source key, the folder comes from [`folderOf`](throughline.lua#L2524), which returns the top-level folder of a page, or an empty string at the top level.
 
 [`facetsOf`](throughline.lua#L2657) lists everything a task can be matched on, as `key=value` strings in the filter's own words, and [`facetClass`](throughline.lua#L2675) gives each string a short class name. The rows carry those classes. [`applyFilter`](throughline.lua#L2743) then filters by writing one small style sheet, from [`filterCss`](throughline.lua#L2724): hide every row without all the wanted classes, hide sections with no row left, and show each section's count. Rows are neither rebuilt nor looped over. The numbers come from [`filterCounts`](throughline.lua#L2700), which counts tasks rather than rows, because the rows of a folded section are not on the page. When nothing is left, the list says "Nothing matches". When asked to remember, `applyFilter` stores the filter for this list.
 
 Reset goes back to the starting filter and clears the stored one.
 
-The remembered filter lives under the key `throughline.focus:` followed by the list's key. The list's key is the page name, then `#`, then the `id` option. Each page and each id keeps its own filter. [`storeGet`](throughline.lua#L171) and [`storeSet`](throughline.lua#L176) wrap the browser's client store in `pcall`. If the store fails, reading gives `nil` and writing does nothing. The filter is then simply not remembered.
+The remembered filter lives under the key `throughline.focus:` followed by the list's key. The list's key is the page name, then `#`, then the `id` option. Each page and each id keeps its own filter. [`storeGet`](throughline.lua#L205) and [`storeSet`](throughline.lua#L210) wrap the browser's client store in `pcall`. If the store fails, reading gives `nil` and writing does nothing. The filter is then simply not remembered.
 
 The filter bar is drawn when the rows arrive, and again only when a project, tag or folder comes into use or goes out of use, but not while one of its dropdowns has focus. A chosen or starting value that no open task has stays in its dropdown.
 
 | Piece | Code |
 | --- | --- |
-| Filter keys | [`filterKeys`](throughline.lua#L1962) |
-| Filter table to text | [`encodeFilter`](throughline.lua#L1964) |
-| Text to filter table | [`decodeFilter`](throughline.lua#L1970) |
-| Date words for a row | [`whenTokens`](throughline.lua#L1880) |
-| Top-level folder of a page | [`folderOf`](throughline.lua#L1872) |
+| Filter keys | [`filterKeys`](throughline.lua#L2637) |
+| Filter table to text | [`encodeFilter`](throughline.lua#L2639) |
+| Text to filter table | [`decodeFilter`](throughline.lua#L2645) |
+| Date words for a row | [`whenTokens`](throughline.lua#L2533) |
+| Top-level folder of a page | [`folderOf`](throughline.lua#L2524) |
 | What a task can be matched on | [`facetsOf`](throughline.lua#L2657) |
 | Tasks left by a filter, per section | [`filterCounts`](throughline.lua#L2700) |
 | The filter as a style sheet | [`filterCss`](throughline.lua#L2724) |
 | Apply a filter to the list | [`applyFilter`](throughline.lua#L2743) |
-| One dropdown | [`filterSelect`](throughline.lua#L2136) |
-| Sorted keys of a set | [`sortedKeys`](throughline.lua#L2263) |
+| One dropdown | [`filterSelect`](throughline.lua#L2838) |
+| Sorted keys of a set | [`sortedKeys`](throughline.lua#L2877) |
 | The whole filter bar | [`focusFilters`](throughline.lua#L2889) |
-| Read from the browser store | [`storeGet`](throughline.lua#L171) |
-| Write to the browser store | [`storeSet`](throughline.lua#L176) |
+| Read from the browser store | [`storeGet`](throughline.lua#L205) |
+| Write to the browser store | [`storeSet`](throughline.lua#L210) |
 
 ## The keyboard
 

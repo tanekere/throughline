@@ -109,6 +109,31 @@ return function(t)
     eq(string.find(fn.filterCss("#l", {}, { doing = 2 }), ".tl-task:not", 1, true), nil)
   end)
 
+  test("titleMarkdown: nil for a plain title, Markdown for one with markup", function()
+    local function md(title)
+      local m = fn.titleMarkdown(title)
+      return m and (string.gsub(m.text, "\226\128\139", "|"))
+    end
+    -- plain titles stay labels, also when they start like a list or heading
+    eq(md("call the bank, 1. first # x (now) & then"), nil)
+    eq(md("**urgent** call"), "**urgent** call")
+    eq(md("an _old_ *idea*"), "an _old_ *idea*")
+    eq(md("see https://example.org/b soon"), "see https://example.org/b soon")
+    -- "|" is the zero-width space that keeps a space out of what follows it
+    eq(md("fix the `tl.sources` query"), "fix the |`tl.sources` query")
+    eq(md("read [the docs](https://example.org/a) first"), "read |[the docs](https://example.org/a) first")
+    eq(md("a ~~b~~ ==c=="), "a |~~b~~ |==c==")
+    -- not markup: brackets without a link, a Lua expression, a line's start
+    eq(md("a [b] [c][d] *e*"), "a \\[b\\] \\[c\\]\\[d\\] *e*")
+    eq(md("${1+1} *x*"), "\\${1+1} *x*")
+    eq(md("1. first *x*"), "1\\. first *x*")
+    eq(md("# not a *heading*"), "\\# not a *heading*")
+    eq(md("- a *dash*"), "\\- a *dash*")
+    -- nothing is escaped inside code
+    eq(md("use `t[1]` and `${x}` [y]"), "use |`t[1]` and |`${x}` \\[y\\]")
+    eq(md("unclosed `tick [z]"), "unclosed `tick \\[z\\]")
+  end)
+
   test("a filter survives being stored as text", function()
     local f = { project = "Projects/a = b", state = "s: ", when = "week" }
     eq(fn.decodeFilter(fn.encodeFilter(f)), f)

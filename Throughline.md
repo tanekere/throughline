@@ -3056,6 +3056,42 @@ fillFilterBar = function(list)
   list.bar.replaceChildren(table.unpack(focusFilters(list, list.used)))
 end
 
+-- Get a piece of a title without code spans ready for titleMarkdown.
+local function escapeTitle(s)
+  -- [x] without a link after it, and ${...}, are text
+  s = string.gsub(s, "%[([^%[%]]*)%](%(?)", function(inside, paren)
+    if paren == "" then return "\\[" .. inside .. "\\]" end
+  end)
+  s = string.gsub(s, "%${", "\\${")
+  -- SilverBullet moves a space before a link into the link, where it is
+  -- underlined; a zero-width space after it keeps it out
+  s = string.gsub(s, " (%[[^%]]*%]%()", " \u{200B}%1")
+  s = string.gsub(s, " (~~%S)", " \u{200B}%1")
+  return (string.gsub(s, " (==%S)", " \u{200B}%1"))
+end
+
+-- The title of a task as Markdown for a Focus row, or nil when it has no
+-- markup and the plain label will do. That is faster: SilverBullet parses
+-- only the titles that get one. A title is one line of text, so what would
+-- start a heading, list or quote is escaped; SilverBullet leaves those out.
+-- `page`, where the task is, is what a relative link in it starts from.
+local function titleMarkdown(title, page)
+  if not string.find(title, "[%*_`~=%[<\\]") and not string.find(title, "://", 1, true) then return nil end
+  local text = string.gsub(title, "^(%d+)([%.%)] )", "%1\\%2")
+  text = string.gsub(text, "^([#>%+%-%*]+ )", "\\%1")
+  -- escape around code spans, not in them
+  local out, from = "", 1
+  while true do
+    local a, b = string.find(text, "`[^`]+`", from)
+    if not a then break end
+    out = out .. escapeTitle(string.sub(text, from, a - 1))
+    if string.sub(out, -1) == " " then out = out .. "\u{200B}" end
+    out = out .. string.sub(text, a, b)
+    from = b + 1
+  end
+  return { text = out .. escapeTitle(string.sub(text, from)), sourcePage = page, maxChars = 2000 }
+end
+
 -- Every open task as rows for SilverBullet's tree: a folder row per
 -- section, and under it a row per task, its chips, and in `cls` the classes
 -- for its state and for each thing it can be filtered on. The tree reads the
@@ -3121,7 +3157,7 @@ local function focusData()
       if blocked then table.insert(chips, blocked) end
       local row = {
         name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.ref),
-        label = t._title, cls = cls, chips = chips,
+        label = t._title, title = titleMarkdown(t._title, t.page), cls = cls, chips = chips,
         page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
       }
       table.insert(rows, row)
@@ -3139,8 +3175,9 @@ end
 -- The rows for the tree of Focus list `list`; SilverBullet asks for them when
 -- the list appears and again when the tasks they were made from change. A
 -- list that appears starts with the rows of the last one, on this page or
--- another, and asks to be loaded again at once: working them out is most of
--- the time a list takes to appear, and they have rarely changed.
+-- another, and asks to be loaded again, which SilverBullet does about half a
+-- second later: working them out is most of the time a list takes to appear,
+-- and they have rarely changed.
 local function focusRows(list)
   local data
   if not list.index and tl.focusLast then
@@ -3238,7 +3275,7 @@ local function focusFrame(opts)
       foldersFirst = false,
       hierarchy = { field = "name", separator = "\t" },
       -- the icon is drawn by the stylesheet, from the row's state class
-      row = { label = "label", cssClass = "cls", icon = "", decorations = function(o) return o.chips end },
+      row = { label = "label", summary = "title", cssClass = "cls", icon = "", decorations = function(o) return o.chips end },
     },
     -- a task page opens at the top; any other task at its line
     onSelect = function(o)
@@ -3289,6 +3326,10 @@ local function focusFrame(opts)
     local row = icon.parentElement
     local o = list.rows[row.getAttribute("data-path")]
     if o then tl.pickRowState(o, row, icon) end
+  end, true)
+  -- Enter on a link in a title follows the link; the tree would open the task
+  list.root.addEventListener("keydown", function(e)
+    if e.key == "Enter" and e.target.closest(".tl-task a[href]") then e.stopPropagation() end
   end, true)
   -- Tooltips the tree has no option for, set when the pointer gets there:
   -- the state on the icon, and the whole title of a shortened row.
@@ -4372,7 +4413,7 @@ tl._test = {
   showsClosed = showsClosed,
   facetsOf = facetsOf, facetIndex = facetIndex, filterCounts = filterCounts, filterCss = filterCss,
   encodeFilter = encodeFilter, decodeFilter = decodeFilter,
-  facetClass = facetClass, focusData = focusData,
+  facetClass = facetClass, titleMarkdown = titleMarkdown, focusData = focusData,
 }
 ```
 
@@ -5183,6 +5224,15 @@ html[data-sb-scheme="dark"] {
 /* the ⋯ menu keeps a narrow column at the right edge */
 #sb-main .tl-focus .tl-task > .sb-row-actions { margin: 0 0 0 -6px; }
 .tl-focus .tl-row-closed > .sb-nav-primary { text-decoration: line-through; color: var(--tl-muted); }
+/* ==text== in a title: the look of SilverBullet's highlight on a page, not
+   that of a search match */
+.tl-focus .tl-task > .sb-nav-primary mark {
+  background-color: var(--editor-highlight-background-color);
+  color: inherit;
+  font-weight: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
 .tl-pchip::before {
   content: "";
   display: inline-block;

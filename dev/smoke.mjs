@@ -1,6 +1,6 @@
 // Browser smoke test: open the test space in a real SilverBullet and check
 // that the widgets render, with the counts test-space/ should give, and no
-// Lua errors.
+// Lua errors. Then change a task from its row in Focus and put it back.
 //
 //   node dev/smoke.mjs <base-url> [--load]
 //
@@ -106,6 +106,40 @@ async function check(page, name, expect, ms) {
   return { ok: false, snap };
 }
 
+// Changes "write the about page" from its row in Focus and puts it back, on
+// the index page as the checks above left it. Focus gets its rows and its one
+// click handler through SilverBullet's list, which no unit test reaches.
+const focusSteps = [
+  ['a click on a row\'s icon opens the task panel', async page => {
+    await page.locator('.tl-task', { hasText: 'write the about page' }).locator('.sb-nav-icon').click();
+    await page.locator('.tl-pop').waitFor({ timeout: 5000 });
+  }],
+  ['the row moves to Doing after a state change', async page => {
+    await page.locator('.tl-pop-state[data-state="DOING"]').click();
+    await focusRowIn(page, 'doing');
+  }],
+  // changed while no Focus list is on the page: the list first shows the rows
+  // it had, then has to load them again
+  ['a list that comes back shows a change made elsewhere', async page => {
+    await goTo(page, 'Projects/Website', '.tl-board');
+    await page.evaluate(async () => {
+      const call = (name, ...a) => client.clientSystem.localSyscall(name, a);
+      const text = await call('space.readPage', 'Tasks/about-page');
+      if (!text.includes('- [DOING] ')) throw new Error('the state was not written');
+      await call('space.writePage', 'Tasks/about-page', text.replace('- [DOING] ', '- [ ] '));
+    });
+    await page.waitForTimeout(2000);
+    await goTo(page, 'index', '.tl-focus .tl-task');
+    await focusRowIn(page, 'today');
+  }],
+];
+const focusRowIn = (page, section) =>
+  page.locator(`.tl-task[data-path^="${section}"]`, { hasText: 'write the about page' }).waitFor({ timeout: 8000 });
+async function goTo(page, name, selector) {
+  await page.evaluate(path => { void client.navigate({ path }); }, name + '.md');
+  await page.locator(selector).first().waitFor({ timeout: 10000 });
+}
+
 if (args.includes('--load')) await loadSpace();
 
 const { chromium } = await playwright();
@@ -129,9 +163,20 @@ try {
       for (const e of (snap && snap.errors) || []) console.log(`  lua error: ${e}`);
     }
   }
+  const index = await check(page, 'index', checks[0].expect, 20000);
+  for (const [name, run] of index.ok ? focusSteps : []) {
+    try {
+      await run(page);
+      console.log(`ok   Focus: ${name}`);
+    } catch (e) {
+      failed++;
+      console.log(`FAIL Focus: ${name}\n  ${String(e).split('\n')[0]}`);
+      break;
+    }
+  }
   for (const e of pageErrors) console.log(`  page error: ${e}`);
 } finally {
   await browser.close();
 }
-console.log(failed ? `${failed} of ${checks.length} pages failed` : `${checks.length} pages ok`);
+console.log(failed ? `${failed} checks failed` : `${checks.length} pages and ${focusSteps.length} Focus steps ok`);
 process.exit(failed ? 1 : 0);
