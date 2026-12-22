@@ -7,8 +7,8 @@ nothing else: if typing does a job well, there is no shortcut for it.
 ## The idea in one minute
 
 - A task is a line of text: `- [DOING] write the brief [due: 2026-11-01]`.
-- The board and the Focus list are views for the mouse. Change the text and
-  they follow.
+- The board and the Focus list are views of that text. Change the text and
+  they follow. The board is for the mouse; Focus rows also take keys.
 - A projection, `- [[Tasks/x|title]]`, is a link to a task page. To edit that
   task, open it.
 
@@ -119,6 +119,18 @@ pickers come back for the next filter, so you can set several. Escape when
 done. Reset goes back to the list's starting filter. The Focus list must be on
 screen; with two on one page, the command asks which.
 
+## Focus list rows
+
+Tab in the page's text indents, so get into the list with a click first: on
+one of its dropdowns, or on a section, which folds or unfolds it. Then:
+
+| Key | Does |
+| --- | --- |
+| Tab / Shift+Tab | next or previous row, section or ⋯ button |
+| Enter | opens the task; on a link in a title, follows the link; on a section, folds or unfolds it |
+| Left / Right | folds or unfolds a section |
+| Shift+F10 | the row's menu: Change state…, Open |
+
 ## Delete a task page
 
 Palette, then "Throughline: Delete task page", on the task page or with the
@@ -154,5 +166,5 @@ own undo, for the page you are on.
 - Tab indents. It does not move between buttons.
 - Enter on a projection starts a new list item. Use `Ctrl+.` then `o` to open
   it.
-- The board, the projects overview and the Focus rows are for the mouse.
-  Everything they change is text you can edit instead.
+- The board and the projects overview are for the mouse. Everything they
+  change is text you can edit instead.

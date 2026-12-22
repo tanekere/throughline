@@ -279,7 +279,9 @@ Every open task in your space, in the order you would want to work through it:
 A task goes in the first section that fits. Inside a section, active tasks come
 first, then the earliest date. Click a row's icon to edit the task, with the
 same panel as a projection's icon (a task on another kind of page gets a state
-picker), and its text to open it. The list includes each task page's task, every task on other
+picker), and the row to open it. Focus uses SilverBullet's own list widget, so
+its rows also work from the keyboard (see [KEYBOARD.md](KEYBOARD.md)) and have
+a ⋯ menu. The browser remembers which sections you folded on each page. The list includes each task page's task, every task on other
 pages, and dated subtasks on task pages. Pages under `Library/` are left out.
 
 The bar above the list filters by project, state or category, date, tag, and
@@ -440,7 +442,8 @@ node dev/smoke.mjs http://localhost:3000/ --load
 `--load` first writes `test-space/` and this checkout's `Throughline.md`
 (as `Library/tanekere/Throughline.md`) into that space over SilverBullet's
 `/.fs/` API, so point it at an empty space. Leave it out when the space is
-already loaded. `PLAYWRIGHT` (path to a playwright or playwright-core module)
+already loaded. The test changes the state of `Tasks/about-page` and puts it
+back. `PLAYWRIGHT` (path to a playwright or playwright-core module)
 and `CHROME` (a Chrome executable) override where they are found.
 
 To release a version:

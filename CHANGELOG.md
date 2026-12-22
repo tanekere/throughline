@@ -15,6 +15,21 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   colours stay Throughline's own, and small text is easier to read (#57).
 - Removed: the Theme setting, `throughline.theme`. A `config.set` for it left
   in `Library/Config` does nothing and can be deleted (#57).
+- Changed: Focus uses SilverBullet's own list widget. It looks the same and
+  is faster on a large space. New: the whole row opens the task, rows work
+  from the keyboard, each has a ⋯ menu, and folded sections stay folded over
+  a reload, per page and browser. The icon and the title are no longer
+  separate Tab stops. A starting filter that no task matches now stays set and
+  shows an empty list; before, it was dropped without a word. Titles keep
+  their Markdown, on one line: a title starting with `#`, `>` or `-` no
+  longer becomes a heading, quote or list. HTML tags and `${...}` in a title
+  show as written, and an image shows as its description. A link in a title
+  opens in a new tab without also opening the task (#40).
+- Fixed: on SilverBullet 3 the board was held inside the text column, so an
+  open card's form was unreadable. The board is as wide as the editor again,
+  up to 1200 px, and in a narrow card each field goes under its label (#40).
+- Fixed: a project name with Markdown characters, such as `*`, shows as
+  written in the overview, where it was formatted before (#40).
 - Fixed: a board could fail its first draw after a cold start with "attempt
   to get length of a nil value" and then draw itself again (#60).
 - Fixed: short vertical bars before and after the board and the overview
