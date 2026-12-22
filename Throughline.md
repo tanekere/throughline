@@ -736,13 +736,14 @@ end
 -- `project`, with states just written by Throughline already applied. Inside
 -- query[[...]] a bare name resolves to the object's own field first, so
 -- filtering by folder and project happens in Lua instead.
-function tl.sources(project)
+-- `all` is the result of index.tasks(), when the caller has it already.
+function tl.sources(project, all)
   local folder = tl.taskFolder()
   local first = {}
   -- task pages being deleted (see tl.deleteTaskPage); usually none
   local gone = next(tl.deleting) and tl.deleting or {}
-  for _, t in ipairs(query[[from index.tasks() where not _.parent]]) do
-    if startsWith(t.page, folder) and not gone[t.page] then
+  for _, t in ipairs(all or query[[from index.tasks() where not _.parent]]) do
+    if startsWith(t.page, folder) and not t.parent and not gone[t.page] then
       local seen = first[t.page]
       if not seen or t.pos < seen.pos then first[t.page] = t end
     end
@@ -896,6 +897,13 @@ local function taskProgress(progressAttr, subs)
   return math.floor(done * 100 / total + 0.5)
 end
 
+-- A chip { text =, cssClass =, title = } as an element. The form is
+-- SilverBullet's for the chips of a list row, so Focus hands its chips over
+-- as they are and the board draws the same ones with this.
+local function chipElement(c)
+  return dom.span { class = c.cssClass, title = c.title, dom.text(c.text) }
+end
+
 -- The small ring and percentage shown for a task's progress.
 local function progressChip(pct)
   return dom.span {
@@ -915,10 +923,10 @@ local function blockedChip(blocker)
   if not blocker then return nil end
   local st = tl.stateOf(blocker)
   local done = st and tl.isClosedState(st)
-  return dom.span {
-    class = done and "tl-chip tl-blocked tl-unblocked" or "tl-chip tl-blocked",
+  return {
+    cssClass = done and "tl-chip tl-blocked tl-unblocked" or "tl-chip tl-blocked",
     title = "Blocked by " .. blocker .. (done and " (finished)" or ""),
-    tl.titleOf(blocker),
+    text = tl.titleOf(blocker),
   }
 end
 
@@ -1172,7 +1180,7 @@ local function dateChips(t, now)
     if not closed and what == "due" and date < now then cls = cls .. " tl-overdue"
     elseif not closed and date == now then cls = cls .. " tl-today" end
     local text = date == now and "Today" or shortDate(date)
-    table.insert(chips, dom.span { class = cls, title = what .. " " .. date, text })
+    table.insert(chips, { cssClass = cls, title = what .. " " .. date, text = text })
   end
   chip(t.due, "due")
   chip(t.scheduled, "scheduled")
@@ -1206,11 +1214,11 @@ end
 -- is not among them: every card on a board belongs to the board's project.
 local function cardChips(t, now, subs)
   local chips = {}
-  for _, c in ipairs(dateChips(t, now)) do table.insert(chips, c) end
+  for _, c in ipairs(dateChips(t, now)) do table.insert(chips, chipElement(c)) end
   local pct = taskProgress(t.progress, subs)
   if pct then table.insert(chips, progressChip(pct)) end
   local blocked = blockedChip(t.blockedBy)
-  if blocked then table.insert(chips, blocked) end
+  if blocked then table.insert(chips, chipElement(blocked)) end
   return chips
 end
 
@@ -2534,8 +2542,12 @@ command.define { name = "Throughline: Set project status", run = function() thro
 -- Focus
 --
 -- Every open task in the space, sorted into fixed sections. The list is
--- built once with every row; the filter bar only hides and shows rows, using
--- the data- attributes each row carries.
+-- SilverBullet's own tree widget: it draws the rows, folds the sections and
+-- remembers the folds, moves through rows from the keyboard, and has the ⋯
+-- menu. Around it Throughline puts the title, the filter bar and the look.
+-- The tree always holds every open task; the filter bar only hides rows,
+-- with a style sheet over the classes each row carries, so changing a filter
+-- does not wait for the tree to load again.
 ---------------------------------------------------------------------------
 
 local focusSections = {
@@ -2573,17 +2585,20 @@ local function focusSection(t, now, horizon)
 end
 
 -- Every open task in the space: task-page sources, every task on other
--- pages, and dated subtasks on task pages. Library pages are left out.
+-- pages, and dated subtasks on task pages. Library pages are left out. The
+-- second result maps a task page to its own task, open or not; those tasks
+-- have the states Throughline just wrote (tl.sources).
 local function focusTasks()
   local folder = tl.taskFolder()
-  local sources, sourceOf = {}, {}
-  for _, t in ipairs(tl.sources(nil)) do sources[t.ref] = true; sourceOf[t.page] = t end
+  local all = query[[from index.tasks()]]
+  local sourceOf = {}
+  for _, t in ipairs(tl.sources(nil, all)) do sourceOf[t.page] = t end
   local out = {}
   local gone = next(tl.deleting) and tl.deleting or {}
-  for _, t in ipairs(query[[from index.tasks()]]) do
+  for _, t in ipairs(all) do
     if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
-      local onTaskPage = startsWith(t.page, folder)
-      if not onTaskPage or sources[t.ref] or t.due or t.scheduled then
+      local own = sourceOf[t.page]
+      if not startsWith(t.page, folder) or (own and own.ref == t.ref) or t.due or t.scheduled then
         table.insert(out, t)
       end
     end
@@ -2654,37 +2669,43 @@ function tl.setTaskStateAt(page, pos, name, state, expect)
   end)
 end
 
--- Show Focus row `row` in `state`: its icon, the attributes the filter uses,
--- and struck-through text once closed. The row stays in its section until
--- the next render.
+-- The states the stylesheet has an icon for, as shownState names them. A
+-- tree row carries its state as a class, tl-s-<state>, tl-s-other for any
+-- state that is not in this list.
+local ICON_STATES = { "todo", "done", "DOING", "WAITING", "BLOCKED", "CANCELLED", "BACKLOG" }
+
+local function stateClass(state)
+  local shown = shownState(state)
+  return "tl-s-" .. (contains(ICON_STATES, shown) and shown or "other")
+end
+
+-- Show tree row `row` in `state`: its icon, and struck-through text once
+-- closed. The row stays in its section until the tree loads again.
 local function markRow(row, state)
-  row.querySelector(".tl-icon").setAttribute("data-tl-state", shownState(state))
-  row.setAttribute("data-cat", tl.categoryOf(state))
-  row.setAttribute("data-state", state)
+  for _, s in ipairs(ICON_STATES) do row.classList.remove("tl-s-" .. s) end
+  row.classList.remove("tl-s-other")
+  row.classList.add(stateClass(state))
   if tl.isClosedState(state) then row.classList.add("tl-row-closed") else row.classList.remove("tl-row-closed") end
 end
 
--- A click on a Focus row's icon. A task page's task opens the task panel
--- under the icon, as a projection does. Any other task gets the state
--- picker: the state is written, the row updated in place, and a
--- notification offers to undo it when the task is on another page.
--- `keyboard`: opened with Enter or Space.
-function tl.pickRowState(el, keyboard)
-  local row = el.closest(".tl-row")
-  if not row then return end
-  local page = row.getAttribute("data-page")
-  if row.getAttribute("data-source") == "1" then
-    tl.openTaskPopover(page, el, keyboard)
+-- A click on a Focus row's icon, or Change state in its ⋯ menu. `o` is the
+-- task as focusRows describes it, `row` its element. A task page's task opens
+-- the task panel, as a projection does. Any other task gets the state picker:
+-- the state is written, the row updated in place, and a notification offers
+-- to undo it when the task is on another page. `anchor` is what the panel
+-- opens under; `keyboard`: focus goes to the panel, and back to the row.
+function tl.pickRowState(o, row, anchor, keyboard)
+  local page, pos, title = o.page, o.pos, o.label
+  if o.source then
+    tl.openTaskPopover(page, anchor, keyboard)
     return
   end
-  local title = row.getAttribute("data-title")
   local choice = pickState("State: " .. title)
   if not choice then return end
   local state = choice.state
-  local pos = tonumber(row.getAttribute("data-pos"))
   local old, why = tl.setTaskStateAt(page, pos, title, state)
-  if not old then return tl.failed(el, why) end
-  tl.clearFailed(el)
+  if not old then return tl.failed(row, why) end
+  tl.clearFailed(row)
   markRow(row, state)
   tl.refreshStates()
   if old ~= state and page ~= editor.getCurrentPage() then
@@ -2698,7 +2719,7 @@ function tl.pickRowState(el, keyboard)
 end
 
 -- A filter is a table { project =, state =, when =, tag =, source = }. It is
--- stored, and kept in the widget's data-defaults, as "key=value" lines.
+-- stored as "key=value" lines.
 local filterKeys = { "project", "state", "when", "tag", "source" }
 
 local function encodeFilter(f)
@@ -2715,96 +2736,105 @@ local function decodeFilter(s)
   return f
 end
 
--- whether a Focus row passes filter `f`
-local function rowMatches(row, f)
-  if f.project and f.project ~= "" then
-    local p = row.getAttribute("data-project") or ""
-    if f.project == "none" then
-      if p ~= "" then return false end
-    elseif p ~= f.project then return false end
-  end
-  if f.state and f.state ~= "" then
-    local kind, v = string.match(f.state, "^(%a):(.*)$")
-    if kind == "c" and row.getAttribute("data-cat") ~= v then return false end
-    if kind == "s" and row.getAttribute("data-state") ~= v then return false end
-  end
-  if f.when and f.when ~= "" then
-    local w = " " .. (row.getAttribute("data-when") or "") .. " "
-    if not string.find(w, " " .. f.when .. " ", 1, true) then return false end
-  end
-  if f.tag and f.tag ~= "" then
-    local tags = " " .. (row.getAttribute("data-tags") or "") .. " "
-    if not string.find(tags, " " .. f.tag .. " ", 1, true) then return false end
-  end
-  if f.source and f.source ~= "" then
-    if f.source == "task-pages" then
-      if row.getAttribute("data-taskpage") ~= "1" then return false end
-    elseif f.source == "other-pages" then
-      if row.getAttribute("data-taskpage") == "1" then return false end
-    else
-      local folder = row.getAttribute("data-folder") or ""
-      if f.source == "/" then
-        if folder ~= "" then return false end
-      elseif folder ~= f.source then return false end
-    end
-  end
-  return true
+-- What the filter bar can match task `t` on, as a list of "key=value"
+-- strings in the filter's own words. A task passes a filter when it has
+-- every pair of the filter. `t` has the _project and _date tl.focus works
+-- out; `folder` is the task folder, `now` and `ends` are as in whenTokens.
+local function facetsOf(t, now, ends, folder)
+  local top = folderOf(t.page)
+  local out = {
+    "project=" .. (t._project or "none"),
+    "state=s:" .. t.state,
+    "state=c:" .. tl.categoryOf(t.state),
+    "source=" .. (startsWith(t.page, folder) and "task-pages" or "other-pages"),
+    "source=" .. (top == "" and "/" or top),
+  }
+  for w in string.gmatch(whenTokens(t, now, ends), "%S+") do table.insert(out, "when=" .. w) end
+  for _, tag in ipairs(t.tags or {}) do table.insert(out, "tag=" .. tag) end
+  return out
 end
 
--- Read the filter bar of Focus list `root`, hide the rows and sections that
--- do not match, and update the counts. `remember` saves the filter for this
--- page in this browser.
-function tl.applyFocusFilter(root, remember)
+-- A class name for a facet: tl-f1, tl-f2, ... in the order they are first
+-- seen, the same until the tab reloads. Names of projects and tags can hold
+-- anything, so they are not made into class names themselves.
+tl.facetClasses = tl.facetClasses or { n = 0, of = {} }
+local function facetClass(facet)
+  local c = tl.facetClasses
+  if not c.of[facet] then
+    c.n = c.n + 1
+    c.of[facet] = "tl-f" .. c.n
+  end
+  return c.of[facet]
+end
+
+-- What filter `f` leaves of `tasks`, a list of { section =, facets = }: how
+-- many there are, and how many per section.
+local function filterCounts(tasks, f)
+  local want = {}
+  for _, k in ipairs(filterKeys) do
+    if f[k] and f[k] ~= "" then table.insert(want, k .. "=" .. f[k]) end
+  end
+  local total, by = 0, {}
+  for _, t in ipairs(tasks) do
+    local ok = true
+    for _, w in ipairs(want) do
+      if not contains(t.facets, w) then ok = false; break end
+    end
+    by[t.section] = (by[t.section] or 0) + (ok and 1 or 0)
+    if ok then total = total + 1 end
+  end
+  return total, by
+end
+
+-- The style sheet that shows filter `f` in the Focus list `scope` (a
+-- selector): it hides the rows without the filter's classes and the sections
+-- left empty, and writes each section's count after its name.
+local function filterCss(scope, f, by)
+  local need, css = "", {}
+  for _, k in ipairs(filterKeys) do
+    if f[k] and f[k] ~= "" then need = need .. "." .. facetClass(k .. "=" .. f[k]) end
+  end
+  if need ~= "" then table.insert(css, scope .. " .tl-task:not(" .. need .. ") { display: none; }") end
+  for _, s in ipairs(focusSections) do
+    local n = by[s.key]
+    if n == 0 then
+      table.insert(css, scope .. " .sb-treeitem:has(> .tl-sec-" .. s.key .. ") { display: none; }")
+    elseif n then
+      table.insert(css, scope .. " .tl-sec-" .. s.key .. ' .sb-nav-primary::after { content: "' .. n .. '"; }')
+    end
+  end
+  return table.concat(css, "\n")
+end
+
+-- Read the filter bar of Focus list `list` (see tl.focus) and show its rows
+-- through it. `remember` saves the filter for this page in this browser.
+local function applyFilter(list, remember)
   local f = {}
-  local selects = root.querySelectorAll(".tl-filter")
+  local selects = list.root.querySelectorAll(".tl-filter")
   for i = 0, selects.length - 1 do
     local s = selects.item(i)
     local v = s.value
-    if v ~= "" then f[s.getAttribute("data-key")] = v end
-    if v ~= "" then s.classList.add("tl-filter-on") else s.classList.remove("tl-filter-on") end
-  end
-  local shown = 0
-  local secs = root.querySelectorAll(".tl-fsection")
-  for i = 0, secs.length - 1 do
-    local sec = secs.item(i)
-    local rows = sec.querySelectorAll(".tl-row")
-    local n = 0
-    for j = 0, rows.length - 1 do
-      local r = rows.item(j)
-      if rowMatches(r, f) then r.classList.remove("tl-hide"); n = n + 1 else r.classList.add("tl-hide") end
+    if v ~= "" then
+      f[s.getAttribute("data-key")] = v
+      s.classList.add("tl-filter-on")
+    else
+      s.classList.remove("tl-filter-on")
     end
-    sec.querySelector(".tl-count").textContent = tostring(n)
-    if n == 0 then sec.classList.add("tl-hide") else sec.classList.remove("tl-hide") end
-    shown = shown + n
   end
-  local count = root.querySelector(".tl-ptoolbar-count")
-  if count then count.textContent = tostring(shown) end
-  local empty = root.querySelector(".tl-focus-empty")
-  if empty then
-    if shown == 0 then empty.classList.remove("tl-hide") else empty.classList.add("tl-hide") end
-  end
-  if remember then
-    storeSet("throughline.focus:" .. root.getAttribute("data-key"), encodeFilter(f))
-  end
-end
-
--- the Reset button: back to the placement's starting filter, forgetting the
--- remembered one
-function tl.resetFocusFilter(el)
-  local root = el.closest(".tl-focus")
-  local defaults = decodeFilter(root.getAttribute("data-defaults"))
-  local selects = root.querySelectorAll(".tl-filter")
-  for i = 0, selects.length - 1 do
-    local s = selects.item(i)
-    s.value = defaults[s.getAttribute("data-key")] or ""
-  end
-  storeSet("throughline.focus:" .. root.getAttribute("data-key"), nil)
-  tl.applyFocusFilter(root, false)
+  list.filter = f
+  if remember then storeSet("throughline.focus:" .. list.key, encodeFilter(f)) end
+  if not list.tasks then return end -- not loaded yet
+  local shown, by = filterCounts(list.tasks, f)
+  list.style.textContent = filterCss(list.scope, f, by)
+  list.count.textContent = tostring(shown)
+  list.empty.textContent = #list.tasks == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
+    or "Nothing matches. Clear a filter, or enjoy the quiet."
+  if shown == 0 then list.empty.classList.remove("tl-hide") else list.empty.classList.add("tl-hide") end
 end
 
 -- Throughline: Filter Focus, the filter bar from the keyboard. Pick a Focus
 -- list on screen, a filter, then one of that dropdown's own options; repeat
--- until Escape. The values and the remembered filter are the widget's own.
+-- until Escape. It works the widget's own dropdowns and Reset button.
 local FILTER_NAMES = { project = "Project", state = "State", when = "When", tag = "Tag", source = "Pages" }
 
 local function focusRoot(key)
@@ -2847,7 +2877,7 @@ function tl.filterFocus()
     local f = pick("Filter Focus by (Escape when done)", rows)
     if not f then return end
     if f.key == "" then
-      tl.resetFocusFilter(root)
+      root.querySelector(".tl-reset").click()
     else
       local s = root.querySelector(".tl-filter" .. attrSelector("data-key", f.key))
       local opts = {}
@@ -2863,7 +2893,7 @@ function tl.filterFocus()
       local v = pick(f.name, opts)
       if v then
         s.value = v.value
-        tl.applyFocusFilter(root, true)
+        s.dispatchEvent(js.new(js.window.Event, "change"))
       end
     end
   end
@@ -2871,30 +2901,27 @@ end
 
 command.define { name = "Throughline: Filter Focus", run = function() throughline.filterFocus() end }
 
--- One filter dropdown. `options` holds { value, label } entries or
--- { group, options } groups; `value` is the current choice.
-local function filterSelect(key, allLabel, options, value)
-  local opts = { dom.option { value = "", allLabel } }
+-- One filter dropdown of Focus list `list`. `options` holds { value, label }
+-- entries or { group, options } groups; `value` is the current choice.
+local function filterSelect(list, key, allLabel, options, value)
+  local function option(o)
+    return dom.option { value = o.value, selected = o.value == value and "selected" or nil, dom.text(o.label) }
+  end
+  local opts = { dom.option { value = "", dom.text(allLabel) } }
   for _, o in ipairs(options) do
     if o.group then
       local inner = {}
-      for _, g in ipairs(o.options) do
-        local x = { value = g.value, g.label }
-        if g.value == value then x.selected = "selected" end
-        table.insert(inner, dom.option(x))
-      end
+      for _, g in ipairs(o.options) do table.insert(inner, option(g)) end
       table.insert(opts, dom.optgroup { label = o.group, table.unpack(inner) })
     else
-      local x = { value = o.value, o.label }
-      if o.value == value then x.selected = "selected" end
-      table.insert(opts, dom.option(x))
+      table.insert(opts, option(o))
     end
   end
   return dom.select {
     class = value and value ~= "" and "tl-filter tl-filter-on" or "tl-filter",
     ["data-key"] = key,
     ["aria-label"] = "Filter by " .. string.lower(FILTER_NAMES[key] or key),
-    onchange = function(e) tl.applyFocusFilter(e.target.closest(".tl-focus"), true) end,
+    onchange = function() applyFilter(list, true) end,
     table.unpack(opts),
   }
 end
@@ -2915,97 +2942,6 @@ local function focusProjectOf(t, projects, sourceOf)
   end
 end
 
--- A keydown handler that runs `fn` on Enter or Space, so a row's icon and
--- title work from the keyboard like the buttons they are.
-local function onActivate(fn)
-  return function(e)
-    if e.key == "Enter" or e.key == " " then
-      e.preventDefault()
-      fn(e)
-    end
-  end
-end
-
--- One Focus row. The data- attributes carry everything the filter bar
--- matches on, so filtering never needs the index again.
-local function focusRow(t, now, ends, folder, sourceOf)
-  local isSource = sourceOf[t.page] == t or (sourceOf[t.page] and sourceOf[t.page].ref == t.ref)
-  local title = t._title
-  local meta = {}
-  if t._project then
-    table.insert(meta, dom.span { class = "tl-chip tl-pchip", title = t._project, dom.span { class = "tl-pdot" }, basename(t._project) })
-  end
-  -- a task page's own task needs no "where"; any other task names its page
-  if not isSource then
-    table.insert(meta, dom.span { class = "tl-chip tl-src", title = "on " .. t.page, t.page })
-  end
-  for _, c in ipairs(dateChips(t, now)) do table.insert(meta, c) end
-  local blocked = blockedChip(t.blockedBy)
-  if blocked then table.insert(meta, blocked) end
-  local page, pos, ref = t.page, t.pos, t.ref
-  -- a task page opens at the top; any other task at its line
-  local function open()
-    if isSource then editor.navigate(page) else editor.navigate(ref) end
-  end
-  return dom.div {
-    class = "tl-row",
-    ["data-page"] = page,
-    ["data-pos"] = tostring(pos),
-    ["data-title"] = title,
-    ["data-source"] = isSource and "1" or "0",
-    ["data-taskpage"] = startsWith(page, folder) and "1" or "0",
-    ["data-project"] = t._project or "",
-    ["data-cat"] = tl.categoryOf(t.state),
-    ["data-state"] = t.state,
-    ["data-when"] = whenTokens(t, now, ends),
-    ["data-tags"] = table.concat(t.tags or {}, " "),
-    ["data-folder"] = folderOf(page),
-    dom.span {
-      class = "tl-icon",
-      ["data-tl-state"] = shownState(t.state),
-      title = tl.labelOf(t.state) .. ". Click to change",
-      role = "button",
-      tabindex = "0",
-      ["aria-label"] = "Change state of " .. title,
-      onclick = function(e) e.stopPropagation(); tl.pickRowState(e.target) end,
-      onkeydown = onActivate(function(e) tl.pickRowState(e.target, true) end),
-    },
-    dom.span {
-      class = "tl-row-title",
-      role = "link",
-      tabindex = "0",
-      onclick = open,
-      onkeydown = onActivate(open),
-      title,
-    },
-    dom.span { class = "tl-row-meta", table.unpack(meta) },
-  }
-end
-
--- A Focus section: a <details>, open unless the section is folded by default
--- or the user folded it in Focus list `key`. Empty sections are rendered but
--- hidden, so a filter change can show them.
-local function focusSectionNode(s, rows, key)
-  local head = dom.div {
-    class = "tl-fsection-head",
-    dom.span { class = "tl-fchev", "▸" },
-    dom.span { class = "tl-fsection-title", s.label },
-    dom.span { class = "tl-count", tostring(#rows) },
-  }
-  local cls = "tl-fsection"
-  if #rows == 0 then cls = cls .. " tl-hide" end
-  local id = "fsec:" .. key .. ":" .. s.key
-  local attrs = {
-    class = cls,
-    ["data-section"] = s.key,
-    open = openAttr(id, not s.folded),
-    ontoggle = function(e) noteOpen(id, e.target.open, not s.folded) end,
-  }
-  table.insert(attrs, dom.summary { class = "tl-fsummary", head })
-  table.insert(attrs, dom.div { class = "tl-rows", table.unpack(rows) })
-  return dom.details(attrs)
-end
-
 local function sortedKeys(set)
   local out = {}
   for k in pairs(set) do table.insert(out, k) end
@@ -3013,18 +2949,22 @@ local function sortedKeys(set)
   return out
 end
 
--- The filter bar. Its choices are built from what the list actually contains
--- (projects, tags and folders in use), plus the configured open states.
--- `used` holds sets of projects, tags and folders; `current` the filter.
-local function focusFilterBar(used, defaults, current)
-  local projectOpts = {}
-  local pnames = sortedKeys(used.projects)
-  -- a default project with no open tasks still needs to be selectable
-  if defaults.project and not used.projects[defaults.project] and defaults.project ~= "none" then
-    table.insert(pnames, defaults.project)
-    table.sort(pnames)
+-- The dropdowns of the filter bar. Their choices are built from what the list
+-- actually contains (projects, tags and folders in use), plus the configured
+-- open states. `used` holds sets of projects, tags and folders. What the
+-- filter is set to, or starts from, is a choice even with no task there.
+local fillFilterBar
+local function focusFilters(list, used)
+  local current = list.filter
+  for _, f in ipairs({ current, list.defaults }) do
+    if f.project and f.project ~= "none" then used.projects[f.project] = true end
+    if f.tag then used.tags[f.tag] = true end
+    if f.source and f.source ~= "task-pages" and f.source ~= "other-pages" then
+      used.folders[f.source == "/" and "" or f.source] = true
+    end
   end
-  for _, name in ipairs(pnames) do table.insert(projectOpts, { value = name, label = basename(name) }) end
+  local projectOpts = {}
+  for _, name in ipairs(sortedKeys(used.projects)) do table.insert(projectOpts, { value = name, label = basename(name) }) end
   table.insert(projectOpts, { value = "none", label = "No project" })
 
   -- states and categories share one dropdown: values are "s:DOING" or "c:held"
@@ -3062,45 +3002,45 @@ local function focusFilterBar(used, defaults, current)
     { group = "Folder", options = folderOpts },
   }
 
-  return dom.div {
-    class = "tl-filterbar",
-    filterSelect("project", "All projects", projectOpts, current.project),
-    filterSelect("state", "All states", { { group = "State", options = stateOpts }, { group = "Category", options = catOpts } }, current.state),
-    filterSelect("when", "Any time", whenOpts, current.when),
-    filterSelect("tag", "All tags", tagOpts, current.tag),
-    filterSelect("source", "All pages", sourceGroups, current.source),
-    dom.button { class = "tl-button tl-ghost tl-reset", onclick = function(e) tl.resetFocusFilter(e.target) end, "Reset" },
+  return {
+    filterSelect(list, "project", "All projects", projectOpts, current.project),
+    filterSelect(list, "state", "All states", { { group = "State", options = stateOpts }, { group = "Category", options = catOpts } }, current.state),
+    filterSelect(list, "when", "Any time", whenOpts, current.when),
+    filterSelect(list, "tag", "All tags", tagOpts, current.tag),
+    filterSelect(list, "source", "All pages", sourceGroups, current.source),
+    dom.button {
+      class = "tl-button tl-ghost tl-reset",
+      onclick = function()
+        list.filter = list.defaults
+        fillFilterBar(list, list.used)
+        applyFilter(list, false)
+        storeSet("throughline.focus:" .. list.key, nil)
+      end,
+      "Reset",
+    },
   }
 end
 
--- ${throughline.focus()}, or with a starting filter for this placement:
--- ${throughline.focus { project = "Projects/Website", when = "week" }}
--- Keys: project (a page, "this" for the page it is on, or "none"), state (a
--- state like "DOING"), category (e.g. "held"), when (overdue, today, week,
--- month, undated), tag, source (a top-level folder, "/", "task-pages" or
--- "other-pages"), and id, to tell apart two lists on one page. The filter
--- bar starts from these, or from what it was last set to in this browser.
-function tl.focus(opts)
-  opts = opts or {}
+-- Draw the filter bar of `list` for the tasks it has now.
+fillFilterBar = function(list, used)
+  list.used = used
+  list.bar.replaceChildren(table.unpack(focusFilters(list, used)))
+end
+
+-- The rows of Focus list `list` for SilverBullet's tree: a folder row per
+-- section, and under it a row per task, its chips, and in `cls` the classes
+-- for its state and for each thing it can be filtered on. The tree reads the
+-- hierarchy from `name`, "<section>TAB<task>"; a task page's own task is
+-- "p:<page>" there, so tl.syncWidgets can find its row. SilverBullet calls
+-- this when the list appears and again when the tasks it read change.
+local function focusRows(list)
   local now = today()
   local horizon = addDays(now, tl.upcomingDays())
-  local host = editor.getCurrentPage()
+  local ends = { week = addDays(now, 7), month = addDays(now, 30) }
   local folder = tl.taskFolder()
   local tasks, sourceOf = focusTasks()
   local projects = {}
   for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
-
-  -- the starting filter, in the filter bar's own encoding
-  local defaults = {}
-  if opts.project then defaults.project = opts.project == "this" and host or opts.project end
-  if opts.state then defaults.state = "s:" .. opts.state end
-  if opts.category then defaults.state = "c:" .. opts.category end
-  if opts.when then defaults.when = opts.when end
-  if opts.tag then defaults.tag = opts.tag end
-  if opts.source then defaults.source = opts.source end
-  local key = host .. "#" .. (opts.id or "")
-  local remembered = storeGet("throughline.focus:" .. key)
-  local current = remembered and decodeFilter(remembered) or defaults
 
   -- sort every task into its section, and note what the filter bar can offer
   local bySection = {}
@@ -3119,51 +3059,192 @@ function tl.focus(opts)
   end
 
   -- within a section: started work first, then by date, then by name
-  local ends = { week = addDays(now, 7), month = addDays(now, 30) }
-  local nodes, total = {}, 0
+  local rows, byName, all = {}, {}, {}
   for _, s in ipairs(focusSections) do
-    local list = bySection[s.key]
-    table.sort(list, function(a, b)
+    local inSection = bySection[s.key]
+    table.sort(inSection, function(a, b)
       if a._rank ~= b._rank then return a._rank < b._rank end
       local da, db = a._date or "9999", b._date or "9999"
       if da ~= db then return da < db end
       return a._title < b._title
     end)
-    local rows = {}
-    for _, t in ipairs(list) do table.insert(rows, focusRow(t, now, ends, folder, sourceOf)) end
-    total = total + #rows
-    table.insert(nodes, focusSectionNode(s, rows, key))
+    if #inSection > 0 then
+      table.insert(rows, { name = s.key, label = s.label, cls = "tl-sec tl-sec-" .. s.key, isFolder = true })
+    end
+    for _, t in ipairs(inSection) do
+      local own = sourceOf[t.page]
+      local isSource = own ~= nil and own.ref == t.ref
+      local facets = facetsOf(t, now, ends, folder)
+      local cls = "tl-task " .. stateClass(t.state)
+      for _, f in ipairs(facets) do cls = cls .. " " .. facetClass(f) end
+      local chips = {}
+      if t._project then
+        table.insert(chips, { cssClass = "tl-chip tl-pchip", title = t._project, text = basename(t._project) })
+      end
+      -- a task page's own task needs no "where"; any other task names its page
+      if not isSource then
+        table.insert(chips, { cssClass = "tl-chip tl-src", title = "on " .. t.page, text = t.page })
+      end
+      for _, c in ipairs(dateChips(t, now)) do table.insert(chips, c) end
+      local blocked = blockedChip(t.blockedBy)
+      if blocked then table.insert(chips, blocked) end
+      local row = {
+        name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.ref),
+        label = t._title, cls = cls, chips = chips,
+        page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
+      }
+      table.insert(rows, row)
+      byName[row.name] = row
+      table.insert(all, { section = s.key, facets = facets })
+    end
   end
+  list.rows, list.tasks = byName, all
 
-  return widget.html(dom.div {
-    class = "tl-focus",
-    ["data-key"] = key,
-    ["data-defaults"] = encodeFilter(defaults),
-    dom.div {
-      class = "tl-ftoolbar",
-      dom.span { class = "tl-ptoolbar-title", "Focus" },
-      dom.span { class = "tl-ptoolbar-count", tostring(total) },
-    },
-    focusFilterBar(used, defaults, current),
-    dom.div {
-      class = "tl-focus-empty tl-hide",
-      total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
-        or "Nothing matches. Clear a filter, or enjoy the quiet.",
-    },
-    table.unpack(nodes),
-  })
+  -- the bar is drawn again only when its choices changed, and not while one
+  -- of its dropdowns is in use
+  local choices = {}
+  for _, set in ipairs({ used.projects, used.tags, used.folders }) do
+    table.insert(choices, table.concat(sortedKeys(set), "\n"))
+  end
+  choices = table.concat(choices, "\t")
+  if choices ~= list.choices and not list.bar.contains(js.window.document.activeElement) then
+    list.choices = choices
+    fillFilterBar(list, used)
+  end
+  applyFilter(list, false)
+  return rows
 end
 
--- Widgets are built before they are attached, so the starting filter is
--- applied once the list is on the page: by the editor watcher as soon as it
--- appears (see Background tick), else by the next tick.
-function tl.applyPendingFilters()
-  local roots = js.window.document.querySelectorAll(".tl-focus:not([data-filtered])")
-  for i = 0, roots.length - 1 do
-    local r = roots.item(i)
-    r.setAttribute("data-filtered", "1")
-    tl.applyFocusFilter(r, false)
-  end
+-- Later and Backlog start folded. The tree has no option for that: with
+-- expandAll everything starts open and the sections the user folded are kept
+-- in SilverBullet's datastore. So the first time a list is shown, those two
+-- are put there. Should SilverBullet keep them elsewhere one day, they start
+-- open, nothing worse.
+local function foldByDefault(host, stateKey)
+  local where = { "navigator", "inline", host, stateKey, "collapsed" }
+  pcall(function()
+    if datastore.get(where) ~= nil then return end
+    local folded = {}
+    for _, s in ipairs(focusSections) do
+      if s.folded then table.insert(folded, s.key) end
+    end
+    datastore.set(where, folded)
+  end)
+end
+
+-- ${throughline.focus()}, or with a starting filter for this placement:
+-- ${throughline.focus { project = "Projects/Website", when = "week" }}
+-- Keys: project (a page, "this" for the page it is on, or "none"), state (a
+-- state like "DOING"), category (e.g. "held"), when (overdue, today, week,
+-- month, undated), tag, source (a top-level folder, "/", "task-pages" or
+-- "other-pages"), and id, to tell apart two lists on one page. The filter
+-- bar starts from these, or from what it was last set to in this browser.
+--
+-- This builds the frame, once; only the tree in it reads the index, so when
+-- tasks change SilverBullet updates the rows and leaves the rest alone.
+function tl.focus(opts)
+  opts = opts or {}
+  local host = editor.getCurrentPage()
+
+  -- the starting filter, in the filter bar's own encoding
+  local defaults = {}
+  if opts.project then defaults.project = opts.project == "this" and host or opts.project end
+  if opts.state then defaults.state = "s:" .. opts.state end
+  if opts.category then defaults.state = "c:" .. opts.category end
+  if opts.when then defaults.when = opts.when end
+  if opts.tag then defaults.tag = opts.tag end
+  if opts.source then defaults.source = opts.source end
+  local key = host .. "#" .. (opts.id or "")
+  local remembered = storeGet("throughline.focus:" .. key)
+
+  tl.focusSeq = (tl.focusSeq or 0) + 1
+  local list = {
+    key = key,
+    scope = '.tl-focus[data-n="' .. tl.focusSeq .. '"]',
+    defaults = defaults,
+    filter = remembered and decodeFilter(remembered) or defaults,
+    count = dom.span { class = "tl-ptoolbar-count" },
+    bar = dom.div { class = "tl-filterbar" },
+    empty = dom.div { class = "tl-focus-empty tl-hide" },
+    style = dom.style {},
+  }
+  fillFilterBar(list, { projects = {}, tags = {}, folders = {} })
+
+  -- the element of the row for `o`, one of focusRows' rows
+  local function rowOf(o) return list.root.querySelector(".tl-task" .. attrSelector("data-path", o.name)) end
+  local stateKey = "throughline.focus" .. (opts.id and ":" .. opts.id or "")
+  foldByDefault(host, stateKey)
+  local tree = markdown.renderToDom(widget.new {
+    stateKey = stateKey,
+    source = function() return focusRows(list) end,
+    presentation = {
+      mode = "tree",
+      expandAll = true,
+      foldersFirst = false,
+      hierarchy = { field = "name", separator = "\t" },
+      -- the icon is drawn by the stylesheet, from the row's state class
+      row = { label = "label", cssClass = "cls", icon = "", decorations = function(o) return o.chips end },
+    },
+    -- a task page opens at the top; any other task at its line
+    onSelect = function(o)
+      if o.isFolder then
+        list.root.querySelector(".tl-sec-" .. o.name .. " .sb-nav-chevron").click()
+      else
+        editor.navigate(o.source and o.page or o.ref)
+      end
+    end,
+    actions = {
+      {
+        label = "Change state…",
+        requireMode = "rw",
+        when = function(o) return not o.isFolder end,
+        run = function(o)
+          local row = rowOf(o)
+          if row then tl.pickRowState(o, row, row, true) end
+        end,
+      },
+      {
+        label = "Open",
+        when = function(o) return not o.isFolder end,
+        run = function(o) editor.navigate(o.source and o.page or o.ref) end,
+      },
+    },
+  })
+
+  list.root = dom.div {
+    -- sb-lua-view: SilverBullet's own styles for a tree on a page
+    class = "tl-focus sb-lua-view",
+    ["data-key"] = key,
+    ["data-n"] = tostring(tl.focusSeq),
+    list.style,
+    dom.div { class = "tl-ftoolbar", dom.span { class = "tl-ptoolbar-title", dom.text("Focus") }, list.count },
+    list.bar,
+    list.empty,
+    tree,
+  }
+  -- A press on a row's icon changes the state instead of opening the task.
+  -- The tree has one click for the whole row, so this looks first.
+  list.root.addEventListener("click", function(e)
+    local icon = e.target.closest(".tl-task > .sb-nav-icon")
+    if not icon then return end
+    e.stopPropagation()
+    local row = icon.parentElement
+    local o = list.rows[row.getAttribute("data-path")]
+    if o then tl.pickRowState(o, row, icon) end
+  end, true)
+  -- Tooltips the tree has no option for, set when the pointer gets there:
+  -- the state on the icon, and the whole title of a shortened row.
+  list.root.addEventListener("mouseover", function(e)
+    local el = e.target.closest(".tl-task > :is(.sb-nav-icon, .sb-nav-primary)")
+    local o = el and list.rows[el.parentElement.getAttribute("data-path")]
+    if not o then return end
+    if el.classList.contains("sb-nav-icon") then
+      el.title = tl.labelOf(o.state) .. ". Click to change"
+    else
+      el.title = el.scrollWidth > el.clientWidth and o.label or ""
+    end
+  end)
+  return widget.html(list.root)
 end
 
 ---------------------------------------------------------------------------
@@ -3267,11 +3348,12 @@ function tl.syncWidgets()
     local st = tl.stateOf(c.getAttribute("data-page"))
     if st and st ~= c.getAttribute("data-state") then placeCard(c, st) end
   end
-  local rows = doc.querySelectorAll('.tl-row[data-source="1"]')
+  local rows = doc.querySelectorAll(".tl-focus .tl-task")
   for i = 0, rows.length - 1 do
     local r = rows.item(i)
-    local st = tl.stateOf(r.getAttribute("data-page"))
-    if st and st ~= r.getAttribute("data-state") then markRow(r, st) end
+    local page = string.match(r.getAttribute("data-path"), "\tp:(.*)$")
+    local st = page and tl.stateOf(page)
+    if st and not r.classList.contains(stateClass(st)) then markRow(r, st) end
   end
 end
 
@@ -3437,15 +3519,14 @@ end
 
 -- The editor watcher: whenever the editor adds or replaces elements (a page
 -- opens, lines scroll into view, a widget draws), mark the new projection
--- links and filter new Focus lists in the next frame, instead of waiting for
--- the tick. Our own attribute changes add no elements, so they do not loop.
+-- links in the next frame, instead of waiting for the tick. Our own attribute
+-- changes add no elements, so they do not loop.
 function tl.onEditorChange()
   if tl.markQueued then return end
   tl.markQueued = true
   js.window.requestAnimationFrame(function()
     tl.markQueued = false
     pcall(tl.markLinks)
-    pcall(tl.applyPendingFilters)
   end)
 end
 local main = js.window.document.querySelector("#sb-main")
@@ -3527,10 +3608,9 @@ event.listen {
 -- Background tick
 --
 -- Once a second, while the tab is visible: mark projection links (their
--- states change when a task page is indexed) and apply Focus filters to lists
--- that just rendered. Each step is cheap when nothing changed, and a failure
--- in one does not stop the other. Board cards and Focus rows need no step:
--- SilverBullet re-runs those widgets when a task they show changes.
+-- states change when a task page is indexed). It is cheap when nothing
+-- changed. Board cards and Focus rows need no step: SilverBullet re-runs
+-- those widgets when a task they show changes.
 ---------------------------------------------------------------------------
 
 event.listen {
@@ -3539,7 +3619,6 @@ event.listen {
     if js.window.document.visibilityState == "hidden" then return end
     tl.stateCache = nil
     pcall(tl.markLinks)
-    pcall(tl.applyPendingFilters)
   end,
 }
 
@@ -4218,6 +4297,9 @@ tl._test = {
   blockAt = blockAt, subtaskBlocks = subtaskBlocks,
   byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,
   showsClosed = showsClosed,
+  facetsOf = facetsOf, filterCounts = filterCounts, filterCss = filterCss,
+  encodeFilter = encodeFilter, decodeFilter = decodeFilter,
+  facetClass = facetClass, focusRows = focusRows,
 }
 ```
 
@@ -4285,9 +4367,10 @@ html[data-sb-scheme="dark"] {
 }
 
 /* ---- State icons ---------------------------------------------------------
-   Three places draw a state: SilverBullet's own task (editor and query
-   results, [data-task-state]), Throughline's widgets (.tl-icon) and task
-   projections (links with data-tl-state). The default custom states get
+   Four places draw a state: SilverBullet's own task (editor and query
+   results, [data-task-state]), Throughline's widgets (.tl-icon), the rows of
+   a Focus list (the row's class tl-s-<state>) and task projections (links
+   with data-tl-state). The default custom states get
    icons; any other state keeps SilverBullet's text. */
 
 /* SilverBullet's task: shrink the state word to a 1em box, hide brackets */
@@ -4313,10 +4396,11 @@ html[data-sb-scheme="dark"] {
   display: none;
 }
 
-/* the icon box, in all three places */
+/* the icon box, in all four places */
 :is([data-task-state="DOING"], [data-task-state="WAITING"], [data-task-state="BLOCKED"],
     [data-task-state="CANCELLED"], [data-task-state="BACKLOG"])::before,
 .tl-icon,
+.tl-task > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state]::before {
   content: "";
   box-sizing: border-box;
@@ -4327,7 +4411,8 @@ html[data-sb-scheme="dark"] {
   position: absolute;
   inset: 0.06em;
 }
-.tl-icon {
+.tl-icon,
+.tl-task > .sb-nav-icon {
   display: inline-block;
   flex: none;
   position: relative;
@@ -4346,11 +4431,13 @@ html[data-sb-scheme="dark"] {
 /* planned and done: only widgets and projections need these; SilverBullet
    draws its own checkbox */
 .tl-icon[data-tl-state="todo"],
+.tl-s-todo > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="todo"]::before {
   border: 0.12em solid var(--tl-grey);
   border-radius: 0.24em;
 }
 .tl-icon[data-tl-state="done"],
+.tl-s-done > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="done"]::before {
   border-radius: 0;
   background: var(--tl-accent); /* a filled square with the tick cut out */
@@ -4361,6 +4448,7 @@ html[data-sb-scheme="dark"] {
 /* BACKLOG: a dashed circle */
 [data-task-state="BACKLOG"]::before,
 .tl-icon[data-tl-state="BACKLOG"],
+.tl-s-BACKLOG > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="BACKLOG"]::before {
   border: 0.12em dashed var(--tl-grey);
 }
@@ -4368,6 +4456,7 @@ html[data-sb-scheme="dark"] {
 /* DOING: a ring with a wedge filling clockwise from 12 o'clock */
 [data-task-state="DOING"]::before,
 .tl-icon[data-tl-state="DOING"],
+.tl-s-DOING > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="DOING"]::before {
   border: 0.11em solid var(--tl-amber);
   padding: 0.09em;
@@ -4377,6 +4466,7 @@ html[data-sb-scheme="dark"] {
 /* WAITING: a clock */
 [data-task-state="WAITING"]::before,
 .tl-icon[data-tl-state="WAITING"],
+.tl-s-WAITING > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="WAITING"]::before {
   border-radius: 0;
   background: var(--tl-blue);
@@ -4388,6 +4478,7 @@ html[data-sb-scheme="dark"] {
 /* BLOCKED: a traffic cone */
 [data-task-state="BLOCKED"]::before,
 .tl-icon[data-tl-state="BLOCKED"],
+.tl-s-BLOCKED > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="BLOCKED"]::before {
   border-radius: 0;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.6 1.4h2.8l3.1 11.6h-9z' fill='%23f76707'/%3E%3Cpath d='M5.59 5h4.82l.52 2H5.07zM4.54 9h6.92l.52 2H4.02z' fill='%23fff'/%3E%3Crect x='1.6' y='12.9' width='12.8' height='2.1' rx='.7' fill='%23d9480f'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -4397,6 +4488,7 @@ html[data-sb-scheme="dark"] {
 /* CANCELLED: a no-parking sign, thick ring with a 40 degree slash */
 [data-task-state="CANCELLED"]::before,
 .tl-icon[data-tl-state="CANCELLED"],
+.tl-s-CANCELLED > .sb-nav-icon,
 #sb-main a.sb-wiki-link[data-tl-state="CANCELLED"]::before {
   border-radius: 0;
   background: var(--tl-muted);
@@ -4426,7 +4518,8 @@ html[data-sb-scheme="dark"] {
 }
 .tl-icon:not([data-tl-state="todo"], [data-tl-state="done"], [data-tl-state="DOING"],
     [data-tl-state="WAITING"], [data-tl-state="BLOCKED"], [data-tl-state="CANCELLED"],
-    [data-tl-state="BACKLOG"]) {
+    [data-tl-state="BACKLOG"]),
+.tl-s-other > .sb-nav-icon {
   border: 0.12em solid var(--tl-muted);
 }
 
@@ -4960,61 +5053,65 @@ html[data-sb-scheme="dark"] {
   border: 1px dashed var(--tl-line-strong);
   border-radius: 8px;
 }
-.tl-fsection {
+/* The list is SilverBullet's tree widget (.sb-tree) with Throughline's look:
+   a section is a card, its folder row the card's head. The selectors are
+   long to win over SilverBullet's own. */
+#sb-main .tl-focus .sb-inline-view > .sb-inline-view-body { padding: 0; min-height: 0; }
+#sb-main .tl-focus .sb-inline-view-body .sb-tree > .sb-treeitem {
   border: 1px solid var(--tl-line);
   border-radius: 8px;
   margin-bottom: 8px;
   overflow: hidden;
   background: var(--tl-surface);
 }
-.tl-fsummary { list-style: none; cursor: pointer; }
-.tl-fsummary::-webkit-details-marker { display: none; }
-.tl-fsection-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  background: var(--tl-surface-2);
+#sb-main .tl-focus .sb-inline-view-body .sb-nav-row {
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 8px 0 12px !important; /* over the tree's inline indent */
+  border-radius: 0;
   font-size: 13px;
+  color: var(--tl-ink);
+  cursor: pointer;
+}
+#sb-main .tl-focus .sb-inline-view-body .sb-nav-row:hover { background: var(--tl-hover); }
+#sb-main .tl-focus .sb-inline-view-body .tl-sec {
+  gap: 8px;
+  min-height: 34px;
+  background: var(--tl-surface-2);
   font-weight: 550;
   color: var(--tl-ink-2);
 }
-.tl-fsection[open] .tl-fsection-head { border-bottom: 1px solid var(--tl-line); }
-.tl-fchev { color: var(--tl-muted); font-size: 10px; transition: transform 0.15s; }
-.tl-fsection[open] .tl-fchev { transform: rotate(90deg); }
-.tl-fsection[data-section="overdue"] .tl-fsection-title { color: var(--tl-red-text); }
-.tl-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--tl-line);
+#sb-main .tl-focus .sb-inline-view-body .tl-sec:hover { background: var(--tl-surface-hover); }
+/* what the look has no use for */
+.tl-focus .tl-sec > .sb-nav-icon,
+.tl-focus .tl-sec > .sb-row-actions,
+.tl-focus .tl-task > .sb-nav-chevron-spacer { display: none; }
+.tl-focus .tl-sec-overdue > .sb-nav-primary { color: var(--tl-red-text); }
+/* a section's count: the number comes from the list's own style sheet */
+.tl-focus .tl-sec > .sb-nav-primary::after {
+  margin-left: 8px;
+  font-weight: 450;
+  color: var(--tl-muted);
+  font-variant-numeric: tabular-nums;
 }
-.tl-row:last-child { border-bottom: none; }
-.tl-row:hover { background: var(--tl-hover); }
-.tl-row .tl-icon { cursor: pointer; font-size: 13px; }
-.tl-row-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-  color: var(--tl-ink);
-}
-.tl-row-meta { display: flex; gap: 6px; flex: none; align-items: center; }
-.tl-pchip { color: var(--tl-ink-2); }
-.tl-pdot {
+.tl-focus .tl-task { border-top: 1px solid var(--tl-line); }
+.tl-focus .tl-task > .sb-nav-icon { font-size: 13px; margin: 0; color: inherit; }
+/* the icon is small; its click area is not */
+.tl-focus .tl-task > .sb-nav-icon::after { content: ""; position: absolute; inset: -10px; }
+/* the ⋯ menu keeps a narrow column at the right edge */
+#sb-main .tl-focus .tl-task > .sb-row-actions { margin: 0 0 0 -6px; }
+.tl-focus .tl-row-closed > .sb-nav-primary { text-decoration: line-through; color: var(--tl-muted); }
+.tl-pchip::before {
+  content: "";
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: 0.06em;
   width: 7px;
   height: 7px;
   border-radius: 2px;
   background: var(--tl-accent);
 }
-.tl-row-closed .tl-row-title { text-decoration: line-through; color: var(--tl-muted); }
-/* the icon is small; its click area is not */
-.tl-row .tl-icon::after { content: ""; position: absolute; inset: -10px; }
-.tl-row-title:hover { text-decoration: underline; text-decoration-color: var(--tl-line-strong); text-underline-offset: 3px; }
 
 /* ---- Task popover and attribute form ------------------------------------
    The popover opens from a projection's icon; the same form sits in an
@@ -5157,14 +5254,14 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
 
 /* chips: one line, shortened to fit */
 .tl-chip { max-width: 100%; min-width: 0; overflow: hidden; }
-.tl-chip > :not(.tl-pdot, .tl-ring, .tl-health-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-chip > :not(.tl-ring, .tl-health-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-chips, .tl-pcard-line, .tl-pcard-counts { min-width: 0; max-width: 100%; }
 
 /* card fronts: titles wrap, the grid never grows past the card */
 .tl-card-head { grid-template-columns: 1.05em minmax(0, 1fr); }
 .tl-card, .tl-col, .tl-cards, .tl-pcard, .tl-pcard-head, .tl-pcard-top { min-width: 0; }
-.tl-col-head, .tl-psection-head, .tl-fsection-head { min-width: 0; }
-:is(.tl-col-title, .tl-psection-title, .tl-fsection-title) {
+.tl-col-head, .tl-psection-head { min-width: 0; }
+:is(.tl-col-title, .tl-psection-title) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5173,12 +5270,33 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
 .tl-bl-toggle, .tl-count { flex: none; white-space: nowrap; }
 
 /* Focus rows: the title gives way first, then the chips */
-.tl-row { min-width: 0; }
-.tl-row-meta { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; }
-.tl-row-meta .tl-chip { flex: 0 1 auto; }
+#sb-main .tl-focus .sb-inline-view-body .sb-nav-primary {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-focus .sb-nav-trailing {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 55%;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+}
+.tl-focus .sb-nav-chip.tl-chip { flex: 0 1 auto; font-size: 12px; line-height: 18px; }
+.tl-focus .sb-nav-chip.tl-chip:not(.tl-overdue, .tl-today) { padding: 0; font-weight: inherit; background: none; }
 /* dates are short and matter most: they keep their size; project, page and
    blocked-by chips give way */
-.tl-row-meta .tl-chip:not(.tl-pchip, .tl-src, .tl-blocked) { flex: none; }
+.tl-focus .sb-nav-chip.tl-chip:not(.tl-pchip, .tl-src, .tl-blocked) { flex: none; }
+.tl-focus .sb-nav-chip.tl-chip:is(.tl-pchip, .tl-src, .tl-blocked) { display: block; text-overflow: ellipsis; }
+.tl-focus .tl-blocked::before { display: inline-block; margin-right: 0.3em; vertical-align: -0.14em; }
 
 /* task titles: at most two lines on a closed card (the title attribute holds
    the rest); in full, wrapping, once the card is open and in the task panel */
@@ -5238,7 +5356,7 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
 @media (pointer: coarse) {
   :is(.tl-button, .tl-filter, .tl-pop-state, .tl-toggle-closed, .tl-newtask, .tl-date) { min-height: 36px; }
   .tl-attr-clear { min-width: 32px; min-height: 32px; }
-  .tl-row { min-height: 44px; }
+  #sb-main .tl-focus .sb-inline-view-body .sb-nav-row { min-height: 44px; }
   .tl-bl-toggle { min-height: 32px; }
 }
 
@@ -5248,17 +5366,18 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   .tl-col { scroll-snap-align: start; }
 
   /* a Focus row: the title wraps, and what is known about the task follows
-     on one line under it */
-  .tl-row {
+     on one line under it; the ⋯ menu keeps the right edge */
+  #sb-main .tl-focus .sb-inline-view-body .tl-task {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
     gap: 2px 10px;
-    padding: 8px 12px;
+    padding: 8px 4px 8px 12px !important;
   }
-  .tl-row .tl-icon { margin-top: 0.22em; }
-  .tl-row-title { white-space: normal; }
-  .tl-row-meta { grid-column: 2; max-width: none; overflow: visible; flex-wrap: wrap; gap: 2px 12px; }
+  .tl-focus .tl-task > .sb-nav-icon { margin-top: 0.22em; }
+  #sb-main .tl-focus .sb-inline-view-body .tl-task > .sb-nav-primary { white-space: normal; }
+  .tl-focus .tl-task > .sb-nav-trailing { grid-area: 2 / 2; max-width: none; overflow: visible; flex-wrap: wrap; gap: 2px 12px; }
+  #sb-main .tl-focus .tl-task > .sb-row-actions { grid-area: 1 / 3 / 3 / 4; align-self: center; margin: 0; }
 
   /* the filters stay on one line and scroll */
   .tl-filterbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
