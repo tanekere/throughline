@@ -4251,6 +4251,7 @@ html {
   --tl-hover: color-mix(in srgb, var(--root-color) 6%, transparent);
   --tl-surface: var(--root-background-color); /* cards; raised in dark */
   --tl-surface-2: color-mix(in srgb, var(--root-color) 3%, var(--root-background-color)); /* what cards lie on */
+  --tl-surface-hover: color-mix(in srgb, var(--root-color) 6%, var(--tl-surface)); /* controls that are raised themselves */
   --tl-accent: var(--ui-accent-color);
   --tl-accent-text: var(--ui-accent-text-color);
   --tl-accent-bg: color-mix(in srgb, var(--tl-accent) 9%, transparent);
@@ -4261,7 +4262,7 @@ html {
   --tl-orange: #f08c3c;
   --tl-red: #e5484d;
   --tl-grey: #9ca0a8;
-  --tl-tone: 50%; /* how much of a status colour its text keeps */
+  --tl-tone: 48%; /* how much of a status colour its text keeps */
   --tl-amber-text: color-mix(in srgb, var(--tl-amber) var(--tl-tone), var(--root-color));
   --tl-green-text: color-mix(in srgb, var(--tl-green) var(--tl-tone), var(--root-color));
   --tl-orange-text: color-mix(in srgb, var(--tl-orange) var(--tl-tone), var(--root-color));
@@ -4547,10 +4548,10 @@ html[data-sb-scheme="dark"] {
   cursor: pointer;
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
 }
-.tl-button:hover { background: var(--tl-hover); }
+.tl-button:hover { background: var(--tl-surface-hover); }
 .tl-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--tl-muted); }
-.tl-ghost:hover { color: var(--tl-ink); }
-.tl-delete { color: var(--tl-red-text); }
+.tl-ghost:hover { background: var(--tl-hover); color: var(--tl-ink); }
+.tl-delete, .tl-delete:hover { color: var(--tl-red-text); }
 .tl-hide { display: none !important; }
 .tl-spacer { flex: 1; }
 .tl-actions { display: flex; gap: 6px; margin-top: 10px; }
@@ -4940,13 +4941,14 @@ html[data-sb-scheme="dark"] {
   max-width: 12em;
   text-overflow: ellipsis;
 }
-.tl-filter:hover { background-color: var(--tl-hover); }
+.tl-filter:hover { background-color: var(--tl-surface-hover); }
 .tl-filter-on {
   border-color: var(--tl-accent);
   color: var(--tl-accent-text);
   background-color: var(--tl-accent-bg);
   font-weight: 550;
 }
+.tl-filter-on:hover { background-color: color-mix(in srgb, var(--tl-accent) 17%, transparent); }
 /* Reset sits at the end of the bar, and only shows while a filter is set */
 .tl-reset { margin-left: auto; visibility: hidden; }
 .tl-filterbar:has(.tl-filter-on) .tl-reset { visibility: visible; }
