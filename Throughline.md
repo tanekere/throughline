@@ -2605,7 +2605,7 @@ local function focusTasks()
   for _, t in ipairs(all) do
     if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
       local own = sourceOf[t.page]
-      if not startsWith(t.page, folder) or (own and own.ref == t.ref) or t.due or t.scheduled then
+      if not startsWith(t.page, folder) or (own and own.pos == t.pos) or t.due or t.scheduled then
         table.insert(out, t)
       end
     end
@@ -3059,7 +3059,8 @@ end
 -- Whether `inner`, the text between the ( ) after a [label], makes it a link.
 local function isLinkTarget(inner)
   return string.find(inner, "^%s*<[^<>]*>%s*$") or string.find(inner, "^%s*[^%s<]%S*%s*$")
-    or string.find(inner, "^%s*[^%s<]%S*%s+\"[^\"]*\"%s*$")
+    or string.find(inner, "^%s*[^%s<]%S*%s+\"[^\"]*\"%s*$") or string.find(inner, "^%s*[^%s<]%S*%s+'[^']*'%s*$")
+    or string.find(inner, "^%s*[^%s<]%S*%s+%([^()]*%)%s*$")
 end
 
 -- Escape what SilverBullet's Markdown would drop or run instead of showing:
@@ -3185,7 +3186,7 @@ local function focusData()
     end
     for _, t in ipairs(inSection) do
       local own = sourceOf[t.page]
-      local isSource = own ~= nil and own.ref == t.ref
+      local isSource = own ~= nil and own.pos == t.pos
       local facets = facetsOf(t, now, ends, folder)
       local cls = "tl-task " .. stateClass(t.state)
       for f in pairs(facets) do cls = cls .. " " .. facetClass(f) end
@@ -3200,8 +3201,10 @@ local function focusData()
       for _, c in ipairs(dateChips(t, now)) do table.insert(chips, c) end
       local blocked = blockedChip(t.blockedBy)
       if blocked then table.insert(chips, blocked) end
+      -- not t.ref in the name: SilverBullet makes that the bare word for a task
+      -- with a $word in it, so two tasks can share it
       local row = {
-        name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.ref),
+        name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.page .. "@" .. t.pos),
         label = t._title, title = titleMarkdown(t._title, t.page), cls = cls, chips = chips,
         page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
       }

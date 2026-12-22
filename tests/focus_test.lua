@@ -109,6 +109,33 @@ return function(t)
     eq(string.find(fn.filterCss("#l", {}, { doing = 2 }), ".tl-task:not", 1, true), nil)
   end)
 
+  test("focusData gives every task a row of its own, also when tasks share a ref", function()
+    -- SilverBullet's ref for a task with $PATH in it is "PATH", on any page
+    local function sb(page, pos, ref, name, due)
+      return { page = page, pos = pos, ref = ref, name = name, state = " ", due = due, tags = {} }
+    end
+    t.fake.tasks = {
+      sb("Dup/A", 0, "PATH", "export $PATH alpha", "2020-01-01"),
+      sb("Dup/B", 0, "PATH", "check $PATH beta", "2020-01-01"),
+      sb("Dup/B", 40, "Dup/B@40", "plain", "2020-01-01"),
+      -- a task page: its own task, and subtasks sharing the word
+      sb("Tasks/x", 0, "PATH", "own $PATH", "2020-01-01"),
+      sb("Tasks/x", 20, "PATH", "dated $PATH", "2020-01-01"),
+      sb("Tasks/x", 50, "PATH", "undated $PATH"),
+    }
+    local names, seen = {}, 0
+    local data = fn.focusData()
+    for _, row in ipairs(data.rows) do
+      if not row.isFolder then table.insert(names, row.name) end
+    end
+    table.sort(names)
+    for _ in pairs(data.byName) do seen = seen + 1 end
+    eq(names, { "overdue\tDup/A@0", "overdue\tDup/B@0", "overdue\tDup/B@40", "overdue\tTasks/x@20", "overdue\tp:Tasks/x" })
+    eq(seen, #names)
+    eq(data.index.total, #names)
+    eq(data.byName["overdue\tp:Tasks/x"].label, "own $PATH")
+  end)
+
   test("titleMarkdown: nil for a plain title, Markdown for one with markup", function()
     local function md(title)
       local m = fn.titleMarkdown(title)
@@ -143,6 +170,7 @@ return function(t)
     eq(md("[Bob](mobile"), "\\[Bob\\](mobile")
     eq(md("[Bob](see the note)"), "\\[Bob\\](see the note)")
     eq(md("[a](u \"t\") [a [b] c](u)"), "[a](u \"t\") |[a \\[b\\] c](u)")
+    eq(md("[a](u 't') [a](u (t))"), "[a](u 't') |[a](u (t))")
     eq(md("![](u.png) ![pic](u.png)"), "!\\[\\](u.png) ![pic](u.png)")
     -- what is already escaped stays that way
     eq(md("\\${1+1} \\<b> \\[x] \\"), "\\${1+1} \\<b> \\[x\\] \\")
