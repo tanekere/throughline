@@ -10,6 +10,7 @@ ${(function()
   add("markLinks", function() throughline.markLinks() end)
   add("board(Website)", function() throughline.board("Projects/Website") end)
   add("projects()", function() throughline.projects() end)
-  add("focus()", function() throughline.focus() end)
+  -- focus() itself only makes the widget; this is what it does when drawn
+  add("focus rows", function() throughline._test.focusData() end)
   return "| piece | ms |\n|---|---|\n" .. table.concat(rows, "\n")
 end)()}
