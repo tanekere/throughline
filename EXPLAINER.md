@@ -29,7 +29,7 @@ file was written with; if they drift, search for the function name.
 - [The Focus list](#the-focus-list)
 - [Focus filters](#focus-filters)
 - [The keyboard](#the-keyboard)
-- [Settings and themes](#settings-and-themes)
+- [Settings and colours](#settings-and-colours)
 - [Shared machinery](#shared-machinery)
 
 ## How it fits together
@@ -503,29 +503,27 @@ Filter Focus. [`tl.filterFocus`](throughline.lua#L2078) reads the filter bar of 
 | Open tasks for a blocker picker | [`openTaskRows`](throughline.lua#L650) |
 | Focus filters from the palette | [`tl.filterFocus`](throughline.lua#L2078) |
 
-## Settings and themes
+## Settings and colours
 
-Settings appear under Throughline in Configuration: Open. Each one is a `config.define` call, and the code reads each one through a small getter. The theme setting switches every widget between `native` and `lineish`.
+Settings appear under Throughline in Configuration: Open. Each one is a `config.define` call, and the code reads each one through a small getter.
 
 ![Throughline's settings in Configuration: Open](docs/explainer/settings.png)
 
 ### How it works
 
-[`config.defineCategory`](throughline.lua#L44) creates the Throughline section in the settings menu. Each setting follows it. Task folder, project folder, update cadence and upcoming window are plain values. The states and project statuses are arrays. The theme is a string limited to `native` and `lineish`. Each setting names its menu label and its place in the menu through `ui`.
+[`config.defineCategory`](throughline.lua#L44) creates the Throughline section in the settings menu. Each setting follows it. Task folder, project folder, update cadence and upcoming window are plain values. The states and project statuses are arrays. Each setting names its menu label and its place in the menu through `ui`.
 
 The state list also feeds the editor. The [loop after the getters](throughline.lua#L123) registers every custom state with `taskState.define`. A state in the `done` or `cancelled` category is marked as done, so SilverBullet draws and completes it the way it does its own states. The built-in `[ ]` and `[x]` states are skipped.
 
 The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134 to 140, read each setting with `config.get` and a fallback. The two folder getters also trim the value and add a missing trailing slash, so `Projects` cannot match `ProjectsOld/`; they keep the result until the setting changes. The rest of the code calls the getters, not the setting keys.
 
-[`tl.applyTheme`](throughline.lua#L2718) copies the theme setting onto the `<html>` element as `data-tl-theme`. It runs once when the file loads and again on every tick. The stylesheet keys every theme off that attribute, and it changes nothing when the value is already right.
+The stylesheet's map comment, at the top of the `space-style` block, lists its parts. There is one look and no theme setting: the colours come from the SilverBullet theme. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. Backgrounds, lines, text and the accent are SilverBullet's own variables (`--root-background-color`, `--root-color`, `--subtle-color` and `--ui-accent-color`) or are mixed out of them with `color-mix`, so the browser restyles every widget when the SilverBullet theme changes, without a reload and without any Lua. The status colours are fixed. A second block, under `html[data-sb-scheme="dark"]`, holds the dark status colours and shadows, and raises cards a shade above the page. A status colour used as text goes through a `-text` variable, which mixes it with the page's text colour so it stays readable.
 
-The stylesheet's map comment, at the top of the `space-style` block, lists its parts and says the theme rules sit below the lineish rules. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. A second block redefines them for SilverBullet's dark mode under `html[data-sb-scheme="dark"]`. The lineish theme uses these values as they are.
-
-[Theme: native](Throughline.md?plain=1#L4316) replaces the tokens with SilverBullet's own variables, such as `--ui-font`, `--root-color` and `--ui-accent-color`, and mixes the lines and panel backgrounds out of them with `color-mix`. So the native theme is the same design in the colours of whatever SilverBullet theme is in use, with SilverBullet's own buttons. Above it, [Keyboard, touch and small screens](Throughline.md?plain=1#L4257) holds the focus rings, the larger touch targets, and the phone layout: a board that scrolls one column at a time, Focus rows on two lines, and the task panel as a sheet at the bottom of the screen.
+[Keyboard, touch and small screens](Throughline.md?plain=1#L4257) holds the focus rings, the larger touch targets, and the phone layout: a board that scrolls one column at a time, Focus rows on two lines, and the task panel as a sheet at the bottom of the screen.
 
 <p>
-<img src="docs/lineish-projects.png" alt="The lineish theme" width="49%">
-<img src="docs/focus-dark.png" alt="The native theme in dark mode" width="49%">
+<img src="docs/lineish-projects.png" alt="The projects overview" width="49%">
+<img src="docs/focus-dark.png" alt="The Focus list in dark mode" width="49%">
 </p>
 
 | Piece | Code |
@@ -537,13 +535,10 @@ The stylesheet's map comment, at the top of the `space-style` block, lists its p
 | Project statuses setting | [`config.define`](throughline.lua#L49) |
 | Update cadence setting | [`config.define`](throughline.lua#L49) |
 | Upcoming window setting | [`config.define`](throughline.lua#L49) |
-| Theme setting | [`config.define`](throughline.lua#L49) |
 | Registering custom states with the editor | [loop after the getters](throughline.lua#L123) |
 | Getters for each setting | [`tl.taskFolder`](throughline.lua#L114) |
-| Copy the theme to `<html>` | [`tl.applyTheme`](throughline.lua#L2718) |
 | Stylesheet map | [stylesheet map](Throughline.md?plain=1#L3250) |
 | Colour and font tokens | [`Tokens`](Throughline.md?plain=1#L3267) |
-| Native theme overrides | [`Theme: native`](Throughline.md?plain=1#L4316) |
 
 ## Shared machinery
 
@@ -553,11 +548,10 @@ This part is for someone reading the code. It covers the background tick, the pa
 
 The code map, at [the top of the file](throughline.lua#L3), gives the sections in the order they appear. It states two facts that most of the code follows. First, widgets are plain HTML, and SilverBullet rebuilds one whenever data it read changes. When the user acts in a widget, the code updates that HTML in place at once and writes the page; the rebuild follows about half a second later, and keeps what the user had open. Second, the index can lag behind the text. Every write therefore re-reads the page and checks the line it is about to change. The code map also says that everything public hangs off the global `throughline` table, which the file calls `tl`. Widget directives and event handlers reach the code through that table.
 
-The [`cron:secondPassed`](throughline.lua#L2738) listener runs once a second, and returns at once while the tab is hidden. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. Then it calls three steps. Each step runs under `pcall`, so one failure does not stop the others:
+The [`cron:secondPassed`](throughline.lua#L2738) listener runs once a second, and returns at once while the tab is hidden. It clears `tl.stateCache`, the cache [`tl.stateTables`](throughline.lua#L309) keeps of the configured states and each state's category: the widgets ask for a state's category several times per task, and reading the configuration each time made the Focus list take most of a second to draw on a space with a few hundred tasks. Then it calls two steps. Each step runs under `pcall`, so one failure does not stop the other:
 
 - `tl.markLinks` draws each projection link's state.
 - `tl.applyPendingFilters` applies starting filters to new Focus lists.
-- `tl.applyTheme` keeps the theme attribute right.
 
 Each step writes to the page only when something differs, so the tick stays cheap. Board cards and Focus rows need no step: SilverBullet rebuilds those widgets when a task they show changes.
 
