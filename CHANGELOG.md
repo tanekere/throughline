@@ -123,8 +123,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   page or, for a link to its project, of its own page.
 - Changed: a link without an alias stays in a title, by the last part of its name:
   `Call [[People/Bob]] about invoice` shows as "Call Bob about invoice", where it was
-  "Call about invoice". Links to projects are still left out. List lines written
-  before keep their text.
+  "Call about invoice". A link to a project without an alias is still left out, and
+  so is an embed such as `![[shot.png]]`, which left a "!". List lines written before
+  keep their text.
 - Fixed: the overview counted a task that is done by a `done:` attribute as To do.
 - Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a
   card's Delete or a change that Focus' filter hides, keys could change the page.

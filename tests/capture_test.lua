@@ -75,6 +75,22 @@ return function(t)
     eq(fake.notes[1], { msg = "Give the task some text first", kind = "error" })
   end)
 
+  test("New task takes text that is only a link to a page that is no project", function()
+    fake.pages["People/Bob"] = "plain\n"
+    fake.prompt = "[[People/Bob]]"
+    fake.pick = "No project"
+    tl.newTask()
+    eq(string.match(fake.pages["Tasks/bob"] or "", "%- %[ %].*"), "- [ ] [[People/Bob]]\n")
+  end)
+
+  test("New task refuses text that is only an embed", function()
+    fake.prompt = "![[shot.png]]"
+    fake.pick = "No project"
+    tl.newTask()
+    eq(fake.pages, {})
+    eq(fake.notes[1], { msg = "Give the task some text first", kind = "error" })
+  end)
+
   test("the demo: four projects, their task pages, and it opens Build Silverlineish", function()
     tl.createDemoProject()
     local main = "Projects/Build Silverlineish"

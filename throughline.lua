@@ -976,11 +976,14 @@ end
 
 -- The pages tagged #project, as a set. Kept until a page is indexed or deleted, a
 -- minute at most, as every title with a link asks. Through an event's listener,
--- so that no widget is drawn again for it (see tl.partOf).
+-- so that no widget is drawn again for it (see tl.partOf). A page may be indexed
+-- while the query runs: `projectTurn` has moved on then, and the set is not kept.
+tl.projectTurn = 0
 function tl.projectPages()
   if not tl.projectSet or clock() - tl.projectSet.at > 60 then
+    local turn = tl.projectTurn
     local set = event.dispatch("throughline:projects")[1] or {}
-    tl.projectSet = { at = clock(), has = set }
+    if turn == tl.projectTurn then tl.projectSet = { at = clock(), has = set } end
     return set
   end
   return tl.projectSet.has
@@ -996,17 +999,17 @@ event.listen {
 
 -- Task text without attributes, for titles, aliases and slugs. A link shows by its
 -- alias or else by the last part of its name; one to a project without an alias
--- says where the task belongs and is left out.
+-- says where the task belongs and is left out, as is an embed, `![[shot.png]]`.
 function tl.plainText(text)
   text = text or ""
   -- most task text has no brackets at all; skip the patterns then
   if not string.find(text, "[", 1, true) then return trim(string.gsub(text, "%s+", " ")) end
-  local s = withoutAttrs(text)
+  local s = string.gsub(withoutAttrs(text), "!%[%[[^%]]*%]%]", "")
   s = string.gsub(s, "%[%[[^%]|]*|([^%]]*)%]%]", "%1")
   if string.find(s, "[[", 1, true) then
     local folder, projects = tl.projectFolder(), tl.projectPages()
     s = string.gsub(s, "%[%[([^%]]*)%]%]", function(link)
-      local name = string.match(link, "^[^#]*")
+      local name = string.match(link, "^[^#@$]*") -- without a heading, position or anchor
       if startsWith(name, folder) or projects[name] then return "" end
       return basename(name)
     end)
@@ -1015,7 +1018,7 @@ function tl.plainText(text)
 end
 
 -- The title a task shows by: its text, or the name of its page when that is blank
--- or only links to projects. A blank title is nothing to see or click.
+-- or only links to projects and embeds. A blank title is nothing to see or click.
 function tl.titleText(text, page)
   local title = tl.plainText(text)
   return title ~= "" and title or basename(page)
@@ -1040,7 +1043,7 @@ local function createTaskPage(name, body)
 end
 
 -- The text typed for a new task, trimmed, or nil: blank, or nothing left
--- once attributes and links to projects are taken out, which is said.
+-- once attributes, embeds and links to projects are taken out, which is said.
 local function newTaskText(text)
   if not text or trim(text) == "" then return nil end
   text = trim(text)
@@ -5645,7 +5648,7 @@ event.listen {
   name = "page:indexed",
   run = function(e)
     local page = tostring(e.data or "")
-    tl.projectSet = nil
+    tl.projectSet, tl.projectTurn = nil, tl.projectTurn + 1
     if startsWith(page, tl.taskFolder()) then
       tl.stateMap = nil
       -- Put back by someone before the index had Throughline's change, the
@@ -5661,13 +5664,18 @@ event.listen {
 }
 event.listen {
   name = "file:deleted",
-  run = function() tl.stateMap, tl.projectSet = nil, nil end,
+  run = function() tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1 end,
 }
 
 event.listen {
   name = "editor:pageLoaded",
   run = function()
-    tl.closePopover()
+    -- SilverBullet gives the editor the focus before the page has loaded, and the
+    -- panel took it (tl.onFocus): the new page's editor gets it back
+    if tl.popover then
+      tl.popoverBack, tl.popoverWidget = js.window.document.body, nil
+      tl.closePopover(true)
+    end
     tl.popoverBack = nil
     pcall(tl.markLinks)
   end,
