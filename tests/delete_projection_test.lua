@@ -95,6 +95,7 @@ return function(t)
     fake.pick = "Delete it, and make its 3 subtask(s) tasks of their own"
     tl.deleteTaskPage("Tasks/c")
     eq(string.find(fake.confirmed, "Deleted with it: 1 other task(s) on the page.", 1, true) ~= nil, true, fake.confirmed)
+    eq(string.find(fake.confirmed, "of their own, in P?\n\n• one\n• two q, in Q\n• ", 1, true) ~= nil, true, fake.confirmed)
     eq(fake.pages["Projects/P"], "## Tasks\n\n- [[Tasks/one|one]]\n- [[Tasks/task|task]]\n")
     eq(fake.pages["Projects/Q"], "q\n\n## Tasks\n\n- [[Tasks/two-q|two q]]\n")
     eq(string.find(fake.pages["Tasks/two-q"], "- [ ] two [[Projects/Q|q]]\n", 1, true) ~= nil, true)
