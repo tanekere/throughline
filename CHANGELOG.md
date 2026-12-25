@@ -9,6 +9,21 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- New: an AI that connects over SilverBullet's MCP server gets Throughline's
+  rules. A second page, `Throughline-Skill.md`, is installed with the library;
+  it says how tasks, projects and updates are written, which functions to call
+  and how to check the result. If you save the library by hand, save both
+  files. MCP is off by default in SilverBullet; the README says how to turn it
+  on.
+- New: `throughline.newProject`, `newTask`, `postUpdate` and `deleteTaskPage`
+  ask nothing when they are given their values, and return the page's name, or
+  `nil` and the reason. Called over MCP without them, they and
+  `pickProjectStatus` and `makeTaskPage` say so at once, where the call hung
+  before. A change made over MCP is saved at once.
+- Fixed: a board on a project page that is embedded in another page, or read
+  rendered over MCP, shows that project's tasks. It showed those of the page
+  that was open, often none. `throughline.focus { project = "this" }` does the
+  same.
 - Changed: one look instead of two themes. Cards, panels and shadows are
   lineish's; backgrounds, text, lines and the accent come from your
   SilverBullet theme, and follow it and light/dark without a reload. Status

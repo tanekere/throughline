@@ -12,7 +12,8 @@ settings and page formats may still change between versions. The
 [changelog](CHANGELOG.md) says what changed.
 
 It needs SilverBullet 3.0.1 or later. It is one library page of Space Lua and
-Space Style, with no plug and nothing to build.
+Space Style, with no plug and nothing to build, and a page of instructions for
+[an AI](#working-with-an-ai).
 
 ## Install
 
@@ -25,7 +26,8 @@ You need SilverBullet 3.0.1 or later, and a space you can write to.
    ghr:tanekere/throughline/Throughline.md
    ```
 
-3. SilverBullet creates the page `Library/tanekere/Throughline`. Run
+3. SilverBullet creates the pages `Library/tanekere/Throughline` and
+   `Library/tanekere/Throughline-Skill`. Run
    **System: Reload** (or reload the browser tab) so the library loads.
 4. Check it worked: the command palette now lists commands starting with
    `Throughline:`, and Configuration: Open has a Throughline section.
@@ -56,16 +58,18 @@ so only one copy loads.
 
 ### Installing by hand
 
-Download `Throughline.md` from the
+Download `Throughline.md` and `Throughline-Skill.md` from the
 [latest release](https://github.com/tanekere/throughline/releases/latest), save
-it in your space as `Library/tanekere/Throughline.md`, and reload. A copy made
-this way still updates through the Libraries tab, because the page carries its
-`ghr:` address.
+both in your space under `Library/tanekere/`, and reload. If you saved only
+`Throughline.md`, everything works except that an AI does not get the rules;
+save the second page next to it. A copy made this way still updates through the
+Libraries tab, because the page carries its `ghr:` address.
 
 ### Removing
 
-Run **Library: Manager** and remove Throughline, or delete the page
-`Library/tanekere/Throughline`, then reload. Your tasks, projects and task pages
+Run **Library: Manager** and remove Throughline, or delete the pages
+`Library/tanekere/Throughline` and `Library/tanekere/Throughline-Skill`, then
+reload. Your tasks, projects and task pages
 stay as they are: they are plain markdown. Settings you saved stay in
 `Library/Config` until you remove them.
 
@@ -401,6 +405,29 @@ cancelled states always share the Done column. Only the default states have
 icons; any other state shows as its name. A task whose state is not listed
 here stays on [the board](#the-board), in the first planned column.
 
+## Working with an AI
+
+SilverBullet has an MCP server, through which an AI such as Claude can read and
+change your space. It is off by default. An administrator turns it on in the
+Dashboard, under Settings, APIs: **Enable MCP**. Leave **Enable runtime API** on
+too: without it the AI can only edit text, not call Throughline's functions or
+see a board. The same page shows how to connect an AI.
+
+The AI then finds the page `Library/tanekere/Throughline-Skill`, which tells it
+how tasks and projects are written in your space and how to check its work. You
+have nothing to set up, and it follows your own folders, states and statuses.
+
+These functions ask nothing when they get their values, so an AI, or your own
+Space Lua, can call them. They return the page's name, or `nil` and the reason
+when nothing was written:
+
+| Function | What it does |
+| --- | --- |
+| `throughline.newProject(name, status)` | Creates a project page and does not open it. `status` may be left out |
+| `throughline.newTask(text, project, state)` | Creates a task page and lists it on the project. `text` may hold attributes, such as `[due: 2027-01-15]`; `project` and `state` may be left out |
+| `throughline.postUpdate(project, health, text)` | Adds an update dated today. `health` is `on-track`, `at-risk` or `off-track` |
+| `throughline.deleteTaskPage(page, subtasks)` | Deletes a task page and its projections at once, **without an Undo**. `subtasks` is `"keep"`, which makes them tasks of their own, or `"delete"` |
+
 ## Known limits
 
 - Widgets are drawn when the page is. A state change made on another device,
@@ -414,7 +441,9 @@ here stays on [the board](#the-board), in the first planned column.
 
 ## Development
 
-`Throughline.md` is the whole library. Its code is also in `throughline.lua`,
+`Throughline.md` is the whole library; `Throughline-Skill.md` tells an AI how to
+use it, and has to stay true when the page formats or the functions it names
+change. The library's code is also in `throughline.lua`,
 an exact copy of the `space-lua` block for reading with syntax highlighting;
 `python3 scripts/extract-lua.py` regenerates it after a change, and a release
 fails if the two differ. Read the code from the top: a comment there maps the
@@ -439,7 +468,8 @@ luajit tests/run.lua        # or lua5.4
 ```
 
 `scripts/check.sh` runs these and every other check CI runs: the copy matches
-`Throughline.md`, the version lines agree, `throughline.lua` parses. CI runs
+`Throughline.md`, the version lines agree, the release has every page it needs,
+`throughline.lua` parses. CI runs
 it on every push to the GitHub mirror; Gitea runs no CI, so run it before
 merging there.
 
@@ -474,7 +504,11 @@ line to match and run `python3 scripts/extract-lua.py`, so a copy taken from
 `main` does not claim to be the release. CI fails while the two differ.
 
 The workflow in `.github/workflows/release.yml` then creates the GitHub release,
-with `Throughline.md` attached and the changelog section as its notes. A tag
+with `Throughline.md` and `Throughline-Skill.md` attached and the changelog
+section as its notes. SilverBullet installs the pages in the `files:` list of
+`Throughline.md` from the same release, and an install fails when one is
+missing; `python3 scripts/check-files.py` checks that the list, the pages and
+the workflow agree. A tag
 with a suffix, such as `v0.0.4-rc1`, becomes a pre-release, which `ghr:`
 installs skip.
 

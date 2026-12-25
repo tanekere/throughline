@@ -21,6 +21,7 @@ local files = {
   "delete_projection_test", "overview_test", "capture_test",
   "state_write_test", "reorder_test", "owner_answers_test",
   "board_test",
+  "ai_test",
 }
 
 local passed, failed = 0, 0
