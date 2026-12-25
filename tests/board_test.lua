@@ -81,6 +81,15 @@ return function(t)
     eq(on("# Updates\n- [[Tasks/a]]\n## Tasks\n- [[Tasks/b]]\n"), { ["Tasks/b"] = 4 })
   end)
 
+  test("listedOn: an item with more text is a card's place only under Tasks", function()
+    local function on(text) return fn.listedOn(fn.splitLines(text)) end
+    local more = "- [[Tasks/a]] waits\n- [[Tasks/b|B [1] x]] [due: 2026-12-30] [[Projects/P]] [[Projects/Q|Q]]\n- [[Tasks/c]]\n  and more\n- [[Tasks/d]] [[People/Bob]]\n"
+    eq(on("## Notes\n" .. more), { ["Tasks/b"] = 3 })
+    eq(on("# Tasks\n## Group\n" .. more), { ["Tasks/a"] = 3, ["Tasks/b"] = 4, ["Tasks/c"] = 5, ["Tasks/d"] = 7 })
+    -- one with only the link goes first, and what is under a note is the note's
+    eq(on("## Tasks\n- [[Tasks/a]] waits\n## Later\n- [[Tasks/a]]\n- [[Tasks/b]] waits\n  - [[Tasks/c]]\n"), { ["Tasks/a"] = 4 })
+  end)
+
   test("without a Tasks heading a list of updates is not the task list", function()
     local ls = { "text", "", "## Updates", "- [[Tasks/a]] is done", "" }
     fn.appendToList(ls, "- [[Tasks/b|B]]")

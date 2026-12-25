@@ -122,24 +122,68 @@ return function(t)
       "# W\n\n- [[Tasks/a|a]]\n- [[Tasks/f|f]]\n- [[Tasks/b|b]]\n- [[Tasks/c|c]]\n\nafter\n")
   end)
 
-  -- Pages with one to three lists, links in other sections and in updates, and
-  -- cards in three columns: a drop leaves each column as it was seen, but for
-  -- the card that moved, and no line is lost, changed or taken from an update.
+  local WAITS = "- [[Tasks/a]] waits for Bob\n  - call Monday\n    - [[Tasks/d]]\n"
+
+  test("a note that names a card is not moved, nor added to (S1)", function()
+    local function page(tasks, later) return "## Tasks\n" .. tasks .. "\n## Notes\n" .. WAITS .. "\n## Later\n" .. later end
+    eq((move(page("- [[Tasks/a]]\n- [[Tasks/b]]\n", "- [[Tasks/c]]\n"), "Tasks/a", "a", nil, "Tasks/c")),
+      page("- [[Tasks/b]]\n", "- [[Tasks/c]]\n- [[Tasks/a]]\n"))
+    -- the card above is only in the note: both go to the task list
+    eq((move(page("- [[Tasks/b]]\n", ""), "Tasks/e", "e", nil, "Tasks/d", cards("a", "d"))),
+      page("- [[Tasks/b]]\n- [[Tasks/a|a]]\n- [[Tasks/d|d]]\n- [[Tasks/e|e]]\n", ""))
+    -- without a Tasks heading too
+    local T = "## Notes\n" .. WAITS
+    eq((move(T, "Tasks/a", "a", nil, nil, {})), T .. "\n## Tasks\n\n- [[Tasks/a|a]]\n")
+  end)
+
+  test("an item with more text moves in the task list, but not out of it", function()
+    eq((move("## Tasks\n- [[Tasks/a]] waits\n  - n\n- [[Tasks/b]]\n", "Tasks/a", "a", nil, "Tasks/b")),
+      "## Tasks\n- [[Tasks/b]]\n- [[Tasks/a]] waits\n  - n\n")
+    eq((move("## Tasks\n- [[Tasks/a]] waits\n  - n\n\n## Later\n1. [[Tasks/b]]\n", "Tasks/a", "a", nil, "Tasks/b")),
+      "## Tasks\n- [[Tasks/a]] waits\n  - n\n\n## Later\n1. [[Tasks/b]]\n2. [[Tasks/a|a]]\n")
+  end)
+
+  test("of two lines with only the link the first one is the card's, and moves", function()
+    eq((move("- [[Tasks/a]]\n- [[Tasks/b]]\n\n## Later\n- [[Tasks/c]]\n- [[Tasks/a|A]]\n", "Tasks/a", "a", nil, "Tasks/b")),
+      "- [[Tasks/b]]\n- [[Tasks/a]]\n\n## Later\n- [[Tasks/c]]\n- [[Tasks/a|A]]\n")
+  end)
+
+  test("a card added between numbered groups does not turn the next into text", function()
+    eq((move("## Tasks\n1. Group 1\n   - [[Tasks/a]]\n2. Group 3\n", "Tasks/c", "c")),
+      "## Tasks\n1. Group 1\n   - [[Tasks/a]]\n2. [[Tasks/c|c]]\n2. Group 3\n")
+  end)
+
+  -- Pages with one to three lists, with a Tasks heading or without, notes that
+  -- name cards before, between and after them, and cards in three columns. A drop
+  -- leaves each column as it was seen, but for the card that moved; no line is
+  -- lost or changed, and notes and updates are byte for byte as they were.
   test("after a drop the board shows what was seen (random pages)", function()
     local seed = 11
     local function rnd(n) seed = (seed * 16807) % 2147483647; return seed % n + 1 end
     local NAMES = { "a", "b", "c", "d", "e", "f", "g", "h" }
-    -- where the page lists each: the updates come last, under their heading
-    local function lines(text)
-      local at, all, n = {}, {}, 0
-      for l in string.gmatch(string.match(text, "^(.*)## Updates"), "([^\n]*)\n") do
+    -- each card's line, how often each line is there, and the notes and updates
+    local function read(text)
+      local at, more, all, kept, n, part, noted = {}, {}, {}, {}, 0, "", false
+      for l in string.gmatch(text, "([^\n]*)\n") do
         n = n + 1
-        local p = string.match(l, "^%s*[-*%d.]+ %[%[Tasks/(%w)|")
-        if p and not at[p] then at[p] = n end
-        local bare = string.gsub(string.gsub(l, "^%s*[-*] ", ""), "^%s*%d+%. ", "")
-        all[bare] = (all[bare] or 0) + 1
+        part = string.match(l, "^## (.*)$") or part
+        if string.find(part, "^Notes") or part == "Updates" then
+          kept[part] = (kept[part] or "") .. l .. "\n"
+        else
+          local bare = string.gsub(string.gsub(l, "^%s*[-*] ", ""), "^%s*%d+%. ", "")
+          all[bare] = (all[bare] or 0) + 1
+          local p, rest = string.match(bare, "^%[%[Tasks/(%w)|%w%]%](.*)$")
+          -- what is under a note is the note's
+          if not string.find(l, "^ ") then noted = p and rest ~= "" and part ~= "Tasks" end
+          if noted then p = nil end
+          if p and rest == "" then at[p] = at[p] or n
+          elseif p and part == "Tasks" then more[p] = more[p] or n end
+        end
       end
-      return at, all
+      for p, i in pairs(more) do at[p] = at[p] or i end
+      -- a new "## Tasks" at the end has a blank line above it
+      for k, v in pairs(kept) do kept[k] = string.gsub(v, "\n+$", "") end
+      return at, all, kept
     end
     local function column(col, key, at)
       local out = {}
@@ -151,44 +195,66 @@ return function(t)
       return out
     end
     for run = 1, 1500 do
-      local col, free, out = {}, {}, { "text", "" }
+      local col, free, out, notes, holds = {}, {}, { "text", "" }, 0, {}
+      local function add(l) table.insert(out, l) end
+      local function name() return NAMES[rnd(#NAMES)] end
+      local function link(n) return "[[Tasks/" .. n .. "|" .. n .. "]]" end
+      local function note()
+        if rnd(2) == 1 then return end
+        notes = notes + 1
+        add("## Notes " .. notes)
+        for _ = 1, rnd(3) do
+          add(({ "- ", "* ", "1. " })[rnd(3)] .. link(name()) .. " waits for Bob")
+          if rnd(2) == 1 then add("   - call Monday"); add("     - " .. link(name())) end
+        end
+        add("")
+      end
       for _, n in ipairs(NAMES) do col[n] = rnd(3); table.insert(free, rnd(#free + 1), n) end
+      local headed = rnd(3) > 1
+      note()
       for list = 1, rnd(3) do
-        table.insert(out, "## " .. ({ "Tasks", "Later", "Notes" })[list])
-        table.insert(out, "")
+        add("## " .. ({ headed and "Tasks" or "Now", "Later", "Some day" })[list])
+        add("")
         local mark = ({ "- ", "* ", "1. " })[rnd(3)]
         for _ = 1, rnd(4) - 1 do
           local n = table.remove(free)
           if n then
-            table.insert(out, mark .. "[[Tasks/" .. n .. "|" .. n .. "]]" .. (list == 3 and " waits" or ""))
-            if rnd(3) == 1 then table.insert(out, "   - note on " .. n) end
+            add(mark .. link(n) .. (rnd(4) == 1 and " asked" or ""))
+            if rnd(3) == 1 then add("   - note on " .. n) end
+            local under = rnd(4) == 1 and table.remove(free)
+            if under then add("   - " .. link(under)); holds[n] = true end
           end
         end
-        table.insert(out, "")
+        add("")
+        note()
       end
-      local updates = "## Updates\n### 2026-12-20 [health: on-track]\n```\n# run\n```\n- [[Tasks/a|a]] is done\n- [[Tasks/h|h]] too\n"
-      local text = table.concat(out, "\n") .. "\n" .. updates
-      local at, was = lines(text)
-      local name, key = NAMES[rnd(#NAMES)], rnd(3)
+      for _, l in ipairs({ "## Updates", "### 2026-12-20 [health: on-track]", "```", "# run", "```", "- [[Tasks/a|a]] is done" }) do add(l) end
+      local text = table.concat(out, "\n") .. "\n"
+      local at, was, kept = read(text)
+      local moved, key = name(), rnd(3)
+      while holds[moved] do moved = name() end -- it would take the cards under it along
       local want = {}
       for k = 1, 3 do
         want[k] = {}
-        for _, n in ipairs(column(col, k, at)) do if n ~= name then table.insert(want[k], n) end end
+        for _, n in ipairs(column(col, k, at)) do if n ~= moved then table.insert(want[k], n) end end
       end
       local place = rnd(#want[key] + 1)
       local above = {}
       for i = 1, place - 1 do table.insert(above, want[key][i]) end
       local function page(n) return n and "Tasks/" .. n end
       local before, after = page(want[key][place]), page(want[key][place - 1])
-      table.insert(want[key], place, name)
-      local now = move(text, page(name), name, before, after, cards(table.unpack(above)))
-      col[name] = key
-      local at2, is = lines(now)
+      table.insert(want[key], place, moved)
+      local now = move(text, page(moved), moved, before, after, cards(table.unpack(above)))
+      col[moved] = key
+      local at2, is, kept2 = read(now)
       local got = {}
       for k = 1, 3 do got[k] = column(col, k, at2) end
-      eq({ run, got }, { run, want })
-      for l, c in pairs(was) do if l ~= "" then eq({ run, l, is[l] }, { run, l, c }) end end
-      eq(string.sub(now, -#updates), updates)
+      eq({ run, got }, { run, want }, text .. "=>\n" .. now)
+      for l, c in pairs(was) do
+        -- a line with only the link may be new
+        if l ~= "" and (is[l] or 0) < c then eq({ run, l, is[l] }, { run, l, c }) end
+      end
+      eq({ run, kept2 }, { run, kept })
     end
   end)
 
@@ -202,6 +268,9 @@ return function(t)
     stays("### 2026-12-20 [health: on-track]\n#release\n- [[Tasks/u]] is done\n")
     eq(tl.headingsIn({ "# A", "#b", "```", "## C", "``", "```", "## D", "####### E", "- ```", "  x", "# F" }),
       { [1] = 1, [7] = 2, [11] = 1 }) -- F: the code block ended with its item
+    -- in HTML comments, closed, not closed and in a code block
+    eq(tl.headingsIn({ "<!--", "```", "# A", "-->", "# B", "<!-- x -->", "# C", "```", "<!--", "```", "# D", "-->", "<!--", "# E" }),
+      { [5] = 1, [7] = 1, [11] = 1, [14] = 1 })
     eq(#tl.updatesOf("### 2026-12-20 [health: on-track]\none\n```\n# run\n```\ntwo\n#tag\n"), 1)
     eq(tl.updatesOf("### 2026-12-20 [health: on-track]\none\n```\n# run\n```\ntwo\n## Next\n")[1].text, "one\n```\n# run\n```\ntwo")
   end)

@@ -93,6 +93,14 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   line. Nothing is moved from or added to an update, and a link there no longer
   gives a card its place. A `# comment` in a code block or a `#tag` at the start of
   a line no longer ends an update.
+- Changed: a list item that links to a task and says more, such as
+  `- [[Tasks/x]] waits for Bob`, is a note, which dragging a card neither moves nor
+  adds to. Only under a `## Tasks` heading does it still list the task. A task that
+  has no other line on the project page now shows after the listed ones and counts
+  as "not in the list": press Add, or put your list under `## Tasks`. A line with
+  only the link gives a card its place before one that says more.
+- Fixed: a task added after a group in a numbered list could turn the next group
+  into text.
 - Fixed: Undo after a drag to another column on the project's own page put the
   state back but left the lines added to the list.
 - Fixed: a card moved between a bullet list and a numbered list could become part

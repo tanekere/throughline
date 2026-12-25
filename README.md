@@ -207,6 +207,13 @@ counted. A link in an update, under `## Updates` or a dated heading with a
 health, does not make a task listed or give its card a place, and dragging never
 moves it.
 
+The same goes for a note that starts with a link to a task and says more, such as
+`- [[Tasks/rerun-load-test]] waits for Bob`, and for what is nested under it. Only
+under a `## Tasks` heading does such a line list the task, unless another line has
+only the link. A project link and attributes after the link are no text. A task
+with two lines that hold only the link has its place at the first, and dragging
+moves only that one.
+
 A task in a state that is not in the [settings](#settings), such as `[doing]`
 or `[IN PROGRESS]`, shows in the column of the first planned state, To do, with
 the state as written on its card, and counts there in the projects overview.

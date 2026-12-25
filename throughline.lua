@@ -2301,16 +2301,43 @@ local function projectionOn(line)
   return page and startsWith(page, tl.taskFolder()) and page or nil
 end
 
+-- Whether the list item at line `at` of `ls` holds only the link it starts with:
+-- links to projects and attributes may follow, other text makes it a note.
+function tl.onlyLink(ls, at)
+  local s = string.sub(ls[at], #itemMark(ls[at]) + 1)
+  -- the lines its text goes on over
+  local i, numbered = at + 1, inNumbered(ls, at)
+  while ls[i] and not startsBlock(ls[i], numbered) do s, i = s .. " " .. ls[i], i + 1 end
+  -- the title can have single brackets in it
+  local link = string.match(s, "^%[%[[^%]]*%]%]") or string.match(s, "^%[%[[^%]|]+|.-%]%]")
+  if not link then return false end
+  s = string.sub(s, #link + 1)
+  if s == "" then return true end -- most of them
+  s = string.gsub(withoutAttrs(s), "%[%[([^%]|]+)[^%]]*%]%]", function(p)
+    return startsWith(p, tl.projectFolder()) and "" or "x"
+  end)
+  return not string.find(s, "%S")
+end
+
 -- The headings among the lines `ls`: line number -> level. A "# comment" in a
--- code block is none, nor is a #tag.
+-- code block is none, nor is a #tag, nor anything in an HTML comment.
 function tl.headingsIn(ls)
-  local out, fence = {}, nil
+  local out, fence, comment = {}, nil, 0
   -- the column where the text of a list item starts, from its itemMark
   local function textCol(mark) return indentOf(mark) + #string.match(mark, "^[ \t]*(.*)$") end
   for i, l in ipairs(ls) do
     -- the code block of a list item ends with the item, closed or not
     if fence and fence.col > 0 and string.find(l, "%S") and indentOf(l) < fence.col then fence = nil end
-    if startsWith(l, "#") then
+    if not fence and i > comment and string.find(l, "<!--", 1, true) then
+      local open = string.match(string.sub(l, #(itemMark(l) or "") + 1), "^ ? ? ?<!%-%-(.*)$")
+      -- up to the line that closes it; one that is never closed hides nothing
+      for j = i, open and #ls or 0 do
+        if string.find(j == i and open or ls[j], "-->", 1, true) then comment = j; break end
+      end
+    end
+    if i <= comment then
+      -- no heading and no code block
+    elseif startsWith(l, "#") then
       local marks = string.match(l, "^(#+)%s")
       if marks and #marks <= 6 and not fence then out[i] = #marks end
     elseif fence then
@@ -2354,6 +2381,7 @@ end
 -- under Updates, except a Tasks heading there, and under a dated heading with a
 -- health anywhere. An update that starts with a link to a task,
 -- `- [[Tasks/x]] is done`, is no list of tasks, and nothing moves its lines.
+-- Also the lines of the Tasks part, as tasksSection.
 function tl.updateLines(ls)
   local out, heads = {}, tl.headingsIn(ls)
   local head, stop = tasksSection(ls, nil, heads)
@@ -2364,16 +2392,32 @@ function tl.updateLines(ls)
     local tasks = head and from and head > from and i >= head and i <= stop
     if dated or (from and i >= from and i <= to and not tasks) then out[i] = true end
   end
-  return out
+  return out, head, stop
 end
 
--- The task pages in the project page's lists, each with the line it is on.
+-- The task pages in the project page's lists, each with the line that gives its
+-- card a place: the first item with only its link, in any list, else the first
+-- one with more text under the Tasks heading. Elsewhere an item with more text,
+-- `- [[Tasks/x]] waits for Bob`, is a note, with all that is nested under it: it
+-- lists nothing, and nothing moves it or is added next to it.
 local function listedOn(ls)
-  local out, updates = {}, tl.updateLines(ls)
-  for i, l in ipairs(ls) do
-    local p = projectionOn(l)
-    if p and not out[p] and not updates[i] then out[p] = i end
+  local out, noted = {}, {}
+  local updates, head, stop = tl.updateLines(ls)
+  local i = 1
+  while i <= #ls do
+    local p = projectionOn(ls[i])
+    if p and not updates[i] then
+      if tl.onlyLink(ls, i) then
+        out[p] = out[p] or i
+      elseif head and i > head and i <= stop then
+        noted[p] = noted[p] or i
+      else
+        i = itemEnd(ls, i)
+      end
+    end
+    i = i + 1
   end
+  for p, at in pairs(noted) do out[p] = out[p] or at end
   return out
 end
 
@@ -2406,15 +2450,18 @@ function tl.matchMarker(item, line, below)
 end
 
 -- Add the lines of a projection to the end of the project page's task list:
--- the one under its Tasks heading, else the last list with a projection, else
--- under a new `## Tasks`; never to an update. They go after what is nested under
--- the item before them.
+-- the one under its Tasks heading, else the last list that lists a task, else
+-- under a new `## Tasks`; never to an update or a note. They go after what is
+-- nested under the item before them.
 local function appendToList(ls, item)
   if type(item) == "string" then item = { item } end
-  local head, stop = tasksSection(ls)
-  local updates = tl.updateLines(ls)
+  local updates, head, stop = tl.updateLines(ls)
   local last
-  for i = head or 1, stop or #ls do
+  for _, i in pairs(listedOn(ls)) do
+    if i >= (head or 1) and i <= (stop or #ls) and i > (last or 0) then last = i end
+  end
+  -- all that the Tasks part lists may have its place in another list
+  for i = head and not last and head or #ls + 1, stop or #ls do
     if projectionOn(ls[i]) and not updates[i] then last = i end
   end
   local at
@@ -2427,8 +2474,11 @@ local function appendToList(ls, item)
       last = up
     end
     at = itemEnd(ls, last)
-    -- a numbered item that only has tasks under it is no neighbour to follow
-    if projectionOn(ls[last]) or not isNumbered(ls[last]) then tl.matchMarker(item, ls[last], true) end
+    -- a numbered item that only has tasks under it is no neighbour to follow,
+    -- but the number right below would become text after a bullet
+    if projectionOn(ls[last]) or not isNumbered(ls[last]) or isNumbered(ls[at + 1] or "") then
+      tl.matchMarker(item, ls[last], true)
+    end
   else
     if not head then
       while #ls > 0 and string.match(ls[#ls], "^%s*$") do table.remove(ls) end
@@ -2468,7 +2518,8 @@ end
 -- when the page lists neither neighbour. A listed card shows before all that are
 -- not listed, so to stay where it was dropped it needs those above it listed too:
 -- each goes after the one above it, where its place among the listed ones is, or
--- with none to the end of the list. One without a title is not added.
+-- with none to the end of the list. One without a title is not added. Only the
+-- line that gives the card its place moves (listedOn), not another that names it.
 -- Returns the page's text before and after; nil when nothing changed.
 function tl.reorder(project, page, alias, beforePage, afterPage, above)
   return editLines(project, function(ls)
@@ -2499,23 +2550,20 @@ function tl.reorder(project, page, alias, beforePage, afterPage, above)
       if before or after then tl.placeBeside(ls, item, before or after, not before) else appendToList(ls, item) end
       return
     end
-    -- Every line that lists it above its new place moves: the first one that is
-    -- left gives the card its place.
-    local items = {}
-    local before, after
-    repeat
-      local item = {}
-      for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
-      table.insert(items, item)
-      before, after = find(beforePage), find(afterPage)
-      -- the neighbours are nested under the item itself, or not listed: leave it
-      if not before and not after then return false end
-      at = find(page)
-    until not at or at > (before or after)
-    for i = #items, 1, -1 do
-      tl.placeBeside(ls, items[i], before or after, not before)
-      before = before and find(page)
+    -- an item with more text gives no place outside the Tasks part: it stays, and
+    -- the card gets a line of its own there
+    local _, head, stop = tl.updateLines(ls)
+    local to = find(beforePage) or find(afterPage)
+    if to and not (head and to > head and to <= stop) and not tl.onlyLink(ls, at) then
+      tl.placeBeside(ls, { "- " .. tl.linkTo(page, alias or page) }, to, not find(beforePage))
+      return
     end
+    local item = {}
+    for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
+    local before, after = find(beforePage), find(afterPage)
+    -- the neighbours are nested under the item itself, or not listed: leave it
+    if not before and not after then return false end
+    tl.placeBeside(ls, item, before or after, not before)
   end)
 end
 
