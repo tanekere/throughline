@@ -1191,15 +1191,24 @@ local function projectProblem(project)
   if not isProject(project) then return project .. " is not a project" end
 end
 
--- the first project linked in `text`, or else in an attribute there, or nil
+-- The first project linked in the words of `text`, else the one in its `project:`
+-- attribute (the last one written counts, as for the index), or nil. A link in any
+-- other attribute, such as `blockedBy`, does not say where a task belongs.
 local function projectIn(text)
-  for _, s in ipairs({ withoutAttrs(text or ""), text or "" }) do
+  local function first(s)
     for target in string.gmatch(s, "%[%[([^%]|]+)") do
       local name = tl.pageOf(target)
       if isProject(name) then return name end
     end
+    return nil
   end
-  return nil
+  text = text or ""
+  local found = first(withoutAttrs(text))
+  if found then return found end
+  for _, a in ipairs(attrsIn(text)) do
+    if a.key == "project" then found = first(a.value) or found end
+  end
+  return found
 end
 
 ---------------------------------------------------------------------------
@@ -1476,6 +1485,25 @@ local function taskEndIn(text, s, e)
     if startsBlock(line, numbered) then return e end
     e = stop
   end
+end
+
+-- The project of the task whose first line is `s` to `e` in `text`, from the
+-- task's own lines.
+function tl.projectAt(text, s, e)
+  return projectIn(string.sub(text, s, taskEndIn(text, s, e)))
+end
+
+-- The project of the task page with text `text`: its task's, else one in the notes
+-- on the page. Not one of another task there: that is where that one belongs.
+function tl.projectOfPage(text)
+  local s, e = taskLineIn(text)
+  local own = s and tl.projectAt(text, s, e)
+  if own then return own end
+  local notes = {}
+  for _, l in ipairs(splitLines(text)) do
+    if not taskMark(l, "[%s>]*") then table.insert(notes, l) end
+  end
+  return projectIn(table.concat(notes, "\n"))
 end
 
 -- an attribute value as the index has it: without the quotes around it
@@ -3103,6 +3131,21 @@ function tl.noteScroll(el)
   tl.boardScroll[tl.boardPlace(el)] = left > 0 and left or nil
 end
 
+-- A board added or removed above another of its project changes which one that is:
+-- give the boards on screen their places again. Called before a board is drawn.
+function tl.placeBoards()
+  if not next(tl.boardScroll) then return end
+  local boards, moved = js.window.document.querySelectorAll("#sb-main .tl-board[data-place]"), {}
+  for i = 0, boards.length - 1 do
+    local el = boards.item(i)
+    local place = el.getAttribute("data-place")
+    el.removeAttribute("data-place")
+    table.insert(moved, { el = el, left = tl.boardScroll[place] })
+    tl.boardScroll[place] = nil
+  end
+  for _, b in ipairs(moved) do tl.boardScroll[tl.boardPlace(b.el)] = b.left end
+end
+
 function tl.keepScroll()
   if not next(tl.boardScroll) then return end
   local boards = js.window.document.querySelectorAll("#sb-main .tl-board")
@@ -3203,6 +3246,7 @@ function tl.board(project)
   }
   tl.recountUnlisted(board)
   tl.beforeRedraw(project) -- typing can have begun meanwhile
+  pcall(tl.placeBoards)
   -- a block widget: SilverBullet keeps its height while the page loads, and
   -- puts no empty text lines round it as it does round an inline one
   return widget.htmlBlock(board)
@@ -5971,7 +6015,7 @@ local function blockAt(text, cursor)
     if need == 0 then break end
     local l = texts[i]
     if not string.match(l, "^%s*$") and indentOf(l) < need then
-      inherited = inherited or projectIn(l)
+      inherited = inherited or tl.projectAt(text, ls[i].from + 1, ls[i].to)
       need = indentOf(l)
     end
   end
@@ -6025,19 +6069,15 @@ function tl.makeTaskPage(suggested)
     editor.flashNotification(target .. " already exists", "error")
     return
   end
-  -- the source names its project explicitly: its own link, else the project
-  -- page it came from, else the nearest project link above it, else the
-  -- project of the task page it came from
-  local project = projectIn(first)
-  if not project then
-    if isProject(page) then project = page
-    else project = b.inheritedProject end
-    if not project and startsWith(page, folder) then
-      local s, e = taskLineIn(before)
-      project = s and projectIn(string.sub(before, s, e)) or projectIn(before)
-    end
-  end
-  if project and not tl.linksTo(first, project) then b.lines[1] = first .. " [[" .. project .. "]]" end
+  -- the source names its project explicitly: its own, else that of the nearest
+  -- line above it that has one, else that of the task page or project page it
+  -- came from
+  local text = table.concat(b.lines, "\n")
+  local own = string.sub(text, 1, taskEndIn(text, 1, #first))
+  local project = projectIn(own) or b.inheritedProject
+    or startsWith(page, folder) and tl.projectOfPage(before)
+    or isProject(page) and page
+  if project and not tl.linksTo(own, project) then b.lines[1] = first .. " [[" .. project .. "]]" end
   local body = table.concat(b.lines, "\n") .. "\n"
   local promoted = b.nested and startsWith(page, folder)
   if promoted then body = body .. "\n[partOf: [[" .. page .. "]]]\n" end
@@ -6156,8 +6196,10 @@ local function promoteSubtasks(blocks, project, done)
   local order, listed = {}, {}
   for _, b in ipairs(blocks) do
     local lines = { table.unpack(b.lines) }
-    local own = projectIn(lines[1]) or project
-    if own and not tl.linksTo(lines[1], own) then lines[1] = lines[1] .. " [[" .. own .. "]]" end
+    local text = table.concat(lines, "\n")
+    text = string.sub(text, 1, taskEndIn(text, 1, #lines[1]))
+    local own = projectIn(text) or project
+    if own and not tl.linksTo(text, own) then lines[1] = lines[1] .. " [[" .. own .. "]]" end
     local slug = tl.slugFor(b.title)
     local target = folder .. slug
     createTaskPage(target, table.concat(lines, "\n") .. "\n")
@@ -6368,8 +6410,7 @@ function tl.deleteTaskPage(target, subtasks)
   local keep = false
   local project
   if #blocks > 0 then
-    local s, e = taskLineIn(pageText)
-    project = s and projectIn(string.sub(pageText, s, e)) or nil
+    project = tl.projectOfPage(pageText)
     local what = subtasks or askAboutSubtasks(target, blocks, project, projections, other)
     if not what then return end
     keep = what == "keep"

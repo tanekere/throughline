@@ -87,7 +87,8 @@ with the overview, a project, its tasks and their dates. In short:
    `- [ ] write the about page [[Projects/Website]] [due: 2026-11-01]`.
    `/due`, `/scheduled`, `/progress` and `/blocked` write those attributes
    for you. A link to a heading of the project's page, `[[Projects/Website#Goals]]`,
-   does too; one inside an attribute does not.
+   does too. Of the attributes only `[project: [[Projects/Website]]]` says where a
+   task belongs, once it has a page of its own; a link in the task's text goes first.
 3. **`/task` is the preferred way to create a task.** Type it on any line, empty
    or not: the line becomes a task, the task moves to a page of its own, and a
    link to it takes its place. The New task button on a board does the same

@@ -131,8 +131,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   such a task still looked blocked, and its link's due date was red.
 - Fixed: a task that links to a heading or a place in its project,
   `[[Projects/Website#Goals]]`, was not on the project's board, and Make task page and
-  New task did not list it. A project named only in an attribute,
+  New task did not list it. A project named only in a `project:` attribute,
   `[project: [[Projects/Website]]]`, gets a link on the new task's line as well.
+- Fixed: a link to a project in another attribute, such as `blockedBy`, could decide
+  the project of a task that gets a page of its own. The order is: a link in its text,
+  its `project:` attribute, the task it is nested under, the page it is on.
 - Fixed: a board that is scrolled sideways, as on a phone, jumped back to its first
   column after every change.
 - Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a
