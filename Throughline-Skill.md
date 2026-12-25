@@ -110,7 +110,7 @@ Wait a second for the index, then list what the board shows. Fix the line of a t
 local known, out = {}, {}
 for _, s in ipairs(throughline.states()) do known[s.state] = true end
 for _, t in ipairs(throughline.sources("Projects/Website relaunch")) do
-  table.insert(out, { page = t.page, title = throughline.plainText(t.name), state = t.state,
+  table.insert(out, { page = t.page, title = throughline.titleText(t.name, t.page), state = t.state,
     known = known[t.state] or false, column = throughline.columnOf(t.state), due = t.due, written = t.written, blockedBy = t.blockedBy })
 end
 return out

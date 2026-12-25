@@ -18,9 +18,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - New: `throughline.newProject`, `newTask`, `postUpdate` and `deleteTaskPage`
   ask nothing when they are given their values, and return the page's name, or
   `nil` and the reason. When `newTask` wrote the page but could not list it on
-  the project, it returns the name and what is missing. Called over MCP without them, they and
-  `pickProjectStatus` and `makeTaskPage` say so at once, where the call hung
-  before. A change made over MCP is saved at once.
+  the project, it returns the name and what is missing. Called over MCP without
+  them, they and `pickProjectStatus` and `makeTaskPage` say so at once, where the
+  call hung before. A change made over MCP is saved at once.
 - Fixed: a board on a project page that is embedded in another page, or read
   rendered over MCP, shows that project's tasks. It showed those of the page
   that was open, often none. `throughline.focus { project = "this" }` does the
@@ -121,6 +121,17 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   them.
 - Fixed: a task that is only a link had no title. It shows the name of the linked
   page or, for a link to its project, of its own page.
+- Changed: a link without an alias stays in a title, by the last part of its name:
+  `Call [[People/Bob]] about invoice` shows as "Call Bob about invoice", where it was
+  "Call about invoice". Links to projects are still left out. List lines written
+  before keep their text.
+- Fixed: the overview counted a task that is done by a `done:` attribute as To do.
+- Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a
+  card's Delete or a change that Focus' filter hides, keys could change the page.
+- Fixed: the Progress slider changed its length while it was dragged, so the value
+  ended elsewhere than aimed. Dragged back to where it was, it said a value that is
+  not on the page.
+- Fixed: a wide gap between the icon of a state such as `[DOING]` and the text.
 - Fixed: a task on two boards of one page opened on both; a notification could name
   the page of a task just written, not the task; a project with only cancelled
   tasks said "No tasks"; and a blank state that is not in the settings had an empty

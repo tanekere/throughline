@@ -66,12 +66,12 @@ return function(t)
     eq(fake.pages, { ["Projects/Website"] = WEBSITE })
   end)
 
-  test("New task refuses text that is only a link, like Make task page", function()
-    fake.pages["Notes/x"] = "plain\n"
-    fake.prompt = "[[Notes/x]]"
+  test("New task refuses text that is only a link to a project, like Make task page", function()
+    fake.pages["Projects/x"] = "plain\n"
+    fake.prompt = "[[Projects/x]]"
     fake.pick = "No project"
     tl.newTask()
-    eq(fake.pages, { ["Notes/x"] = "plain\n" })
+    eq(fake.pages, { ["Projects/x"] = "plain\n" })
     eq(fake.notes[1], { msg = "Give the task some text first", kind = "error" })
   end)
 

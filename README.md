@@ -109,7 +109,9 @@ subtasks, it gets a page in `Tasks/`. The first task on that page is the task;
 the rest of the page is its notebook. A task page belongs to the project its
 task links to. That first line is plain text: on the line with the cursor the
 state shows as `[BLOCKED]`, ready to edit. The **Edit task** button above the
-page opens the same editing panel as a projection's icon.
+page opens the same editing panel as a projection's icon. In the task's title on
+boards and lists, a link to a project is left out, and any other link shows by its
+alias or the last part of its name.
 
 **A projection is a link to a task page.** On every other page the task
 appears as a plain link, `- [[Tasks/rerun-load-test|rerun the load test]]`, drawn

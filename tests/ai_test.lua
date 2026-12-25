@@ -298,6 +298,7 @@ return function(t)
       eq(call(tl.postUpdate, "Projects/Garden", "on-track", text), { nil, "Give the update some text" })
     end
     eq(call(tl.deleteTaskPage, 5, "keep"), { nil, "5 is not a task page" })
+    eq(select("#", tl.deleteTaskPage({}, "keep")), 2) -- plain Lua takes the number for text
     eq(call(tl.newTask, "a\rb"), { nil, "The task's text is one line" })
     eq(call(tl.newProject, "a\nb"), { nil, "A project name is one line" })
     eq(call(tl.newProject, "a\\b"), { nil, "A project name cannot contain \\" })
