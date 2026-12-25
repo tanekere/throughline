@@ -121,7 +121,7 @@ leaving the list:
 
 Pick a state, set the due and scheduled dates with the calendar, choose the
 task it is blocked by, or drag Progress. Every change is written to the task
-page at once, and the board on the same page follows. A change written to
+page at once, a date you type when you leave the field or press Enter, and the board on the same page follows. A change written to
 another page than the one you are on says what it did, with an Undo button for
 a few seconds (`"Write the brief" moved to Doing · Undo`). For 30 seconds,
 Throughline: Undo (`Ctrl+.` `z`) undoes the last such change, also after the
@@ -184,7 +184,7 @@ moves the card at once.
 
 The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
-rewrites that list. Task pages the list leaves out follow, earliest due first.
+rewrites that list (an open card by its top part). Task pages the list leaves out follow, earliest due first.
 
 A task page made by hand, or by another program, can link to the project
 without being in its list. The board then says so underneath, "2 not in the

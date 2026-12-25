@@ -25,6 +25,26 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   rendered over MCP, shows that project's tasks. It showed those of the page
   that was open, often none. `throughline.focus { project = "this" }` does the
   same.
+- Fixed: a key pressed in the task panel no longer changes the page behind it,
+  where Tab indented the task's line and Enter split it. Tab stays in the
+  panel, Enter and Space press its buttons, and Escape and Done give the focus
+  back to where it was. SilverBullet's shortcuts still work. The panel no
+  longer closes by itself when a board on the page is drawn again.
+- Fixed: a date typed slowly in an open card was saved half typed, and the
+  rest went into the wrong part of the date. A typed date is written when you
+  leave the field or press Enter, as one change with one Undo, and the board
+  waits with drawing itself again until then.
+- Fixed: a deleted task page that no page lists stayed on the board and in
+  Focus until it was gone for good. It disappears at once, and comes back on
+  Undo or when the page is kept because it changed.
+- Fixed: dragging the Progress slider in an open card dragged the card. An
+  open card is dragged by its top part.
+- Fixed: after Ctrl+Z, a hand edit or a change from another device, the board,
+  Focus and the links could show for 20 seconds, or until the next visit, what
+  Throughline had written before.
+- Fixed: a click on the last part of a projection's title opened the panel, not
+  the page. A right click on its icon opened the panel too, and the next click
+  did nothing.
 - Changed: one look instead of two themes. Cards, panels and shadows are
   lineish's; backgrounds, text, lines and the accent come from your
   SilverBullet theme, and follow it and light/dark without a reload. Status

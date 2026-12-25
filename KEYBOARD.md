@@ -131,6 +131,15 @@ one of its dropdowns, or on a section, which folds or unfolds it. Then:
 | Left / Right | folds or unfolds a section |
 | Shift+F10 | the row's menu: Change state…, Open |
 
+Change state… opens the task panel, as a click on a projection's icon does.
+While it is open it has the keys, and none of them changes the page:
+
+| Key | Does |
+| --- | --- |
+| Tab / Shift+Tab | next or previous control of the panel, round and round |
+| Enter or Space | presses the button; in a date, Enter writes what you typed, as leaving the field does |
+| Escape | closes the panel and goes back to where you were |
+
 ## Delete a task page
 
 Palette, then "Throughline: Delete task page", on the task page or with the

@@ -947,6 +947,25 @@ tl.deleting = tl.deleting or {}
 -- Its timer acts only while this is still its own, not one started after it.
 tl.deleteRuns = tl.deleteRuns or {}
 
+-- Forget what Throughline wrote on task page `page` once the page says
+-- something else: Ctrl+Z, a hand edit, a change from elsewhere. Returns true
+-- when something was forgotten.
+function tl.checkPending(page)
+  local st, due = tl.pending[page], tl.pendingDue[page]
+  if st and clock() - st.at > 20 then st, tl.pending[page] = nil, nil end
+  if due and clock() - due.at > 20 then due, tl.pendingDue[page] = nil, nil end
+  if not st and not due then return false end
+  local ok, text = pcall(tl.read, page)
+  if not ok or not text then return false end
+  local is, isDue = tl.stateAndDue(text)
+  -- compared with what is there now: another change can come during the read
+  local other
+  if st and is ~= st.state and tl.pending[page] == st then other, tl.pending[page] = true, nil end
+  if due and isDue ~= due.due and tl.pendingDue[page] == due then other, tl.pendingDue[page] = true, nil end
+  if other then tl.stateMap = nil end
+  return other == true
+end
+
 local function pendingState(page, indexed)
   local p = tl.pending[page]
   if not p then return indexed end
@@ -987,6 +1006,9 @@ end
 -- filtering by folder and project happens in Lua instead.
 -- `all` is every task, from cleanTasks, when the caller has it already.
 function tl.sources(project, all)
+  for _, written in ipairs({ tl.pending, tl.pendingDue }) do
+    for page in pairs(written) do tl.checkPending(page) end
+  end
   local folder = tl.taskFolder()
   local first = {}
   -- task pages being deleted (see tl.deleteTaskPage); usually none
@@ -1167,6 +1189,18 @@ function tl.taskAttrs(page)
     attrs[a.key] = string.match(a.value, "^[%[\"' ]*%[%[([^%]|]+)") or unquote(a.value)
   end
   return attrs
+end
+
+-- The state and the due date (or false) of the task on a task page with text
+-- `text`; nil when it has no task.
+function tl.stateAndDue(text)
+  local s, e = taskLineIn(text)
+  if not s then return nil end
+  local due = false
+  for _, a in ipairs(attrsIn(string.sub(text, s, taskEndIn(text, s, e)))) do
+    if a.key == "due" then due = unquote(a.value) end
+  end
+  return stateIn(string.sub(text, s, e)), due ~= "" and due
 end
 
 -- remember a due date just written, until the index has it
@@ -1414,7 +1448,7 @@ local function attrForm(page, attrs, subs, onChange)
     end
   end
   local function dateRow(key, label)
-    local input, timer
+    local input
     local typing = false
     -- What the field showed when it was last filled: "" also for a value that
     -- is no date, "next week", which stays until a date is chosen.
@@ -1422,14 +1456,14 @@ local function attrForm(page, attrs, subs, onChange)
     local function fill(v) input.value = v or ""; filled = input.value end
     local function revert() fill(attrs[key]) end
     -- Write the field's date. A date being typed changes with every key
-    -- (0002-12-31, 0020-12-31, ...), so typing is written once it is
-    -- finished: on leaving the field, on Enter, or a second after the last key;
-    -- `leaving` also takes an emptied field and drops half a date.
-    local function commit(leaving)
-      if timer then js.window.clearTimeout(timer); timer = nil end
+    -- (2026-12-02, 2026-12-24, ...) and nothing tells which one is the last, so
+    -- typing is written on leaving the field or on Enter; half a date is
+    -- dropped then. Until then tl.typingDate is the field, and its board is not
+    -- drawn again (tl.board).
+    local function commit()
+      if tl.typingDate == input then tl.typingDate = nil end
       local v = input.value or ""
       local whole = v ~= "" and (tonumber(string.sub(v, 1, 4)) or 0) >= 1000
-      if not leaving and not whole then return end
       typing = false
       if (v ~= "" and not whole) or (v == "" and input.validity.badInput) then return revert() end
       if v == filled then return end
@@ -1442,14 +1476,16 @@ local function attrForm(page, attrs, subs, onChange)
       ["data-key"] = key,
       value = attrs[key] or "",
       onkeydown = function(e)
-        if e.key == "Enter" then commit(true) elseif e.key ~= "Tab" then typing = true end
+        if e.key == "Enter" then return commit() end
+        if e.key ~= "Tab" then typing = true end
+        tl.typingDate = input
       end,
-      onchange = function()
-        if not typing then return commit(true) end
-        if timer then js.window.clearTimeout(timer) end
-        timer = js.window.setTimeout(function() commit(false) end, 1000)
+      -- a date picked from the calendar is whole
+      onchange = function() if not typing then commit() end end,
+      -- in another window the field keeps the focus: typing can go on after it
+      onblur = function()
+        if not typing or js.window.document.activeElement ~= input then commit() end
       end,
-      onblur = function() commit(true) end,
     }
     filled = input.value
     return dom.label {
@@ -1516,14 +1552,21 @@ local function attrForm(page, attrs, subs, onChange)
   showBlocker(blocker, blocker and tl.titleOf(blocker))
   local function chooseBlocker(e)
     e.preventDefault()
-    local button = e.target
+    local button = e.target.closest("button")
     local rows = openTaskRows(page)
     -- the picker is outside the panel; keep the panel open while it shows
     tl.picking = true
     local choice = pick("Blocked by which task?", rows)
     -- closing the picker refocuses and scrolls the editor a moment later;
-    -- keep the panel open through that too
-    js.window.setTimeout(function() tl.picking = false end, 400)
+    -- keep the panel open through that too, and the focus in it or in the card
+    local function refocus()
+      local form = button.isConnected and button.closest(".tl-pop, .tl-card")
+      if form and not form.contains(js.window.document.activeElement) then
+        button.focus(js.tojs({ preventScroll = true }))
+      end
+    end
+    refocus()
+    js.window.setTimeout(function() tl.picking = false; refocus() end, 400)
     if not choice then return end
     showBlocker(choice.page, choice.name)
     write("blockedBy", "[[" .. choice.page .. "]]", button, revertBlocker)
@@ -1679,10 +1722,16 @@ end
 -- Cmd or Alt, Alt with left or right, a function key, and the key after one of
 -- those, for shortcuts like Ctrl+. n. Not the ones that edit the page at its
 -- text cursor, which is out of sight; ' and " do that in every combination.
+-- With Caps Lock on, Shift gives the small letter, and SilverBullet takes
+-- Ctrl+Shift+D for Ctrl+D.
+--
+-- The task panel lets no key out (tl.panelKey), so it needs the same, on any
+-- of its controls; in a field, only what is typed with Ctrl or Cmd.
 tl.pageEditKeys = { ctrl = "abcdhitvxyz ", ctrlshift = "ahsvxyz8*.>:", ctrlalt = "cm", alt = "" }
 function tl.passKey(e)
-  if not e.isTrusted or not e.target.matches or not e.target.matches(WIDGETS) then return end
+  if not e.isTrusted or not e.target.matches or not e.target.matches(WIDGETS .. ", .tl-pop, .tl-pop *") then return end
   local key, mod = string.lower(e.key), e.ctrlKey or e.metaKey
+  if e.target.matches("input") and (not mod or string.len(key) > 1) then return end
   local second = tl.shortcutAt and clock() - tl.shortcutAt < 4 -- as long as SilverBullet waits
   if string.len(key) > 1 then
     if key == "control" or key == "shift" or key == "alt" or key == "meta" then return end
@@ -1693,6 +1742,7 @@ function tl.passKey(e)
     if key == "'" or key == '"' then return end
     if mod or e.altKey then
       local edits = tl.pageEditKeys[(mod and "ctrl" or "") .. (e.altKey and "alt" or e.shiftKey and "shift" or "")]
+      if mod and e.shiftKey and not e.altKey and e.key == key then edits = edits .. tl.pageEditKeys.ctrl end
       -- the key by its place too, as SilverBullet does for other alphabets
       local base = e.keyCode >= 48 and e.keyCode <= 90 and string.lower(string.char(e.keyCode)) or key
       if string.find(edits, key, 1, true) or string.find(edits, base, 1, true) then return end
@@ -1711,8 +1761,27 @@ function tl.passKey(e)
   end
 end
 
+-- A key pressed in the task panel `pop`, after its controls had it. The panel is
+-- outside the editor, and SilverBullet gives the editor every key pressed
+-- there: Tab would indent the line at the text cursor, Enter split it. Tab
+-- goes round in the panel; past its last control it would get to the page.
+function tl.panelKey(e, pop)
+  e.stopPropagation()
+  if e.key ~= "Tab" then return end
+  local first, last = pop.querySelector(".tl-pop-title"), pop.querySelector(".tl-pop-done")
+  if e.shiftKey and (e.target == first or e.target == pop) then
+    e.preventDefault()
+    last.focus()
+  elseif not e.shiftKey and e.target == last then
+    e.preventDefault()
+    first.focus()
+  end
+end
+
 -- The control last used in an open card, so that the card's next rebuild
--- can give it keyboard focus back: { page, sel, at }.
+-- can give it keyboard focus back: { page, sel, at }. `sel` is a selector, or
+-- the control's place among the card's controls.
+tl.cardControls = "summary, button, input, a"
 local function noteUsed(page, sel)
   tl.lastUsed = { page = page, sel = sel, at = clock() }
 end
@@ -1724,8 +1793,27 @@ local function restoreFocus(el, page)
   if not u or u.page ~= page or clock() - u.at > 5 then return end
   local a = js.window.document.activeElement
   if a and a.tagName ~= "BODY" then return end
-  local b = el.querySelector(u.sel)
+  local b
+  if type(u.sel) == "number" then b = el.querySelectorAll(tl.cardControls).item(u.sel) else b = el.querySelector(u.sel) end
   if b then b.focus(js.tojs({ preventScroll = true })) end
+end
+
+-- Called when a board of `project` is about to be drawn again: wait while a
+-- date is being typed in it, as the new board would have the field without
+-- what was typed. The control that has the focus then gets it back.
+function tl.beforeRedraw(project)
+  local function onBoard(el)
+    local board = el and el.isConnected and el.closest(".tl-board")
+    return board and board.getAttribute("data-project") == project
+  end
+  while onBoard(tl.typingDate) do pause(100) end
+  local a = js.window.document.activeElement
+  if not onBoard(a) then return end
+  local card = a.closest(".tl-card")
+  local all = card and card.querySelectorAll(tl.cardControls)
+  for i = 0, card and all.length - 1 or -1 do
+    if all.item(i) == a then noteUsed(card.getAttribute("data-page"), i) end
+  end
 end
 
 -- A board card for source task `t`, with its subtasks `subs`. Open, it shows
@@ -1766,6 +1854,10 @@ local function card(t, now, subs)
         tl.refreshStates()
       end))
       restoreFocus(e.target, page)
+    end,
+    -- a drag of the slider, or over text, in the open part is not one of the card
+    onmousedown = function(e)
+      e.currentTarget.draggable = not e.target.closest(".tl-card-body")
     end,
     ondragstart = function(e)
       e.dataTransfer.setData("text/plain", page)
@@ -2315,6 +2407,7 @@ end
 -- the page's lists has data-unlisted.
 function tl.board(project)
   project = project or widgetPage()
+  tl.beforeRedraw(project)
   local now = today()
   local tasks = tl.sources(project)
   local rank, listed = listOrder(project)
@@ -4490,18 +4583,33 @@ end
 -- The popover a projection's icon opens: the task's state as a row of icons,
 -- its dates and progress (attrForm), and Delete. It is plain DOM appended to
 -- <body>, outside the editor, placed under the link. Every change writes at
--- once; Escape, Done, scrolling or a click outside closes it.
-function tl.closePopover()
+-- once; Escape, Done, scrolling or a click outside closes it. It has the focus
+-- while it is open, so that keys are for it and not for the page.
+-- With `back`, the focus goes back to where it was before the panel, or to the
+-- widget that was in when it was drawn again since. Not to an Edit task button
+-- pressed with the mouse: Ctrl+Z, for what was changed on the open page, does
+-- nothing on a button.
+function tl.closePopover(back)
   if tl.popover then
     tl.popover.remove()
     tl.popover = nil
     tl.popoverPage = nil
+    local to = back and tl.popoverBack
+    if to and not to.isConnected then
+      to = to.closest(".tl-taskbar") and js.window.document.querySelector(".tl-taskbar button") or tl.popoverWidget
+      if to and not to.isConnected then
+        tl.clicked = to
+        tl.refocus()
+      end
+    end
+    if to and to.isConnected then to.focus(js.tojs({ preventScroll = true })) end
   end
 end
 
 -- Open the panel for task page `page` next to element `anchor`. With
 -- `keyboard`, the current state's button gets focus, so the panel can be
--- used without a mouse; Escape closes it and gives focus back to `anchor`.
+-- used without a mouse, and Escape gives focus back to `anchor`; else the
+-- panel itself gets it, and Escape gives it back to what had it before.
 function tl.openTaskPopover(page, anchor, keyboard)
   tl.closePopover()
   local states = stateButtons(tl.stateOf(page), function(state, button)
@@ -4512,6 +4620,8 @@ function tl.openTaskPopover(page, anchor, keyboard)
     class = "tl-pop",
     role = "dialog",
     ["aria-label"] = "Edit task",
+    tabindex = "-1",
+    onkeydown = function(e) tl.panelKey(e, tl.popover) end,
     dom.div {
       class = "tl-pop-head",
       dom.a {
@@ -4534,7 +4644,7 @@ function tl.openTaskPopover(page, anchor, keyboard)
         "Delete task page",
       },
       dom.span { class = "tl-spacer" },
-      dom.button { class = "tl-button", onclick = function() tl.closePopover() end, "Done" },
+      dom.button { class = "tl-button tl-pop-done", onclick = function() tl.closePopover(true) end, "Done" },
     },
   }
   -- under the anchor, else above it, kept inside the window; measured while
@@ -4552,27 +4662,28 @@ function tl.openTaskPopover(page, anchor, keyboard)
   pop.style.visibility = ""
   tl.popover = pop
   tl.popoverPage = page
-  tl.popoverAnchor = keyboard and anchor or nil
-  if keyboard then
-    local on = pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")
-    if on then on.focus() end
-  end
+  tl.popoverBack = keyboard and anchor or w.document.activeElement
+  if not keyboard and tl.popoverBack.closest(".tl-taskbar") then tl.popoverBack = w.document.body end
+  tl.popoverWidget = tl.popoverBack.closest(WIDGETS)
+  local to = keyboard and (pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")) or pop
+  to.focus(js.tojs({ preventScroll = true }))
 end
 
--- The projection whose icon (the first ~1em of the link) or due date (drawn
--- after it) is under the pointer of event `e`, or nil. A long link wraps, as
--- on a task page's first line, so the icon is measured on the link's first
--- line box and the date on its last.
+-- The projection whose icon or due date is under the pointer of event `e`, or
+-- nil. The stylesheet draws them before and after the link's text, so they are
+-- what the link has left of its first line of text and right of its last. A
+-- long link wraps; the date can be on a line of its own under the text.
 local function projectionHit(e)
   local a = e.target.closest and e.target.closest("a.sb-wiki-link")
   if not a or not a.getAttribute("data-tl-state") then return nil end
-  local rs = a.getClientRects()
+  local range = js.window.document.createRange()
+  range.selectNodeContents(a)
+  local rs = range.getClientRects()
   if rs.length == 0 then return nil end
   local first, last = rs.item(0), rs.item(rs.length - 1)
-  local onIcon = e.clientY >= first.top and e.clientY <= first.bottom
-    and e.clientX - first.left <= first.height * 1.1
-  local onDue = a.getAttribute("data-tl-due") and e.clientY >= last.top and e.clientY <= last.bottom
-    and e.clientX > last.right - 6 * last.height
+  local onIcon = e.clientY <= first.bottom and e.clientX < first.left
+  local onDue = a.getAttribute("data-tl-due")
+    and (e.clientY > last.bottom or e.clientY >= last.top and e.clientX > last.right)
   if onIcon or onDue then return a end
 end
 
@@ -4580,11 +4691,13 @@ end
 -- acts on mousedown, before the editor does: once the editor has focus, a
 -- press on a line moves the cursor there and SilverBullet swaps the link for
 -- its raw markdown, so a click handler would never see the link. The click
--- that follows is swallowed, so the link does not navigate. A press outside
--- an open popover closes it.
+-- that follows is swallowed, so the link does not navigate; a press let go
+-- outside the window has none, so the next press or key ends that. A press
+-- outside an open popover closes it.
 function tl.onLinkPress(e)
+  tl.swallowClick = false
   if tl.popover and not tl.picking and not (e.target.closest and e.target.closest(".tl-pop")) then tl.closePopover() end
-  local a = projectionHit(e)
+  local a = e.button == 0 and projectionHit(e)
   if not a then return end
   e.preventDefault()
   e.stopPropagation()
@@ -4617,31 +4730,32 @@ function tl.onLinkClick(e)
   tl.openTaskPopover(a.getAttribute("href"), a)
 end
 
--- Every key press comes here first. Escape closes the panel, and gives focus
--- back to what opened it from the keyboard.
+-- Every key press comes here first. Escape closes the panel.
 function tl.onKeyDown(e)
+  tl.swallowClick = false
   tl.passKey(e)
-  if e.key ~= "Escape" or not tl.popover or tl.picking then return end
-  local back = tl.popoverAnchor
-  tl.closePopover()
-  if back and back.isConnected then back.focus() end
+  if e.key == "Escape" and tl.popover and not tl.picking then tl.closePopover(true) end
 end
 
 -- One set of document listeners, registered once: Space Lua re-runs this
 -- file on every config reload, so a marker on <html> guards it. Clicks are
--- caught in the capture phase, before SilverBullet follows the link.
+-- caught in the capture phase, before SilverBullet follows the link. Scrolling
+-- closes the panel, as it stays where it is while its link moves; not the
+-- scroll event, which also comes when a widget drawn again changes its height.
 local root = js.window.document.documentElement
-if root.getAttribute("data-tl-click") ~= "3" then
-  root.setAttribute("data-tl-click", "3")
+if root.getAttribute("data-tl-click") ~= "4" then
+  root.setAttribute("data-tl-click", "4")
   local doc = js.window.document
   doc.addEventListener("mousedown", function(e) throughline.onLinkPress(e) end, true)
   doc.addEventListener("click", function(e) throughline.onLinkClick(e) end, true)
   doc.addEventListener("keydown", function(e)
     throughline.onKeyDown(e)
   end, true)
-  doc.addEventListener("scroll", function(e)
-    if throughline.popover and not throughline.picking and not (e.target.closest and e.target.closest(".tl-pop")) then throughline.closePopover() end
-  end, true)
+  for _, scroll in ipairs({ "wheel", "touchmove" }) do
+    doc.addEventListener(scroll, function(e)
+      if throughline.popover and not throughline.picking and not e.target.closest(".tl-pop") then throughline.closePopover(true) end
+    end, js.tojs({ capture = true, passive = true }))
+  end
 end
 
 -- The editor watcher: whenever the editor adds or replaces elements (a page
@@ -4700,7 +4814,8 @@ view.define {
       dom.button {
         class = "tl-button",
         title = "Edit this task's state, dates, blocker and progress",
-        onclick = function(e) tl.openTaskPopover(page, e.target) end,
+        -- a click from the keyboard has no detail
+        onclick = function(e) tl.openTaskPopover(page, e.target.closest("button"), e.detail == 0) end,
         "Edit task",
       },
     })
@@ -4720,7 +4835,16 @@ event.listen {
   name = "page:indexed",
   run = function(e)
     local page = tostring(e.data or "")
-    if startsWith(page, tl.taskFolder()) then tl.stateMap = nil end
+    if startsWith(page, tl.taskFolder()) then
+      tl.stateMap = nil
+      -- Put back by someone before the index had Throughline's change, the
+      -- index is as it was, and SilverBullet draws no widget again.
+      local ok, other = pcall(tl.checkPending, page)
+      if ok and other then
+        pcall(tl.refreshCard, page)
+        tl.refreshStates()
+      end
+    end
     pcall(tl.relist, page)
   end,
 }
@@ -4732,6 +4856,7 @@ event.listen {
 event.listen {
   name = "editor:pageLoaded",
   run = function()
+    tl.closePopover()
     pcall(tl.markLinks)
   end,
 }
@@ -5164,6 +5289,30 @@ local function projectionsOf(target)
   return pages, count, kept
 end
 
+-- Bring the widgets on screen in line with tl.deleting. A delete, or its Undo,
+-- can leave the index as it was, and then nothing draws them again. A style
+-- hides the cards and rows at once; the event, SilverBullet's own for "the
+-- index of tasks changed", has the widgets drawn again without them, which
+-- puts the counts right; not when a page went for good (`gone`), as the index
+-- can still have it.
+function tl.showDeleting(gone)
+  local doc, id = js.window.document, "tl-deleting"
+  local style = doc.getElementById(id)
+  if not style then
+    style = doc.createElement("style")
+    style.id = id
+    doc.head.appendChild(style)
+  end
+  local css = {}
+  for page in pairs(tl.deleting) do
+    table.insert(css, ".tl-card" .. attrSelector("data-page", page) .. ", .tl-focus .tl-task:is("
+      .. string.gsub(attrSelector("data-path", "\tp:" .. page), "=", "$=", 1) .. ", "
+      .. string.gsub(attrSelector("data-path", "\t" .. page .. "@"), "=", "*=", 1) .. ") { display: none !important; }")
+  end
+  style.textContent = table.concat(css, "\n")
+  if not gone then event.dispatch("index:tag:task") end
+end
+
 -- The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
 -- Writing a page back right after deleting it races SilverBullet's sync,
 -- which can carry the deletion to the server after the page was written
@@ -5171,6 +5320,7 @@ end
 -- remembers it, in case the tab closes first.
 local function delayDelete(target, title, pages, here, msg, text)
   tl.deleting[target] = true
+  tl.showDeleting()
   local run = { title = title, text = text, pages = pages }
   tl.deleteRuns[target] = run
   rememberDelete(target, title, pages, text)
@@ -5298,10 +5448,12 @@ function tl.finishDelete(target, run)
   rememberDelete(target, nil)
   if keep then
     tl.stateMap = nil
+    tl.showDeleting()
     editor.flashNotification(named(run.title) .. " kept: it changed since its delete")
     return
   end
   local ok, err = pcall(space.deletePage, target)
+  tl.showDeleting(ok)
   if not ok then
     editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err) ..
       ". The page is still there; its projections are gone.", "error")
@@ -5320,6 +5472,7 @@ function tl.undoDelete(target, pages, navigateBack)
   tl.deleteRuns[target] = nil
   rememberDelete(target, nil)
   tl.stateMap = nil
+  tl.showDeleting()
   local left = {}
   for _, p in ipairs(pages) do
     local ok, back = pcall(restorePage, p.page, p.before, p.after)
