@@ -13,7 +13,8 @@ return function(t)
   test("dateOf: an ISO date, with a time or in quotes for the index, or nil", function()
     eq({ tl.dateOf("2026-12-31"), tl.dateOf("2026-12-25 14:00"), tl.dateOf("2026-12-20T09:00:00.000Z"), tl.dateOf("2024-02-29") },
       { "2026-12-31", "2026-12-25", "2026-12-20", "2024-02-29" })
-    for _, v in ipairs({ 5, 2027, true, false, "", "next week", "2026-13-45", "2026-02-30", "2026-12-255", "1/2/2026", "\"2026-12-31\"" }) do
+    eq({ tl.dateOf("2026-1-5"), tl.dateOf("2026-1-15 9:00"), tl.dateOf("2026-11-5") }, { "2026-01-05", "2026-01-15", "2026-11-05" })
+    for _, v in ipairs({ 5, 2027, true, false, "", "next week", "2026-13-45", "2026-02-30", "2026-12-255", "2026-2-30", "2026-0-5", "2026-1-", "1/2/2026", "\"2026-12-31\"" }) do
       eq(tl.dateOf(v), nil, tostring(v))
     end
     eq(tl.dateOf(nil), nil)
@@ -40,6 +41,28 @@ return function(t)
     eq({ chips[2].text, chips[2].cssClass }, { "next week", "tl-chip tl-odd tl-d-scheduled" })
     -- 1 sorts before every date, and is not overdue
     eq(fn.dateChips(tl.cleanAttrs({ state = " ", due = 1 }), "2026-12-25")[1].cssClass, "tl-chip tl-odd tl-d-due")
+  end)
+
+  test("2026-1-5 is a day in the chip, the form, a link and an update, and stays as written", function()
+    fake.pages["Tasks/a"] = "- [ ] a [due: 2026-1-5]\n"
+    local chip = fn.dateChips(tl.cleanAttrs({ state = " ", due = "2026-1-5" }), "2026-01-04")[1]
+    eq({ chip.text, chip.title, chip.cssClass }, { "Jan 5", "due 2026-1-5", "tl-chip tl-d-due" })
+    eq(fn.dateChips(tl.cleanAttrs({ state = " ", due = "2026-1-5" }), "2026-01-10")[1].cssClass, "tl-chip tl-d-due tl-overdue")
+    eq({ tl.dateOf(tl.taskAttrs("Tasks/a").due), select(2, tl.stateAndDue(fake.pages["Tasks/a"])) }, { "2026-01-05", "2026-01-05" })
+    eq(tl.updatesOf("### 2026-1-5 [health: at-risk]\nx\n")[1].date, "2026-01-05")
+    tl.setTaskPageState("Tasks/a", "DOING")
+    eq(fake.pages["Tasks/a"], "- [DOING] a [due: 2026-1-5]\n")
+  end)
+
+  test("the form has a list given as a date whole, and a link's target", function()
+    fake.pages["Tasks/a"] = "- [ ] a [due: [[1], [2, [3]]]] [blockedBy: [[Tasks/b|B]]] [scheduled: [[2026-12-31]]]\n"
+    eq(tl.taskAttrs("Tasks/a"), { due = "[[1], [2, [3]]]", blockedBy = "Tasks/b", scheduled = "2026-12-31" })
+  end)
+
+  test("minutesOf: 0 for a time that is not finite or cannot be read", function()
+    eq({ fn.minutesOf("1e400"), fn.minutesOf(1 / 0), fn.minutesOf(string.rep("9", 400) .. "h"), fn.minutesOf("soon"), fn.minutesOf(true) },
+      { 0, 0, 0, 0, 0 })
+    eq({ fn.minutesOf("2h30m"), fn.minutesOf(1.5) }, { 150, 90 })
   end)
 
   local function oddTasks()
@@ -105,7 +128,7 @@ return function(t)
     local labels = {}
     for _, st in ipairs(tl.states()) do table.insert(labels, st.label) end
     eq(labels, { "Planned", "REVIEW", "true", "NOW", "DOING", "x" })
-    eq({ tl.columnOf("REVIEW"), tl.columnOf("5"), tl.categoryOf("DOING"), tl.labelOf("REVIEW") }, { "REVIEW", "7", "active", "REVIEW" })
+    eq({ tl.columnOf("REVIEW"), tl.columnOf("5"), tl.categoryOf("DOING"), tl.labelOf("REVIEW") }, { "REVIEW", "7", "actve", "REVIEW" })
     tl.states()
     eq(fake.notes, {
       { msg = "throughline.states: \"actve\", the category of DOING, is not one of backlog, planned, active, held, done, cancelled", kind = "error" },
@@ -113,6 +136,75 @@ return function(t)
     })
     oddTasks()
     tl.board("Projects/P")
+  end)
+
+  test("a list changed in place shows, and what is wrong with it is said once (B1)", function()
+    local list = { { state = " ", label = "Planned", category = "planned" }, { state = "x", label = "Done", category = "done" } }
+    fake.config["throughline.states"] = list
+    local function now()
+      tl.stateCache = nil -- the tick does this once a second
+      local out = {}
+      for _, st in ipairs(tl.states()) do table.insert(out, st.state .. "=" .. tl.columnOf(st.state)) end
+      return table.concat(out, ",")
+    end
+    eq(now(), " =Planned,x=closed")
+    table.insert(list, { state = "REVIEW", label = "Review", category = "active" })
+    eq(now(), " =Planned,x=closed,REVIEW=Review")
+    list[3].label, list[3].column, list[3].icon = "R", "Doing", "eye"
+    eq({ now(), tl.labelOf("REVIEW"), tl.states()[3].icon }, { " =Planned,x=closed,REVIEW=Doing", "R", "eye" })
+    list[3].category = "done"
+    eq(now(), " =Planned,x=closed,REVIEW=closed")
+    list[1], list[3] = list[3], list[1]
+    eq(now(), "REVIEW=closed,x=closed, =Planned")
+    list[1] = { state = "NOW" }
+    table.remove(list, 2)
+    eq(now(), "NOW=NOW, =Planned")
+    table.insert(list, { label = "none" })
+    now(); now()
+    eq(#fake.notes, 1)
+
+    local statuses = { { status = "a", category = "started" } }
+    fake.config["throughline.projectStatuses"] = statuses
+    eq(#tl.projectStatuses(), 1)
+    table.insert(statuses, { status = "b" })
+    eq(tl.statusOf({ status = "b" }).unknown, nil)
+  end)
+
+  test("a status or state without a usable category is not the default (B2)", function()
+    for _, cat in ipairs({ "none", "actve" }) do
+      local first = { status = "idea", label = "Idea" }
+      if cat ~= "none" then first.category = cat end
+      fake.config["throughline.projectStatuses"] = { first, { status = "active", category = "started" } }
+      eq({ tl.statusOf({}).status, tl.statusOf({ status = "idea" }).category == "started" }, { "active", false })
+      -- nor is an update expected of it
+      eq(tl.healthOf(tl.statusOf({ status = "idea" }), { { date = "2026-01-01", health = "on-track" } }, "2026-12-25").key, "on-track")
+    end
+    fake.config["throughline.states"] = { { state = "REVIEW", category = "actve" }, { state = "TODO", category = "planned" }, { state = "x", category = "done" } }
+    tl.stateCache = nil
+    eq(string.match(fake.pages[tl.newTask("Call")], "%- .*"), "- [TODO] Call\n")
+  end)
+
+  test("settings of another type (S1)", function()
+    local function days(v)
+      fake.config["throughline.updateDays"], fake.config["throughline.upcomingDays"] = v, v
+      return { tl.updateDays(), tl.upcomingDays() }
+    end
+    eq({ days("14"), days("soon"), days(true), days({}), days(""), days(0 / 0) }, { { 14, 14 }, { 7, 7 }, { 7, 7 }, { 7, 7 }, { 7, 7 }, { 7, 7 } })
+    eq({ days(3.5), days(-1), days(1 / 0) }, { { 3.5, 3 }, { 0, 0 }, { 36500, 36500 } })
+    oddTasks()
+    fn.focusData()
+    fn.projectData("2026-12-25")
+    fake.config["throughline.states"], fake.config["throughline.projectStatuses"] = "abc", true
+    eq({ #tl.states(), tl.states()[1].state, #tl.projectStatuses(), tl.statusOf({}).status }, { 1, " ", 1, "active" })
+    eq(fake.notes, {
+      { msg = "throughline.states: \"abc\" is not a list", kind = "error" },
+      { msg = "throughline.projectStatuses: \"true\" is not a list", kind = "error" },
+    })
+    fake.config["throughline.states"] = { { state = "A", closed = "false", drop = "false" }, { state = "B", closed = true } }
+    tl.stateCache = nil
+    eq({ tl.categoryOf("A"), tl.categoryOf("B"), tl.states()[1].drop }, { "planned", "done" })
+    fake.config["throughline.taskFolder"], fake.config["throughline.projectFolder"] = true, {}
+    eq({ tl.taskFolder(), tl.projectFolder() }, { "Tasks/", "Projects/" })
   end)
 
   test("with no open state in the settings there is still a column for tasks", function()
@@ -128,7 +220,7 @@ return function(t)
     eq({ tl.statusOf({ status = false }).status, tl.statusOf({ status = "" }).status, tl.statusOf({ status = " Done " }).status },
       { "active", "active", "done" })
     fake.config["throughline.projectStatuses"] = { { status = 5 }, { status = "late", category = "none" }, {} }
-    eq({ tl.statusOf({ status = 5 }).label, tl.statusOf({ status = "LATE" }).category }, { "5", "started" })
+    eq({ tl.statusOf({ status = 5 }).label, tl.statusOf({ status = "LATE" }).category }, { "5", "none" })
     eq(#fake.notes, 2)
     fake.config["throughline.projectStatuses"] = {}
     eq(tl.statusOf({}).status, "active")

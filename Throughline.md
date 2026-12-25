@@ -227,7 +227,8 @@ local function folderSetting(key, default)
   return function()
     local v = config.get(key, default)
     if v ~= raw then
-      local folder = string.gsub(string.match(tostring(v or ""), "^%s*(.-)%s*$"), "/+", "/")
+      local text = (type(v) == "string" or type(v) == "number") and tostring(v) or ""
+      local folder = string.gsub(string.match(text, "^%s*(.-)%s*$"), "/+", "/")
       if folder == "" or folder == "/" then folder = default
       elseif string.sub(folder, -1) ~= "/" then folder = folder .. "/" end
       value = folder
@@ -255,53 +256,65 @@ function tl.option(v)
 end
 
 -- A setting that is a list of states or statuses, made safe to use: each entry
--- has its name (under `name`) and a label, as text, and a category that exists
--- or, for a state, none. What cannot be used is left out and said once.
--- SilverBullet itself refuses a setting that is no list. `spare` is added when
--- no entry is open, as there would be no place for a task. Kept until the
--- setting changes.
+-- has its name (under `name`) and a label, as text. An entry without a name is
+-- left out. That, a category that does not exist and a setting that is no list
+-- (SilverBullet reports a wrong type but keeps the value) are said, each once.
+-- `spare` is added when there is nowhere to put a task: when every state is a
+-- closed one, or the list is empty. Read anew at every call: config.insert and
+-- table.insert change the list in place, which cannot be told from the table.
 function tl.listSetting(key, name, categories, spare)
-  local raw, value
-  local function odd(what) pcall(editor.flashNotification, key .. ": " .. what, "error") end
+  local said = {}
+  local function odd(what)
+    if said[what] then return end
+    said[what] = true
+    pcall(editor.flashNotification, key .. ": " .. what, "error")
+  end
   return function()
     local v = config.get(key, {})
-    if v == raw then return value end
+    if type(v) ~= "table" then
+      odd("\"" .. tostring(v) .. "\" is not a list")
+      v = {}
+    end
     local out, open = {}, false
     for i, e in ipairs(v) do
       if type(e) ~= "table" then e = { [name] = e } end
       local id = tl.option(e[name])
       if id then
         local entry = {}
-        for k, x in pairs(e) do entry[k] = x end
+        for k, x in pairs(e) do
+          if x ~= "false" then entry[k] = x end -- closed and drop, given as text
+        end
         entry[name] = id
         entry.label = tl.option(e.label) or (id == " " and "Planned" or id)
         entry.column = tl.option(e.column)
+        -- a wrong category stays: it is none of those that mean something
         local cat = tl.option(e.category)
         if cat and not string.find(", " .. categories .. ",", ", " .. cat .. ",", 1, true) then
           odd("\"" .. cat .. "\", the category of " .. entry.label .. ", is not one of " .. categories)
-          cat = nil
         end
-        -- like a status that is not configured at all (tl.statusOf)
-        if not cat and name == "status" then cat = "started" end
         entry.category = cat
-        open = open or not (cat == "done" or cat == "cancelled" or not cat and (e.closed or id == "x" or id == "CANCELLED"))
+        open = open or not (cat == "done" or cat == "cancelled"
+          or not cat and (entry.closed or id == "x" or id == "CANCELLED"))
         table.insert(out, entry)
       else
         odd("entry " .. i .. " has no " .. name)
       end
     end
     if not open then table.insert(out, 1, spare) end
-    value = out
-    raw = v -- last, as in folderSetting
-    return value
+    return out
   end
 end
 tl.states = tl.listSetting("throughline.states", "state", "backlog, planned, active, held, done, cancelled",
   { state = " ", label = "Planned", category = "planned", column = "To do" })
 tl.projectStatuses = tl.listSetting("throughline.projectStatuses", "status",
   "backlog, planned, started, paused, completed, canceled", { status = "active", label = "Active", category = "started" })
-function tl.updateDays() return config.get("throughline.updateDays", 7) end
-function tl.upcomingDays() return config.get("throughline.upcomingDays", 7) end
+-- A setting that is a number of days, at most 100 years; 7 when it is no number.
+function tl.daySetting(key)
+  local n = tonumber(config.get(key, 7))
+  return n and n == n and math.max(0, math.min(36500, n)) or 7
+end
+function tl.updateDays() return tl.daySetting("throughline.updateDays") end
+function tl.upcomingDays() return math.floor(tl.daySetting("throughline.upcomingDays")) end
 
 -- Defining the custom states gives completion and SilverBullet's state picker.
 for _, st in ipairs(tl.states()) do
@@ -548,12 +561,13 @@ local function isoOf(n)
   return string.format("%04d-%02d-%02d", y, m, d)
 end
 
--- The day a value stands for, as an ISO date: 2026-12-31, also with a time after
--- it. nil for anything else, a day that does not exist included.
+-- The day a value stands for, as an ISO date: 2026-12-31, also as 2026-1-5 or
+-- with a time after it. nil for anything else, a day that does not exist included.
 function tl.dateOf(v)
-  local iso, rest = string.match(tl.textOf(v) or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)(.*)$")
-  if not iso or string.find(rest, "^[^%sT]") or isoOf(dayNumber(iso)) ~= iso then return nil end
-  return iso
+  local y, m, d, rest = string.match(tl.textOf(v) or "", "^%s*(%d%d%d%d)%-(%d%d?)%-(%d%d?)(.*)$")
+  if not y or string.find(rest, "^[^%sT]") then return nil end
+  local iso = y .. "-" .. string.sub("0" .. m, -2) .. "-" .. string.sub("0" .. d, -2)
+  return isoOf(dayNumber(iso)) == iso and iso or nil
 end
 
 -- A progress value as a whole number from 0 to 100: 60, "60" or 60%; else nil.
@@ -586,7 +600,7 @@ local function ago(iso, now)
   return math.floor(n / 30) .. " months ago"
 end
 
--- "2h30m", "1.5h", "45m", "2" (hours) -> minutes
+-- "2h30m", "1.5h", "45m", "2" (hours) -> minutes; 0 when it cannot be read
 local function minutesOf(s)
   s = string.lower(tostring(s or ""))
   local total, found = 0, false
@@ -596,9 +610,9 @@ local function minutesOf(s)
   end
   if not found then
     local n = tonumber(s)
-    if n then return n * 60 end
+    if n then total = n * 60 end
   end
-  return total
+  return total - total == 0 and total or 0 -- 1e400 is infinite
 end
 
 local function fmtMinutes(m)
@@ -633,9 +647,9 @@ local categoryOrder = { "backlog", "planned", "active", "held", "done", "cancell
 -- hundred tasks.
 function tl.stateTables()
   if not tl.stateCache then
-    local by = {}
-    for _, st in ipairs(tl.states()) do by[st.state] = st end
-    tl.stateCache = { by = by, cat = {} }
+    local by, list = {}, tl.states()
+    for _, st in ipairs(list) do by[st.state] = st end
+    tl.stateCache = { by = by, list = list, cat = {} }
   end
   return tl.stateCache
 end
@@ -697,7 +711,7 @@ end
 -- without a planned state, the first open one's. nil with no open state.
 local function plannedColumn()
   local first
-  for _, st in ipairs(tl.states()) do
+  for _, st in ipairs(stateTables().list) do
     local cat = tl.categoryOf(st.state)
     if cat == "planned" then return st.column or st.label end
     if not first and not tl.isClosedState(st.state) then first = st.column or st.label end
@@ -1155,12 +1169,20 @@ end
 -- they were written. What was written in another way, [due: next week],
 -- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key.
 tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf }
+-- the dates seen that need nothing, as a set: most dates come again and again
+tl.plainDates = {}
 function tl.cleanAttrs(t)
   local written
+  if t.due == nil and t.scheduled == nil and t.progress == nil then -- most tasks
+    t.written = nil
+    return t
+  end
   for key, read in pairs(tl.attrReaders) do
-    local text = tl.textOf(t[key])
-    if text then
+    local v = t[key]
+    if v ~= nil and (key == "progress" or not tl.plainDates[v]) then
+      local text = tl.textOf(v)
       t[key] = read(text)
+      if key ~= "progress" and t[key] == v then tl.plainDates[v] = true end
       if text ~= "" and text ~= tostring(t[key]) then
         written = written or {}
         written[key] = text
@@ -1195,10 +1217,11 @@ local function cleanTasks(list)
       if type(t.name) ~= "string" then t.name = tostring(t.name or "") end
       if t.links and type(t.links) ~= "table" then t.links = nil end
       if t.tags and type(t.tags) ~= "table" then t.tags = { t.tags } end
-      for _, list in ipairs({ t.links or {}, t.tags or {} }) do
-        for i, v in ipairs(list) do
-          if type(v) ~= "string" then list[i] = tl.textOf(v) end
-        end
+      for i, v in ipairs(t.links or {}) do
+        if type(v) ~= "string" then t.links[i] = tl.textOf(v) end
+      end
+      for i, v in ipairs(t.tags or {}) do
+        if type(v) ~= "string" then t.tags[i] = tl.textOf(v) end
       end
       table.insert(out, tl.cleanAttrs(t))
     end
@@ -1392,7 +1415,9 @@ function tl.taskAttrs(page)
   local attrs = {}
   if not s then return attrs end
   for _, a in ipairs(attrsIn(string.sub(text, s, taskEndIn(text, s, e)))) do
-    attrs[a.key] = string.match(a.value, "^[%[\"' ]*%[%[([^%]|]+)") or unquote(a.value)
+    local link, read = string.match(a.value, "^[%[\"' ]*%[%[([^%]|]+)"), tl.attrReaders[a.key]
+    -- [due: [[1], [2]]] is no link: kept whole, to say what is written
+    attrs[a.key] = link and (not read or read(link)) and link or unquote(a.value)
   end
   return attrs
 end
@@ -2666,7 +2691,12 @@ end
 -- and a button under the board adds them to the list. A card that is not in
 -- the page's lists has data-unlisted.
 function tl.board(project)
-  if type(project) == "table" then project = project.project end
+  if type(project) == "table" then
+    if project.project == nil and next(project) ~= nil then
+      return widget.htmlBlock(dom.div { class = "tl-focus-empty", dom.text("Use throughline.board(\"Projects/Name\")") })
+    end
+    project = project.project
+  end
   local given = tl.option(project)
   project = given or widgetPage()
   tl.beforeRedraw(project)
@@ -2810,7 +2840,7 @@ end
 function tl.updatesOf(text)
   local ups, cur = {}, nil
   for _, line in ipairs(splitLines(text)) do
-    local date, health = tl.dateOf(string.match(line, "^#+%s+(%d%d%d%d%-%d%d%-%d%d)")), ""
+    local date, health = tl.dateOf(string.match(line, "^#+%s+(%d%d%d%d%-%d%d?%-%d%d?)")), ""
     for _, a in ipairs(date and attrsIn(line) or {}) do
       if a.key == "health" then health = normHealth(unquote(a.value)) end
     end
@@ -2834,7 +2864,7 @@ end
 local function indexedUpdates(pages)
   local out = {}
   for _, h in ipairs(query[[from h = index.headers() where h.health]]) do
-    local date = pages[h.page] and tl.dateOf(string.match(tl.textOf(h.name) or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)"))
+    local date = pages[h.page] and tl.dateOf(string.match(tl.textOf(h.name) or "", "^%s*(%d%d%d%d%-%d%d?%-%d%d?)"))
     local health = normHealth(h.health)
     if date and health ~= "" then
       out[h.page] = out[h.page] or {}
