@@ -52,9 +52,8 @@ async function loadSpace() {
   }
   const space = join(repo, 'test-space');
   await walk(space);
-  const lib = 'Library/tanekere/Throughline.md';
-  const puts = files.map(f => [relative(space, f).split('\\').join('/'), f]).filter(([p]) => p !== lib);
-  puts.push([lib, join(repo, 'Throughline.md')]);
+  const puts = files.map(f => [relative(space, f).split('\\').join('/'), f]);
+  puts.push(['Library/tanekere/Throughline.md', join(repo, 'Throughline.md')]);
   for (const [path, file] of puts) {
     const url = baseUrl + '.fs/' + path.split('/').map(encodeURIComponent).join('/');
     const res = await fetch(url, { method: 'PUT', body: await readFile(file) });

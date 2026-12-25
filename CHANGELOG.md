@@ -88,6 +88,12 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   long title, and the overview's two buttons wrap together. Focus is as wide as
   the overview, and cards without dates or tasks have no empty space at the
   bottom.
+- Fixed: in the dark theme the Progress slider had a bright white track. A
+  board's and the task panel's scroll bars follow the theme too.
+- Fixed: small text, such as the overdue and today chips, stays readable in a
+  theme with a coloured background (at least 4.5:1 in the themes tested). The
+  grey icons and the arrow of Focus's filters take their grey from the theme.
+- Fixed: the focus ring of a board's "not in the list" button is whole.
 - New: a Project icon setting, `folder-kanban` by default, for the icon of
   project pages (#68).
 - Faster: a project card in the overview builds its expanded half (latest

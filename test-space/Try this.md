@@ -12,7 +12,7 @@ Open [[Projects/Website]] and scroll to **Tasks**.
 - Change a task from Planned to Doing there and watch its card move on the
   board above at the same moment.
 - **Blocked by**: open "write the launch post" and see what blocks it; × clears
-  it, Choose… picks another task. The card on the board shows "⛔ …".
+  it, Choose… picks another task. The card on the board shows its name.
 - Escape, Done or a click outside closes the panel.
 
 ## The board

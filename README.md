@@ -363,10 +363,11 @@ Run Configuration: Open and find the Throughline section.
 There is no theme setting: the widgets take their background, text, lines and
 accent from your SilverBullet theme, and follow it when you change it or
 switch between light and dark. Only the status colours are Throughline's own.
+The overview and a board in SilverBullet's dark theme:
 
 <p>
-<img src="docs/lineish-projects.png" alt="The projects overview" width="49%">
-<img src="docs/lineish-board.png" alt="A board" width="49%">
+<img src="docs/projects-dark.png" alt="The projects overview in the dark theme" width="49%">
+<img src="docs/board-dark.png" alt="A board in the dark theme" width="49%">
 </p>
 
 The state and project status lists cannot be edited in the menu, which only
@@ -454,8 +455,9 @@ sections and explains the two ideas most of the code follows.
 it to the lines that implement it.
 
 `test-space/` is a small space with projects, task pages and journal entries
-that exercise every feature. Copy it, together with `Throughline.md` under
-`Library/`, into an empty SilverBullet space to try changes.
+that exercise every feature. It holds no copy of the library: copy it into an
+empty SilverBullet space together with this checkout's `Throughline.md`, as
+`Library/tanekere/Throughline.md`, to try changes.
 `test-overrides/` adds a custom state and folder settings.
 `test-perf/Perf.md` times the main pieces on whatever space it is copied into.
 
