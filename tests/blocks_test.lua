@@ -177,6 +177,42 @@ return function(t)
     end
   end)
 
+  test("a | in the first line, as in a link with an alias: what follows is no table", function()
+    eq(kept("- [ ] g\n  - [ ] a [[P|p]]\n| x | y |\n|---|---|\n  - [ ] b\n"), { "- [ ] a [[P|p]]|| x | y |||---|---|", "- [ ] b" })
+    eq(kept("- [ ] g\n  - [ ] a \\| b\n| x | y |\n|---|---|\n"), { "- [ ] a \\| b" })
+  end)
+
+  test("needsBlank: only where the link would take what follows as its text", function()
+    local function needs(text)
+      local b, pg = fn.blockAt(text, (string.find(text, "[ ] k", 1, true))), t.tl.readPage(text)
+      return t.tl.needsBlank(pg, t.tl.lineAt(text, b.from + 1), t.tl.lineAt(text, b.to + 1), b.mark .. "[[Tasks/k|k]]")
+    end
+    local T = "| x | y |\n|---|---|\n"
+    for _, text in ipairs({ "- [ ] k\n" .. T, "- [ ] g\n  - [ ] k\n" .. T, "1. [ ] k\n" .. T, "- [ ] k\n    ## h\ntext\n",
+      "- [ ] k\n\n      code\ntext\n", "- [ ] k\n  ```\n  x\n  ```\ntext\n", "- [ ] k\n  ## h\n2. x\n" }) do
+      eq(needs(text), true, text)
+    end
+    for _, text in ipairs({ "- [ ] k", "- [ ] k\n", "- [ ] k\n\n" .. T, "- [ ] k\n- [ ] l\n", "- [ ] k\n## h\n", "- [ ] k\n<!-- c -->\n", "- [ ] k\n<div>x</div>\n",
+      "- [ ] k\n---\n", "- [ ] k\n> q\n", "- [ ] k\n```\nx\n```\n", "1. [ ] k\n2. [ ] l\n", "- [ ] k\ntext\n", "- [ ] g\n  - [ ] k\n  - [ ] l\n" }) do
+      eq(needs(text), false, text)
+    end
+  end)
+
+  test("reading a page looks at its lines a fixed number of times", function()
+    local find, n = string.find, 0
+    local function count(k)
+      local text = "- [ ] g\n" .. string.rep("  - [ ] a [[P]]\n    1. x\n    <!-- open\n", k)
+      n = 0
+      string.find = function(s, ...) n = n + #s; return find(s, ...) end
+      fn.subtaskBlocks(text)
+      string.find = find
+      return n
+    end
+    local small = count(50)
+    local big = count(400)
+    eq(big < 16 * small, true, small .. " " .. big)
+  end)
+
   test("subtaskBlocks, blockAt: what is no table stays none", function()
     local text = "- [ ] g\n  - [ ] a\nlazy\n  | x | y |\n  |---|---|\n  - [ ] b\n"
     eq(kept(text), { "- [ ] a|lazy|| x | y ||  |---|---|", "- [ ] b" })

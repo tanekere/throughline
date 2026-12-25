@@ -410,7 +410,7 @@ end
 
 -- whether `line` is a rule: three or more of -, * or _ and nothing else
 local function isRule(line)
-  local c = string.match(line, "^%s*([-*_])")
+  local c = string.match(line, "^%s*([-*_])[-*_%s]*$")
   if not c then return false end
   local bare = string.gsub(line, "%s", "")
   return #bare >= 3 and bare == string.rep(c, #bare)
@@ -421,7 +421,8 @@ end
 -- number other than 1 starts an item only in a numbered list (`numbered`);
 -- elsewhere "1986. " is text.
 local function startsBlock(line, numbered)
-  if not string.find(line, "%S") then return true end
+  -- most lines start with a letter
+  if not string.find(line, "^%s*[-*+#>`~_%d]") then return not string.find(line, "%S") end
   if string.find(line, "^%s*[-*+][ \t]") then return true end
   if string.find(line, numbered and "^%s*%d+[.)][ \t]" or "^%s*1[.)][ \t]") then return true end
   return string.find(line, "^%s*#+ ") ~= nil or string.find(line, "^%s*>") ~= nil
@@ -1111,6 +1112,7 @@ end
 -- `col`: a tab goes to the next multiple of 4
 function tl.markGap(mark, col)
   local marker, space = string.match(mark, "^(%S+)(%s+)$")
+  if not string.find(space, "\t", 1, true) then return #space end
   return indentOf(string.rep(" ", col + #marker) .. space) - col - #marker
 end
 
@@ -1124,6 +1126,7 @@ function tl.wordsOf(text)
   if not string.find(text, "[[", 1, true) then return text end
   local ls = splitLines(text)
   local starts, cols, out, kept = tl.lineStarts(ls), {}, {}, 1
+  local unclosed = false -- whether no comment ends any more from here on
   local function blank(from, to)
     table.insert(out, string.sub(text, kept, from - 1))
     table.insert(out, (string.gsub(string.sub(text, from, to), "[^\r\n]", " ")))
@@ -1141,8 +1144,8 @@ function tl.wordsOf(text)
   local function textEnd(i)
     local numbered = isNumbered(ls[i])
     if string.find(ls[i], "^%s*#+ ") then return i end
-    while ls[i + 1] and string.find(ls[i + 1], "%S")
-      and (indentOf(ls[i + 1]) - base() >= 4 or not startsBlock(ls[i + 1], numbered)) do i = i + 1 end
+    while ls[i + 1] and (not startsBlock(ls[i + 1], numbered)
+      or string.find(ls[i + 1], "%S") and indentOf(ls[i + 1]) - base() >= 4) do i = i + 1 end
     return i
   end
   -- the last line of the fence `tick` that opens on line `i`
@@ -1159,7 +1162,9 @@ function tl.wordsOf(text)
   -- The end of the comment at `p` on line `i`, in text up to line `last`. One that
   -- starts its line can have blank lines in it, but ends with its list item.
   local function commentEnd(p, i, last)
+    if unclosed then return nil end
     local _, close = string.find(text, "-->", p + 4, true)
+    unclosed = not close
     if not close or close <= stop(last) then return close end
     local before = string.sub(text, starts[i], p - 1)
     if string.find(before, "[^%s>]") and itemMark(before) ~= before then return nil end
@@ -1339,10 +1344,14 @@ end
 -- attribute (the last one written counts, as for the index), or nil. A link in any
 -- other attribute, such as `blockedBy`, does not say where a task belongs.
 local function projectIn(text)
+  local seen = {} -- a long text can link the same pages often
   local function first(s)
     for target in string.gmatch(s, "%[%[([^%]|]+)") do
-      local name = tl.pageOf(target)
-      if isProject(name) then return name end
+      if not seen[target] then
+        local name = tl.pageOf(target)
+        if isProject(name) then return name end
+        seen[target] = true
+      end
     end
     return nil
   end
@@ -1536,6 +1545,12 @@ local HTML_BLOCKS = { "div", "details", "summary", "section", "table", "ul", "ol
   "center", "blockquote", "aside", "article", "header", "footer", "main", "nav", "fieldset", "figure",
   "h1", "h2", "h3", "h4", "h5", "h6", "hr", "iframe", "dl", "tr", "td", "th", "tbody", "thead" }
 
+-- the ``` or ~~~ that opens a code block on a line without its indentation
+function tl.fenceIn(rest)
+  if not string.find(rest, "^[`~]") then return nil end
+  return string.match(rest, "^(```+)[^`]*$") or string.match(rest, "^(~~~+)")
+end
+
 -- Reads Markdown line by line, by Markdown's own rules. `items` are the list items
 -- the last line is in: { col = from which column text is theirs, numbered }.
 -- read(line, ls, i) says what `line` is: "blank"; "on" when it goes on the block
@@ -1545,10 +1560,30 @@ local HTML_BLOCKS = { "div", "details", "summary", "section", "table", "ul", "ol
 -- comments too.
 function tl.lineReader()
   local r = { items = {}, para = false } -- para: the line above is text that the next may go on
-  local items, fence, html, isTable, blank = r.items, nil, nil, false, false
+  local items, fence, html, pipe, blank = r.items, nil, nil, false, false
+  local lastClose = nil -- the last line with the end of a comment, once needed
   function r.read(line, ls, i)
+    -- the two most common kinds of line first, only for speed: text on text, and an
+    -- item with a bullet and text
+    if not html and not fence then
+      if r.para and string.find(line, "^[ \t]*%a") and (pipe or not string.find(line, "|", 1, true)) then
+        return "on", #items
+      end
+      local lead, space = string.match(line, "^( *)[-*+]( +)[%a%[]")
+      if lead and #space <= 4 then
+        local at = 0
+        while items[at + 1] and #lead >= items[at + 1].col do at = at + 1 end
+        if #lead - (at > 0 and items[at].col or 0) < 4 then
+          while #items > at do table.remove(items) end
+          table.insert(items, { col = #lead + 1 + #space, numbered = false })
+          r.para, blank = true, false
+          pipe = string.find(line, "|", 1, true) ~= nil and string.find(string.gsub(line, "\\.", ""), "|", 1, true) ~= nil
+          return "block", at, string.sub(line, #lead + 1)
+        end
+      end
+    end
     local below = ls and (ls[i + 1] or "")
-    line = string.gsub(line, "\r$", "")
+    if string.sub(line, -1) == "\r" then line = string.sub(line, 1, -2) end
     local indent = indentOf(line)
     -- how many of the items this line is indented into
     local depth = 0
@@ -1569,8 +1604,11 @@ function tl.lineReader()
     html = nil
     -- an item that ends takes its open code block with it
     if fence and depth < fence.depth then fence = nil end
-    local tick = extra < 4 and (string.match(line, "^%s*(```+)[^`]*$") or string.match(line, "^%s*(~~~+)"))
     local rest = string.sub(line, #string.match(line, "^[ \t]*") + 1)
+    -- its first character: this runs for every line of a page, so it looks for each
+    -- thing only where it can be
+    local c = string.sub(rest, 1, 1)
+    local tick = extra < 4 and tl.fenceIn(rest)
     if fence then
       if tick and string.sub(tick, 1, 1) == string.sub(fence.tick, 1, 1) and #tick >= #fence.tick
         and string.find(line, "^%s*[`~]+%s*$") then fence = nil end
@@ -1582,14 +1620,16 @@ function tl.lineReader()
       while #items > depth do table.remove(items) end
       return "code"
     end
-    local numbered = false
-    for _, it in ipairs(items) do numbered = numbered or it.numbered end
-    local tag = string.match(rest, "^</?(%a[%w]*)[%s/>]") or string.match(rest, "^</?(%a[%w]*)$")
+    local numbered = not r.para
+    if not numbered and string.find(c, "%d") then
+      for _, it in ipairs(items) do numbered = numbered or it.numbered end
+    end
+    local tag = c == "<" and (string.match(rest, "^</?(%a[%w]*)[%s/>]") or string.match(rest, "^</?(%a[%w]*)$")) or nil
     local htmlTag = tag ~= nil and contains(HTML_BLOCKS, string.lower(tag))
     local comment = below ~= nil and startsWith(rest, "<!--")
-    local starts = startsBlock(line, numbered or not r.para) or htmlTag or comment
+    local starts = startsBlock(line, numbered) or htmlTag or comment
     if below and not starts then
-      starts = string.find(rest, "^[-*+#]$") ~= nil or not isTable and tl.startsTable(line, below)
+      starts = string.find(rest, "^[-*+#]$") ~= nil or not pipe and tl.startsTable(line, below)
     end
     if not starts and r.para then
       -- text at any indentation goes on the text above, in its item
@@ -1600,7 +1640,7 @@ function tl.lineReader()
     local whole = rest
     -- the item, and those that start on the same line: "- - text"
     local col = indent
-    local mark = not isRule(rest) and itemMark(rest .. " ")
+    local mark = string.find(rest, "^[-*+%d]") and not isRule(rest) and itemMark(rest .. " ")
     while mark do
       local gap = tl.markGap(mark, col)
       rest = string.sub(rest, #mark + 1)
@@ -1608,29 +1648,34 @@ function tl.lineReader()
       col = col + wide + ((gap > 4 or rest == "") and 1 or gap)
       table.insert(items, { col = col, numbered = string.find(mark, "^%d") ~= nil })
       if gap > 4 then rest = ""; break end
-      mark = not isRule(rest) and itemMark(rest .. " ")
+      mark = string.find(rest, "^[-*+%d]") and not isRule(rest) and itemMark(rest .. " ")
     end
-    tick = string.match(rest, "^(```+)[^`]*$") or string.match(rest, "^(~~~+)")
+    tick = tl.fenceIn(rest)
     if tick then fence = { tick = tick, depth = #items } end
     if htmlTag then html = { depth = #items } end
     if comment and not string.find(rest, "-->", 1, true) then
-      -- one that is never closed hides nothing
-      for j = i + 1, #ls do
-        if string.find(ls[j], "-->", 1, true) then html = { comment = true, depth = #items }; break end
+      if not lastClose then
+        lastClose = #ls
+        while lastClose > 0 and not string.find(ls[lastClose], "-->", 1, true) do lastClose = lastClose - 1 end
       end
+      -- one that is never closed hides nothing
+      if lastClose > i then html = { comment = true, depth = #items } end
     end
     -- text in a quote goes on over lines without the ">" as well
-    local quoted = string.gsub(rest, "^>[%s>]*", "")
-    r.para = quoted ~= "" and not tick and not comment and not isRule(quoted) and not string.find(quoted .. (ls and " " or ""), "^#+ ")
-    isTable = ls ~= nil and tl.startsTable(rest, (string.gsub(below, "^%s+", "")))
+    local quoted = string.sub(rest, 1, 1) == ">" and string.gsub(rest, "^>[%s>]*", "") or rest
+    r.para = quoted ~= "" and not tick and not comment
+      and (not string.find(quoted, "^[-*_#]") or not isRule(quoted) and not string.find(quoted .. (ls and " " or ""), "^#+ "))
+    -- a | in the first line, also that of a link, and SilverBullet starts no table
+    -- in the text after it
+    pipe = string.find(rest, "|", 1, true) ~= nil and string.find(string.gsub(rest, "\\.", ""), "|", 1, true) ~= nil
     return "block", depth, whole
   end
   return r
 end
 
 -- What tl.lineReader says of each of `ls`, the lines of a page: the kinds, and in
--- how many items each is.
-function tl.readLines(ls)
+-- how many items each is. With `upto`, only up to that line.
+function tl.readLines(ls, upto)
   local kinds, depths, first = {}, {}, 1
   if ls[1] and string.find(ls[1], "^%-%-%-\r?$") then -- frontmatter
     for i = 2, #ls do
@@ -1638,8 +1683,8 @@ function tl.readLines(ls)
     end
   end
   local reader = tl.lineReader()
-  for i, l in ipairs(ls) do
-    if i < first then kinds[i] = "code" else kinds[i], depths[i] = reader.read(l, ls, i) end
+  for i = 1, upto or #ls do
+    if i < first then kinds[i] = "code" else kinds[i], depths[i] = reader.read(ls[i], ls, i) end
   end
   return kinds, depths
 end
@@ -1719,14 +1764,59 @@ local function taskEndIn(text, s, e)
   end
 end
 
--- The words (tl.wordsOf) of the task on line `i` of `ls`, the lines of `text`: on
--- that line and those its text goes on over, no further than its item goes, so all
--- of it is on the page the task gets. `words` is tl.wordsOf(text), `kinds` from
--- tl.readLines.
-function tl.ownWords(text, words, ls, i, kinds)
-  local starts = tl.lineStarts(ls)
-  local e = taskEndIn(text, starts[i], string.find(ls[i], "\r$") and starts[i + 1] - 3 or starts[i + 1] - 2)
-  return string.sub(words, starts[i], math.min(e, starts[tl.taskItemEnd(ls, i, kinds) + 1] - 2))
+-- Page text `text` read once, for the functions that ask about its tasks: its lines
+-- `ls`, where they start, and their kinds and depths (tl.readLines).
+function tl.readPage(text)
+  local ls = splitLines(text)
+  local kinds, depths = tl.readLines(ls)
+  return { text = text, ls = ls, starts = tl.lineStarts(ls), kinds = kinds, depths = depths, own = {} }
+end
+
+-- tl.wordsOf the text of `pg`, from tl.readPage
+function tl.pageWords(pg)
+  if not pg.words then pg.words = tl.wordsOf(pg.text) end
+  return pg.words
+end
+
+-- inNumbered for line `i` of `pg`, from one look at all lines
+function tl.numberedAt(pg, i)
+  if not pg.numbered then
+    pg.numbered = {}
+    local above = {} -- the items the line can be nested in: { indent, numbered }
+    for j, l in ipairs(pg.ls) do
+      local numbered, indent = isNumbered(l), indentOf(l)
+      local item = itemMark(l)
+      if not item and string.find(l, "^%S") and not string.find(pg.ls[j - 1] or "", "%S") then above = {} end
+      local k = #above
+      while k > 0 and above[k].indent >= indent do k = k - 1 end
+      numbered = numbered or k > 0 and above[k].numbered
+      pg.numbered[j] = numbered
+      if item then
+        while #above > k do table.remove(above) end
+        table.insert(above, { indent = indent, numbered = numbered })
+      end
+    end
+  end
+  return pg.numbered[i]
+end
+
+-- The words (tl.wordsOf) of the task on line `i` of `pg`: on that line and those its
+-- text goes on over (as taskEndIn), no further than its item goes, so all of it is on
+-- the page the task gets.
+function tl.ownWords(pg, i)
+  if pg.own[i] then return pg.own[i] end
+  local ls, last = pg.ls, i
+  local stop = tl.taskItemEnd(ls, i, pg.kinds)
+  while last < stop do
+    local l = ls[last + 1]
+    -- the page is only looked at for a number other than 1
+    if startsBlock(l, true) and (startsBlock(l, false) or tl.numberedAt(pg, i)) then break end
+    last = last + 1
+  end
+  local e = pg.starts[last + 1] - 2
+  if string.sub(pg.text, e, e) == "\r" then e = e - 1 end
+  pg.own[i] = string.sub(tl.pageWords(pg), pg.starts[i], e)
+  return pg.own[i]
 end
 
 -- the number of the line that character `s` of `text` is on
@@ -1735,25 +1825,21 @@ function tl.lineAt(text, s)
   return n + 1
 end
 
--- the project that the task of the task page with text `text` names itself
-function tl.projectOfTask(text)
-  local s = taskLineIn(text)
-  if not s then return nil end
-  local ls = splitLines(text)
-  local kinds = tl.readLines(ls)
-  return projectIn(tl.ownWords(text, tl.wordsOf(text), ls, tl.lineAt(text, s), kinds))
+-- the project that the task of task page `pg` names itself
+function tl.projectOfTask(pg)
+  local s = taskLineIn(pg.text)
+  return s and projectIn(tl.ownWords(pg, tl.lineAt(pg.text, s))) or nil
 end
 
--- The project of the task page with text `text`, for a task at `at` (0-based) on it
--- that is to get a page: that of the page's task, else one in the notes. No notes
--- are the other tasks on the page, each with all that is under it.
-function tl.projectOfPage(text, at)
-  local own = tl.projectOfTask(text)
+-- The project of task page `pg`, for a task at `at` (0-based) on it that is to get a
+-- page: that of the page's task, else one in the notes. No notes are the other tasks
+-- on the page, each with all that is under it.
+function tl.projectOfPage(pg, at)
+  local own = tl.projectOfTask(pg)
   if own then return own end
-  local ls, ws, notes, i = splitLines(text), splitLines(tl.wordsOf(text)), {}, 1
-  local starts, kinds = tl.lineStarts(ls), tl.readLines(ls)
+  local ls, starts, ws, notes, i = pg.ls, pg.starts, splitLines(tl.pageWords(pg)), {}, 1
   while i <= #ls do
-    local last = taskMark(ws[i], "[%s>]*") and tl.taskItemEnd(ls, i, kinds)
+    local last = taskMark(ws[i], "[%s>]*") and tl.taskItemEnd(ls, i, pg.kinds)
     if last and (at < starts[i] - 1 or at >= starts[last + 1] - 1) then
       i = last + 1
     else
@@ -1762,6 +1848,21 @@ function tl.projectOfPage(text, at)
     end
   end
   return projectIn(table.concat(notes, "\n"))
+end
+
+-- Whether what follows line `last` of `pg` would become text of list item `line`, put
+-- in place of the lines `at` to `last`: a table at the margin, or text after a
+-- heading or code that ended the task's text. It takes a blank line between them.
+function tl.needsBlank(pg, at, last, line)
+  local below = pg.ls[last + 1]
+  if not below or pg.kinds[last + 1] == "blank" then return false end
+  if pg.kinds[last + 1] == "block" and startsBlock(below, false) then return false end -- most of the time
+  local ls = {}
+  for i = 1, at - 1 do ls[i] = pg.ls[i] end
+  table.insert(ls, line)
+  for i = last + 1, #pg.ls do table.insert(ls, pg.ls[i]) end
+  local kinds = tl.readLines(ls, at + 1)
+  return kinds[at + 1] == "on"
 end
 
 -- an attribute value as the index has it: without the quotes around it
@@ -6245,44 +6346,36 @@ local function relocate(before, from, to)
   return f, t, now
 end
 
--- The task under the cursor and everything nested below it.
-local function blockAt(text, cursor)
-  local ls, pos = {}, 0
-  for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
-    table.insert(ls, { text = line, from = pos, to = pos + #line })
-    pos = pos + #line + 1
-  end
-  local at
-  for i, l in ipairs(ls) do
-    if cursor >= l.from and cursor <= l.to then at = i; break end
-  end
-  local p = at and taskMark(ls[at].text, "[ \t]*")
-  if not p or string.sub(ls[at].text, p + 1, p + 1) ~= " " then return nil end
-  local texts = {}
-  for i, l in ipairs(ls) do texts[i] = l.text end
-  local indent = indentOf(texts[at])
-  local kinds, depths = tl.readLines(texts)
+-- The task under the cursor and everything nested below it. `pg` is
+-- tl.readPage(text), when the caller has it.
+local function blockAt(text, cursor, pg)
+  local at = tl.lineAt(text, cursor + 1)
+  local line = splitLines(text)[at] or ""
+  local p = taskMark(line, "[ \t]*")
+  if not p or string.sub(line, p + 1, p + 1) ~= " " then return nil end
+  pg = pg or tl.readPage(text)
+  local texts, kinds, depths = pg.ls, pg.kinds, pg.depths
+  local indent = indentOf(line)
   local last = tl.taskItemEnd(texts, at, kinds)
-  local mark = itemMark(texts[at])
+  local mark = itemMark(line)
   -- on its own page the task is a plain "- [state] text"
   local block = { "- " .. string.sub(texts[at], #mark + 1) }
   for i = at + 1, last do table.insert(block, tl.outdentLine(texts[i], indent)) end
   -- the nearest project link above, for a task that inherits its project
   local inherited
   local need = indent
-  local words = tl.wordsOf(text)
   for i = at - 1, 1, -1 do
     if need == 0 then break end
     local l = texts[i]
     -- a line that goes on the text of a list item, maybe another task, is no parent
     if not (kinds[i] == "on" and depths[i] > 0) and not string.match(l, "^%s*$") and indentOf(l) < need then
-      inherited = inherited or projectIn(tl.ownWords(text, words, texts, i, kinds))
+      inherited = inherited or projectIn(tl.ownWords(pg, i))
       need = indentOf(l)
     end
   end
   return {
-    from = ls[at].from,
-    to = ls[last].to,
+    from = pg.starts[at] - 1,
+    to = pg.starts[last + 1] - 2,
     mark = mark,
     lines = block,
     nested = indent > 0,
@@ -6299,7 +6392,8 @@ function tl.makeTaskPage(suggested)
   if nobody then return nil, nobody end
   local page = editor.getCurrentPage()
   local before = editor.getText()
-  local b = blockAt(before, editor.getCursor())
+  local pg = tl.readPage(before)
+  local b = blockAt(before, editor.getCursor(), pg)
   if not b then
     editor.flashNotification("Put the cursor on a task first", "error")
     return
@@ -6333,11 +6427,9 @@ function tl.makeTaskPage(suggested)
   -- the source names its project explicitly: its own, else that of the nearest
   -- line above it that has one, else that of the task page or project page it
   -- came from
-  local ls = splitLines(before)
-  local kinds = tl.readLines(ls)
-  local own = tl.ownWords(before, tl.wordsOf(before), ls, tl.lineAt(before, b.from + 1), kinds)
+  local own = tl.ownWords(pg, tl.lineAt(before, b.from + 1))
   local project = projectIn(own) or b.inheritedProject
-    or startsWith(page, folder) and tl.projectOfPage(before, b.from)
+    or startsWith(page, folder) and tl.projectOfPage(pg, b.from)
     or isProject(page) and page
   if project and not tl.linksTo(own, project) then b.lines[1] = first .. " [[" .. project .. "]]" end
   local body = table.concat(b.lines, "\n") .. "\n"
@@ -6346,7 +6438,8 @@ function tl.makeTaskPage(suggested)
   -- find the block again after the prompt: unchanged, and no new subtask
   local from, to, now = relocate(before, b.from, b.to)
   if not from then return end
-  local again = blockAt(now, from)
+  if now ~= before then pg = tl.readPage(now) end
+  local again = blockAt(now, from, pg)
   if not again or again.to ~= to then
     editor.flashNotification("The task changed while you were typing. Nothing was changed.", "error")
     return
@@ -6357,13 +6450,16 @@ function tl.makeTaskPage(suggested)
     return
   end
   -- and once more, for an edit that arrived while the page was written
-  from, to = relocate(now, from, to)
+  local after
+  from, to, after = relocate(now, from, to)
   if not from then
     editor.flashNotification("Created " .. target .. ", but the task line moved meanwhile: replace it with a link to the page by hand", "error")
     return
   end
   local link = tl.linkTo(target, alias)
-  editor.replaceRange(from, to, b.mark .. link)
+  if after ~= now then pg = tl.readPage(after) end
+  local at, last = tl.lineAt(after, from + 1), tl.lineAt(after, to + 1)
+  editor.replaceRange(from, to, b.mark .. link .. (tl.needsBlank(pg, at, last, b.mark .. link) and "\n" or ""))
   if project and project ~= page and pageExists(project) then
     editLines(project, function(ls) appendToList(ls, "- " .. link) end)
   end
@@ -6413,9 +6509,8 @@ local function subtaskBlocks(text)
   local other = { notes = false, tasks = 0 }
   local s = taskLineIn(text)
   if not s then return {}, other, {} end
-  local ls, at = splitLines(text), tl.lineAt(text, s)
-  local words, own = tl.wordsOf(text), {}
-  local kinds, depths = tl.readLines(ls)
+  local pg, at, own = tl.readPage(text), tl.lineAt(text, s), {}
+  local ls, kinds, depths = pg.ls, pg.kinds, pg.depths
   local first, stop = at, tl.taskItemEnd(ls, at, kinds)
   while kinds[first + 1] == "on" do first = first + 1 end
   local blocks, cur, childIndent, childEnd = {}, nil, 0, 0
@@ -6427,14 +6522,14 @@ local function subtaskBlocks(text)
     local l = ls[i]
     local ind = indentOf(l)
     if string.find(l, "%S") then
-      if i > childEnd and kinds[i] == "block" and startsBlock(l, true) then
+      if kinds[i] == "block" and i > childEnd and startsBlock(l, true) then
         childIndent = ind
         cur = nil
         -- not a task under another item
         if taskMark(l, "[ \t]*") and depths[i] <= 1 then
           cur, childEnd = { lines = {} }, tl.taskItemEnd(ls, i, kinds)
           table.insert(blocks, cur)
-          table.insert(own, tl.ownWords(text, words, ls, i, kinds))
+          table.insert(own, tl.ownWords(pg, i))
           l = string.rep(" ", ind) .. "- " .. string.sub(l, #itemMark(l) + 1)
         end
       end
@@ -6676,7 +6771,7 @@ function tl.deleteTaskPage(target, subtasks)
   local project
   if #blocks > 0 then
     -- its own only: notes on the page do not put its subtasks in a project
-    project = tl.projectOfTask(pageText)
+    project = tl.projectOfTask(tl.readPage(pageText))
     local what = subtasks or askAboutSubtasks(target, blocks, words, project, projections, other)
     if not what then return end
     keep = what == "keep"
