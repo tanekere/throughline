@@ -4765,21 +4765,39 @@ function tl.focusBack()
   to.focus(js.tojs({ preventScroll = true }))
 end
 
--- The box of the panel's task on screen: its link, or its whole row in Focus,
--- where the list may have made a new element for it or given the old one to
--- another task. Of a link or row that is gone, an empty one at the top left.
+-- The box of the panel's task on screen: its link, the Edit task button, or its
+-- whole row in Focus. What was drawn again since is found: the row by its task,
+-- as the list may have given the old element to another one, and of the links on
+-- screen to the task page the one nearest to where the old one was. Nil when
+-- there is none.
 function tl.popoverTask()
-  local a = tl.popoverAnchor
+  local a, w = tl.popoverAnchor, js.window
   local row = a.closest(".tl-task")
-  if not row then return a.getBoundingClientRect() end
-  local own = string.gsub(attrSelector("data-path", "\tp:" .. tl.popoverPage), "=", "$=", 1)
-  if not (row.isConnected and row.matches(own)) then
-    local list = a.closest(".tl-focus")
-    if not list or not list.isConnected then list = js.window.document end
-    row = list.querySelector(".tl-focus .tl-task" .. own) or row
-    tl.popoverAnchor = row.querySelector(".sb-nav-icon") or row
+  if row then
+    local own = string.gsub(attrSelector("data-path", "\tp:" .. tl.popoverPage), "=", "$=", 1)
+    if not (row.isConnected and row.matches(own)) then
+      local list = a.closest(".tl-focus")
+      if not list or not list.isConnected then list = w.document end
+      row = list.querySelector(".tl-focus .tl-task" .. own) or row
+      a = row.querySelector(".sb-nav-icon") or row
+    end
+  elseif not a.isConnected and a.closest(".tl-taskbar") then
+    a = w.document.querySelector(".tl-taskbar button") or a
+  elseif not a.isConnected and tl.popoverBox then
+    local links = w.document.querySelectorAll("#sb-main a.sb-wiki-link" .. attrSelector("href", tl.popoverPage))
+    local was, nearest = tl.popoverBox, nil
+    for i = 0, links.length - 1 do
+      local b = links.item(i).getBoundingClientRect()
+      local far = math.abs(b.left - was.left) + math.abs(b.top - was.top)
+      if b.width > 0 and b.bottom > 0 and b.top < w.innerHeight and (not nearest or far < nearest) then
+        a, nearest = links.item(i), far
+      end
+    end
   end
-  return row.getBoundingClientRect()
+  local box = (row or a).getBoundingClientRect()
+  if box.width == 0 then return nil end -- gone, or hidden by a filter
+  tl.popoverAnchor, tl.popoverBox = a, box
+  return box
 end
 
 -- Place the panel: under its task, else above it, else beside it, else above or
@@ -4787,34 +4805,45 @@ end
 -- the window) and is as high as the room there at most, with a scroll bar: so
 -- the task stays in sight, also when a long blocker makes the panel higher. On
 -- a phone the stylesheet makes it a sheet at the bottom, or with tl-pop-over at
--- the top.
+-- the top. When the task is gone, the panel stays where it is, inside the window.
 function tl.placePopover()
   local pop, w = tl.popover, js.window
   local css, scrolled = pop.style, pop.scrollTop
-  pop.classList.remove("tl-pop-over")
+  local r = tl.popoverTask()
   css.top, css.bottom = "", ""
   css.removeProperty("--tl-pop-room")
   local size = pop.getBoundingClientRect() -- depends on the states and the theme
-  local r = tl.popoverTask()
   local right, bottom = w.innerWidth - 8, w.innerHeight - 8
-  local left = math.max(8, math.min(tl.popoverAnchor.getBoundingClientRect().left, right - size.width))
-  local under, over = math.max(8, r.bottom + 6), math.min(bottom, r.top - 6)
-  local beside = r.right + 6
-  if beside + size.width > right then beside = r.left - 6 - size.width end
   -- its top edge, or its bottom edge when that is the one held
-  local top, low, room = under, nil, bottom - under
-  if size.height > room then
-    if size.height > over - 8 and beside >= 8 then
-      left, top = beside, math.max(8, r.top)
-      room = bottom - top
-      if size.height > room then low, room = bottom, bottom - 8 end
-    elseif math.max(room, over - 8) < 120 then -- the task fills the window
-      low, room = bottom, bottom - 8
-    elseif over - 8 > room then
-      low, room = over, over - 8
-      pop.classList.add("tl-pop-over")
+  local left, top, low, room
+  if r then
+    pop.classList.remove("tl-pop-over")
+    local under, over = math.max(8, r.bottom + 6), math.min(bottom, r.top - 6)
+    local beside = r.right + 6
+    if beside + size.width > right then beside = r.left - 6 - size.width end
+    left, top, room = tl.popoverAnchor.getBoundingClientRect().left, under, bottom - under
+    if size.height > room then
+      if size.height > over - 8 and beside >= 8 then
+        left, top = beside, math.max(8, r.top)
+        room = bottom - top
+        if size.height > room then low, room = bottom, bottom - 8 end
+      elseif math.max(room, over - 8) < 120 then -- the task fills the window
+        low, room = bottom, bottom - 8
+      elseif over - 8 > room then
+        low, room = over, over - 8
+        pop.classList.add("tl-pop-over")
+      end
     end
+  else
+    local at = tl.popoverAt or { left = 8, top = 8, room = bottom }
+    left, low = at.left, at.low
+    local height = math.min(size.height, at.room)
+    if low then low = math.min(bottom, math.max(low, height + 8)) end
+    top = math.max(8, math.min(at.top, bottom - height))
+    room = math.min(at.room, low and low - 8 or bottom - top)
   end
+  left = math.max(8, math.min(left, right - size.width))
+  tl.popoverAt = { left = left, top = top, low = low, room = room }
   css.left = left .. "px"
   if low then css.bottom = (w.innerHeight - low) .. "px" else css.top = top .. "px" end
   css.setProperty("--tl-pop-room", room .. "px")
@@ -4826,7 +4855,7 @@ end
 function tl.clearOfPopover()
   if not tl.popover then return end
   local p, r = tl.popover.getBoundingClientRect(), tl.popoverTask()
-  if p.left < r.right and r.left < p.right and p.top < r.bottom and r.top < p.bottom then tl.placePopover() end
+  if r and p.left < r.right and r.left < p.right and p.top < r.bottom and r.top < p.bottom then tl.placePopover() end
 end
 
 -- Open the panel for task page `page` next to element `anchor`. With
@@ -4874,6 +4903,7 @@ function tl.openTaskPopover(page, anchor, keyboard)
   pop.style.visibility = "hidden"
   js.window.document.body.appendChild(pop)
   tl.popover, tl.popoverPage, tl.popoverAnchor = pop, page, anchor
+  tl.popoverAt, tl.popoverBox = nil, nil
   tl.placePopover()
   pop.style.visibility = ""
   tl.popoverBack = (keyboard or anchor.closest(".tl-taskbar")) and anchor or js.window.document.activeElement
@@ -4970,6 +5000,9 @@ if root.getAttribute("data-tl-click") ~= "4" then
       if throughline.popover and not throughline.picking and not e.target.closest(".tl-pop") then throughline.closePopover(true) end
     end, js.tojs({ capture = true, passive = true }))
   end
+end
+if root.getAttribute("data-tl-resize") ~= "1" then
+  root.setAttribute("data-tl-resize", "1")
   -- once the editor has laid its lines out again
   js.window.addEventListener("resize", function()
     js.window.setTimeout(function() if throughline.popover then throughline.placePopover() end end, 100)
