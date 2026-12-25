@@ -424,7 +424,7 @@ when nothing was written:
 | Function | What it does |
 | --- | --- |
 | `throughline.newProject(name, status)` | Creates a project page and does not open it. `status` may be left out |
-| `throughline.newTask(text, project, state)` | Creates a task page and lists it on the project. `text` may hold attributes, such as `[due: 2027-01-15]`; `project` and `state` may be left out |
+| `throughline.newTask(text, project, state)` | Creates a task page and lists it on the project. `text` may hold attributes, such as `[due: 2027-01-15]`; `project` and `state` may be left out. A second value with the name says the project could not be written, and what to add there |
 | `throughline.postUpdate(project, health, text)` | Adds an update dated today. `health` is `on-track`, `at-risk` or `off-track` |
 | `throughline.deleteTaskPage(page, subtasks)` | Deletes a task page and its projections at once, **without an Undo**. `subtasks` is `"keep"`, which makes them tasks of their own, or `"delete"` |
 

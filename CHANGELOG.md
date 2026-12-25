@@ -17,7 +17,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   on.
 - New: `throughline.newProject`, `newTask`, `postUpdate` and `deleteTaskPage`
   ask nothing when they are given their values, and return the page's name, or
-  `nil` and the reason. Called over MCP without them, they and
+  `nil` and the reason. When `newTask` wrote the page but could not list it on
+  the project, it returns the name and what is missing. Called over MCP without them, they and
   `pickProjectStatus` and `makeTaskPage` say so at once, where the call hung
   before. A change made over MCP is saved at once.
 - Fixed: a board on a project page that is embedded in another page, or read

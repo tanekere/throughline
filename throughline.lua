@@ -2153,7 +2153,9 @@ end
 
 -- Write a task page for `text` in `state`, linked to `project` when there is
 -- one, and add its projection to the project page's list. Returns the page.
-local function createTask(text, state, project)
+-- When only the list could not be written that is an error, or with
+-- `partly` the reason, returned after the page.
+local function createTask(text, state, project, partly)
   local target = tl.taskFolder() .. tl.slugFor(text)
   local line = "- [" .. state .. "] " .. text
   if project and not string.find(text, "[[" .. project .. "]]", 1, true)
@@ -2161,11 +2163,18 @@ local function createTask(text, state, project)
     line = line .. " [[" .. project .. "]]"
   end
   createTaskPage(target, line .. "\n")
+  local why
   if project then
-    editLines(project, function(ls) appendToList(ls, "- [[" .. target .. "|" .. tl.plainText(text) .. "]]") end)
+    local item = "- [[" .. target .. "|" .. tl.plainText(text) .. "]]"
+    local ok, err = pcall(editLines, project, function(ls) appendToList(ls, item) end)
+    if not ok then
+      if not partly then error(tostring(err), 0) end
+      why = "The task page exists, do not create it again. It is not listed on " .. project
+        .. " (" .. tostring(err) .. "): add " .. item .. " there"
+    end
   end
   tl.noteState(target, state)
-  return target
+  return target, why
 end
 
 -- The New task button at the end of the To do column. Asks for the task,
@@ -3077,7 +3086,7 @@ function tl.postUpdate(project, health, text)
     if why then return nil, why end
     h = { value = normHealth(health) }
     if not healthLabels[h.value] then return nil, "The health is on-track, at-risk or off-track" end
-    if trim(tostring(text or "")) == "" then return nil, "Give the update some text" end
+    if type(text) ~= "string" or trim(text) == "" then return nil, "Give the update some text" end
   end
   local block = "### " .. today() .. " [health: " .. h.value .. "]\n" .. trim(text) .. "\n"
   local ok, err = pcall(editLines, project, function(ls)
@@ -3124,6 +3133,7 @@ end
 -- starts with a dot.
 local function projectNameError(name)
   if name == "" then return "Give the project a name" end
+  if string.find(name, "[\r\n]") then return "A project name is one line" end
   if string.find(name, "[/|%[%]#@%$<>]") then
     return "A project name cannot contain / | [ ] # @ $ < or >"
   end
@@ -3151,6 +3161,9 @@ function tl.newProject(name, status)
     status = "active"
   elseif type(name) ~= "string" then
     return nil, "Use throughline.newProject(name, status)"
+  elseif string.find(name, "\\", 1, true) then
+    -- a Windows server makes a folder of it, and the page gets another name
+    return nil, "A project name cannot contain \\"
   else
     local s = tl.statusOf({ status = status })
     if s.unknown then return nil, "No project status " .. tostring(status) .. ": see throughline.projectStatuses()" end
@@ -3164,19 +3177,25 @@ function tl.newProject(name, status)
   -- object.createPage, so a page made meanwhile is not written over
   local ok, err = pcall(object.createPage, page, {}, "---\ntags: project\nstatus: " .. yamlWrite(status)
     .. "\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
-  if not ok then return refuse("Could not create " .. page .. ": " .. tostring(err)) end
+  if not ok then
+    -- the only thing a Windows server says then is "Offline"
+    local hint = not asks and string.find(name, "[:*?\"]")
+      and ". A server on Windows cannot store : * ? or \" in a name" or ""
+    return refuse("Could not create " .. page .. ": " .. tostring(err) .. hint)
+  end
   if asks then editor.navigate(page) end
   return page
 end
 
 -- tl.newTask with its text given: writes the task page in `state` (by
 -- default the first planned one) without asking or saying anything. Returns
--- the page's name, or nil and why there is none.
+-- the page's name, or nil and why there is none; or the name and what is
+-- missing, when the project page could not be written.
 local function newTaskFrom(text, project, state)
   if type(text) ~= "string" then return nil, "Use throughline.newTask(text, project, state)" end
   text = trim(text)
   if tl.plainText(text) == "" then return nil, "Give the task some text first" end
-  if string.find(text, "\n", 1, true) then return nil, "The task's text is one line" end
+  if string.find(text, "[\r\n]") then return nil, "The task's text is one line" end
   project = project or projectIn(text)
   local why = project and projectProblem(project)
   if why then return nil, why end
@@ -3189,9 +3208,9 @@ local function newTaskFrom(text, project, state)
   if not stateEntry(state) then
     return nil, "No state \"" .. tostring(state) .. "\". The states are " .. table.concat(names, ", ")
   end
-  local ok, target = pcall(createTask, text, state, project)
+  local ok, target, missing = pcall(createTask, text, state, project, true)
   if not ok then return nil, "Could not create the task: " .. tostring(target) end
-  return target
+  return target, missing
 end
 
 -- Throughline: New task, from any page: asks for the text and the project,
@@ -4092,19 +4111,21 @@ end
 
 -- The frame of a Focus list: title, filter bar, and the tree. Only the tree
 -- reads the index, so when tasks change SilverBullet updates its rows and
--- leaves the rest alone. `opts` as for tl.focus.
-local function focusFrame(opts)
+-- leaves the rest alone. `opts` as for tl.focus; `this` is the page that
+-- project = "this" stands for, else false.
+local function focusFrame(opts, this)
   local host = editor.getCurrentPage()
 
   -- the starting filter, in the filter bar's own encoding
   local defaults = {}
-  if opts.project then defaults.project = opts.project == "this" and widgetPage() or opts.project end
+  if opts.project then defaults.project = this or opts.project end
   if opts.state then defaults.state = "s:" .. opts.state end
   if opts.category then defaults.state = "c:" .. opts.category end
   if opts.when then defaults.when = opts.when end
   if opts.tag then defaults.tag = opts.tag end
   if opts.source then defaults.source = opts.source end
-  local key = host .. "#" .. (opts.id or "")
+  -- the lists of two projects embedded in one page each keep their own filter
+  local key = (this or host) .. "#" .. (opts.id or "")
   local remembered = storeGet("throughline.focus:" .. key)
 
   -- a number of its own; kept, as another list can be built while this one waits
@@ -4219,7 +4240,10 @@ end
 -- list comes on screen. A plain element would not do, since SilverBullet
 -- keeps it when the list scrolls out of view but takes the tree in it down.
 function tl.focus(opts)
-  return widget.new { content = function() return focusFrame(opts or {}) end }
+  opts = opts or {}
+  -- asked now: when the function runs, only the open page is known
+  local this = opts.project == "this" and widgetPage()
+  return widget.new { content = function() return focusFrame(opts, this) end }
 end
 
 ---------------------------------------------------------------------------
@@ -5039,7 +5063,7 @@ function tl.deleteTaskPage(target, subtasks)
     target = target or taskPageAtCursor()
   elseif subtasks ~= "keep" and subtasks ~= "delete" then
     return nil, "Say what happens to the subtasks: \"keep\" or \"delete\""
-  elseif not startsWith(target, tl.taskFolder()) then
+  elseif type(target) ~= "string" or not startsWith(target, tl.taskFolder()) then
     return nil, tostring(target) .. " is not a task page"
   end
   if not target or not pageExists(target) then
