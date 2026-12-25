@@ -175,4 +175,123 @@ return function(t)
     eq(t.fn.widgetPage(), "Projects/Website")
     _CTX = nil
   end)
+
+  -- `fn` as SilverBullet runs a widget written on `page`, while `open` is open
+  local function on(page, open, fn)
+    fake.current = open
+    _CTX = { currentPage = { name = open }, sourcePage = { name = page } }
+    local ok, a = pcall(fn)
+    _CTX = nil
+    if not ok then error(a, 0) end
+    return a
+  end
+
+  test("a board embedded in another page shows the project it is written on", function()
+    local sources, asked = tl.sources, nil
+    tl.sources = function(project) asked = project; return {} end
+    local ok, err = pcall(function()
+      on("Projects/Website", "Emb", function() return tl.board() end)
+      eq(asked, "Projects/Website")
+      on("Projects/Website", "Emb", function() return tl.board("Projects/Garden") end)
+      eq(asked, "Projects/Garden")
+    end)
+    tl.sources = sources
+    if not ok then error(err, 0) end
+  end)
+
+  -- the project a Focus list written on `page` starts with: its filter bar's
+  -- selected option, drawn when _CTX is gone, as in SilverBullet
+  local function focusStart(opts, page, open)
+    local w, d, m = widget, dom, markdown
+    -- an element that takes any access or call and holds nothing
+    local el = { length = 0, contains = function() return false end }
+    setmetatable(el, { __index = function() return el end, __call = function() return el end })
+    local made, selected = {}, nil
+    widget = { new = function(spec) made[#made + 1] = spec; return spec end }
+    markdown = { renderToDom = function() return el end }
+    dom = setmetatable({ option = function(o)
+      if o.selected then selected = selected or o.value end
+      return el
+    end }, { __index = function() return el end })
+    local ok, err = pcall(function()
+      on(page, open, function() return tl.focus(opts) end).content()
+      made[2].source()
+    end)
+    widget, dom, markdown = w, d, m
+    tl.focusLast = nil
+    if not ok then error(err, 0) end
+    return selected
+  end
+
+  test("so does a Focus list with project = \"this\", though it is drawn later", function()
+    eq(focusStart({ project = "this" }, "Projects/Website", "Emb"), "Projects/Website")
+    eq(focusStart({ project = "this" }, "Projects/Website", "Projects/Website"), "Projects/Website")
+    eq(focusStart({ project = "Projects/Garden" }, "Projects/Website", "Emb"), "Projects/Garden")
+    -- the filter set in another project's list on the same page is not its own
+    fake.store["throughline.focus:Projects/Garden#"] = "project=Projects/Garden"
+    fake.store["throughline.focus:Emb#"] = "project=Projects/Garden"
+    eq(focusStart({ project = "this" }, "Projects/Website", "Emb"), "Projects/Website")
+    fake.store = {}
+    eq(focusStart(nil, "Projects/Website", "Emb"), nil)
+  end)
+
+  -- writePage that fails for the page `name` only
+  local function failFor(name, fn)
+    local write = space.writePage
+    space.writePage = function(page, text)
+      if page == name then error("Offline", 0) end
+      return write(page, text)
+    end
+    local ok, a = pcall(fn)
+    space.writePage = write
+    if not ok then error(a, 0) end
+    return a
+  end
+
+  test("newTask returns the page and what is missing when it could not be listed", function()
+    fake.pages["Projects/Garden"] = GARDEN
+    failFor("Projects/Garden", function()
+      eq(call(tl.newTask, "a", "Projects/Garden"), { "Tasks/a", "The task page exists, do not create it again. "
+        .. "It is not listed on Projects/Garden (Offline): add - [[Tasks/a|a]] there" })
+    end)
+    eq(fake.pages["Tasks/a"], FM .. "- [ ] a [[Projects/Garden]]\n")
+  end)
+
+  test("the New task command still calls that an error", function()
+    fake.pages["Projects/Garden"] = GARDEN
+    fake.prompt, fake.pick = "a", "Projects/Garden"
+    failFor("Projects/Garden", function() tl.newTask() end)
+    eq(fake.notes, { { msg = "Could not create the task: Offline", kind = "error" } })
+  end)
+
+  test("a delete that stops halfway says what was done", function()
+    fake.pages["Tasks/c"] = "- [ ] the task\n  - [ ] sub\n"
+    fake.pages["Projects/P"] = "- [[Tasks/c|c]]\n"
+    failFor("Projects/P", function()
+      local got = call(tl.deleteTaskPage, "Tasks/c", "keep")
+      eq(got[1], nil)
+      eq(string.find(got[2], "Did not delete Tasks/c: Offline.", 1, true) ~= nil, true)
+      eq(string.find(got[2], "Already done: created Tasks/sub.", 1, true) ~= nil, true)
+    end)
+    eq(fake.pages["Tasks/c"] ~= nil, true)
+  end)
+
+  test("values of another type, blank text and line breaks are refused", function()
+    fake.pages["Projects/Garden"] = GARDEN
+    for _, text in ipairs({ 5, {}, true, "", " \n " }) do
+      eq(call(tl.postUpdate, "Projects/Garden", "on-track", text), { nil, "Give the update some text" })
+    end
+    eq(call(tl.deleteTaskPage, 5, "keep"), { nil, "5 is not a task page" })
+    eq(call(tl.newTask, "a\rb"), { nil, "The task's text is one line" })
+    eq(call(tl.newProject, "a\nb"), { nil, "A project name is one line" })
+    eq(call(tl.newProject, "a\\b"), { nil, "A project name cannot contain \\" })
+    eq(fake.pages, { ["Projects/Garden"] = GARDEN })
+  end)
+
+  test("newProject says which characters a Windows server cannot store", function()
+    fake.failWrites = "Offline"
+    local got = call(tl.newProject, "Q3: plan")
+    eq(string.find(got[2], "Offline. A server on Windows cannot store", 1, true) ~= nil, true)
+    eq(string.find(call(tl.newProject, "Plan")[2], "Windows", 1, true), nil)
+  end)
 end
