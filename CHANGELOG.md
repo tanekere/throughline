@@ -27,9 +27,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   same.
 - Fixed: a key pressed in the task panel no longer changes the page behind it,
   where Tab indented the task's line and Enter split it. Tab stays in the
-  panel, Enter and Space press its buttons, and Escape and Done give the focus
-  back to where it was. SilverBullet's shortcuts still work. The panel no
-  longer closes by itself when a board on the page is drawn again.
+  panel, Enter and Space press its buttons. When it closes, the focus goes back
+  to where it was, or to the editor if that is gone. SilverBullet's shortcuts
+  still work. The panel no longer closes by itself when a board on the page is
+  drawn again.
 - Fixed: a date typed slowly in an open card was saved half typed, and the
   rest went into the wrong part of the date. A typed date is written when you
   leave the field or press Enter, as one change with one Undo, and the board
@@ -38,7 +39,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   Focus until it was gone for good. It disappears at once, and comes back on
   Undo or when the page is kept because it changed.
 - Fixed: dragging the Progress slider in an open card dragged the card. An
-  open card is dragged by its top part.
+  open card is dragged by its top part. Nothing else dropped on a board, such as
+  text or a file, does anything.
 - Fixed: after Ctrl+Z, a hand edit or a change from another device, the board,
   Focus and the links could show for 20 seconds, or until the next visit, what
   Throughline had written before.
