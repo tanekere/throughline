@@ -24,7 +24,7 @@ return function(t)
     eq(b, {
       from = at("  - [ ] Child one"),
       to = at("notes under child") + #"notes under child",
-      indent = "  ",
+      mark = "  - ",
       lines = { "- [ ] Child one", "  notes under child" },
       nested = true,
       inheritedProject = "Projects/Website",
@@ -82,11 +82,53 @@ return function(t)
       title = "First",
       lines = { "- [ ] First [due: 2026-12-01]", "  more about first", "  - [x] nested" },
     })
-    eq(bs[2], { title = "Second Ann", lines = { "- [DOING] Second [[People/Ann|Ann]]" } })
+    eq(bs[2], { title = "Second Ann", lines = { "- [DOING] Second [[People/Ann|Ann]]", "plain note line" } })
   end)
 
   test("subtaskBlocks: none without a task or without subtasks", function()
     eq(fn.subtaskBlocks("notes\n  - [ ] sub\n"), {})
-    eq(fn.subtaskBlocks("- [ ] Alone\n\n  - [ ] after a blank line\n"), {})
+    eq(fn.subtaskBlocks("- [ ] Alone\n\n- [ ] another\n"), {})
+  end)
+
+  test("subtaskBlocks: blank lines, other list markers and CRLF do not end it", function()
+    local bs, other = fn.subtaskBlocks("- [ ] P\r\n  - [ ] one\r\n\r\n  + [ ] two\r\n    1. [x] deep\r\n  1. [DOING] three\r\n\r\n## Notes\r\n\r\n- [ ] other\r\n")
+    eq(bs, {
+      { title = "one", lines = { "- [ ] one" } },
+      { title = "two", lines = { "- [ ] two", "  1. [x] deep" } },
+      { title = "three", lines = { "- [DOING] three" } },
+    })
+    eq(other, { notes = true, tasks = 1 })
+  end)
+
+  test("blockAt: nested text after a blank line, tabs, and other markers", function()
+    local b = fn.blockAt("- [ ] A\n\n  - [ ] sub\n\n  para\n\nafter\n", 2)
+    eq(b.lines, { "- [ ] A", "", "  - [ ] sub", "", "  para" })
+    b = fn.blockAt("- [ ] top\n\t- [ ] A\n\t\t- [ ] deeper\n\t- [ ] sibling\n", 12)
+    eq({ b.mark, b.lines }, { "\t- ", { "- [ ] A", "\t- [ ] deeper" } })
+    b = fn.blockAt("  - [ ] A\n\t- [ ] child\n", 3)
+    eq(b.lines, { "- [ ] A", "  - [ ] child" })
+    b = fn.blockAt("1. [DOING] A\n2. [ ] B\n", 3)
+    eq({ b.mark, b.lines }, { "1. ", { "- [DOING] A" } })
+  end)
+
+  local function append(text, item)
+    local ls = {}
+    for l in string.gmatch(text, "([^\n]*)\n") do table.insert(ls, l) end
+    fn.appendToList(ls, item)
+    return table.concat(ls, "\n") .. "\n"
+  end
+
+  test("appendToList: after what is nested under the last projection", function()
+    eq(append("- [[Tasks/a|a]]\n  - a note\n\nend\n", "- [[Tasks/b|b]]"), "- [[Tasks/a|a]]\n  - a note\n- [[Tasks/b|b]]\n\nend\n")
+    eq(append("- [[Tasks/a|a]]\n  - [[Tasks/c|c]]\n    - deep\n", "- [[Tasks/b|b]]"),
+      "- [[Tasks/a|a]]\n  - [[Tasks/c|c]]\n    - deep\n- [[Tasks/b|b]]\n")
+  end)
+
+  test("appendToList: the Tasks heading wins, and an empty one is used", function()
+    eq(append("## Tasks\n\n- [[Tasks/a|a]]\n\n## Log\n\n- [[Tasks/a|a]] slipped\n", "- [[Tasks/b|b]]"),
+      "## Tasks\n\n- [[Tasks/a|a]]\n- [[Tasks/b|b]]\n\n## Log\n\n- [[Tasks/a|a]] slipped\n")
+    eq(append("## Tasks\n\n## Updates\n", "- [[Tasks/b|b]]"), "## Tasks\n\n- [[Tasks/b|b]]\n\n## Updates\n")
+    eq(append("## Tasks\nintro\n## Updates\n", "- [[Tasks/b|b]]"), "## Tasks\nintro\n\n- [[Tasks/b|b]]\n\n## Updates\n")
+    eq(append("text\n", "- [[Tasks/b|b]]"), "text\n\n## Tasks\n\n- [[Tasks/b|b]]\n")
   end)
 end

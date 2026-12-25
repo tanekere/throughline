@@ -292,6 +292,70 @@ local function splitLines(text)
   return ls
 end
 
+-- The start of a list item: its indentation, marker (-, *, + or a number)
+-- and the space after it; nil when `line` is no list item.
+local function itemMark(line)
+  return string.match(line, "^[ \t]*[-*+][ \t]+") or string.match(line, "^[ \t]*%d+[.)][ \t]+")
+end
+
+-- how far `line` is indented, in columns: a tab goes to the next multiple of 4
+local function indentOf(line)
+  local lead = string.match(line, "^[ \t]*")
+  if not string.find(lead, "\t", 1, true) then return #lead end
+  local col = 0
+  for i = 1, #lead do
+    if string.sub(lead, i, i) == "\t" then col = col + 4 - col % 4 else col = col + 1 end
+  end
+  return col
+end
+
+-- `line` with `cols` columns of its indentation taken off
+local function outdent(line, cols)
+  if cols <= 0 then return line end
+  local lead = string.match(line, "^[ \t]*")
+  if not string.find(lead, "\t", 1, true) then return string.sub(line, math.min(cols, #lead) + 1) end
+  local col, i = 0, 0
+  while i < #lead and col < cols do
+    i = i + 1
+    if string.sub(lead, i, i) == "\t" then col = col + 4 - col % 4 else col = col + 1 end
+  end
+  return string.rep(" ", math.max(0, col - cols)) .. string.sub(line, i + 1)
+end
+
+-- Whether `line` starts a block of its own, so that it does not go on the
+-- paragraph above it: blank, a list item, heading, quote, fence or rule.
+local function startsBlock(line)
+  return not string.find(line, "%S") or itemMark(line) ~= nil
+    or string.find(line, "^%s*#+ ") or string.find(line, "^%s*>") or string.find(line, "^%s*```")
+    or string.find(line, "^%s*~~~") or string.find(line, "^%s*%-%-%-") or string.find(line, "^%s*%*%*%*")
+end
+
+-- The last line of the list item that starts at line `at` of `ls`: with the
+-- lines its text goes on over, and everything indented deeper, also after
+-- blank lines. Blank lines after the last of those are not the item's.
+local function itemEnd(ls, at)
+  local indent, last = indentOf(ls[at]), at
+  while ls[last + 1] and not startsBlock(ls[last + 1]) do last = last + 1 end
+  for i = last + 1, #ls do
+    if string.find(ls[i], "%S") then
+      if indentOf(ls[i]) <= indent then break end
+      last = i
+    end
+  end
+  return last
+end
+
+-- The page a list item starts with a link to, and its itemMark; nil for any
+-- other line. With `quoted`, also in a > quote.
+local function linkItem(line, quoted)
+  if not string.find(line, "[[", 1, true) then return nil end
+  local quote = quoted and string.match(line, "^[ \t]*>[ \t>]*") or ""
+  local mark = itemMark(string.sub(line, #quote + 1))
+  if not mark then return nil end
+  local page = string.match(string.sub(line, #quote + #mark + 1), "^%[%[([^%]|]+)")
+  return page, quote .. mark
+end
+
 -- Per-browser memory (clientStore) for view choices: whether completed
 -- projects and backlog cards show, and each Focus list's filter. Failures are ignored, since
 -- losing a view choice is harmless.
@@ -616,6 +680,22 @@ local function attempt(page, fn)
   end)
 end
 
+-- Change the lines of `page`: `fn` gets them and changes the table in place, or
+-- returns false to leave the page alone. Keeps the page's line ends. Returns
+-- the page's text before and after, both nil when nothing changed.
+local function editLines(page, fn)
+  return withPage(page, function()
+    local text = tl.read(page) or ""
+    local eol = string.find(text, "\r\n", 1, true) and "\r\n" or "\n"
+    local ls = splitLines((string.gsub(text, "\r\n", "\n")))
+    if fn(ls) == false then return nil end
+    local new = table.concat(ls, eol) .. eol
+    if new == text then return nil end
+    tl.write(page, new)
+    return text, new
+  end)
+end
+
 -- Report a write that failed: in a notification, and on the control `el`
 -- that made it, which gets an outline and the reason as its tooltip until
 -- it is used again or the widget is drawn again.
@@ -818,9 +898,22 @@ local function newTaskText(text)
   return text
 end
 
--- The pattern matching a link to a project page, capturing the page name.
-local function projectLinkPattern()
-  return "%[%[(" .. escapePattern(tl.projectFolder()) .. "[^%]|]+)"
+-- Whether `page` is a project: in the project folder, or tagged #project
+-- anywhere else.
+local function isProject(page)
+  if startsWith(page, tl.projectFolder()) then return true end
+  for _, p in ipairs(tl.projectList()) do
+    if p.name == page then return true end
+  end
+  return false
+end
+
+-- the first project linked in `text`, or nil
+local function projectIn(text)
+  for name in string.gmatch(text or "", "%[%[([^%]|]+)") do
+    if isProject(name) then return name end
+  end
+  return nil
 end
 
 ---------------------------------------------------------------------------
@@ -842,6 +935,9 @@ tl.pendingDue = tl.pendingDue or {}
 -- Task pages deleted moments ago, whose page goes once its Undo is no
 -- longer offered: page -> true. The widgets leave them out meanwhile.
 tl.deleting = tl.deleting or {}
+-- What each of those deletes was started with: page -> { title, text, pages }.
+-- Its timer acts only while this is still its own, not one started after it.
+tl.deleteRuns = tl.deleteRuns or {}
 
 local function pendingState(page, indexed)
   local p = tl.pending[page]
@@ -945,11 +1041,7 @@ local function taskEndIn(text, e)
     local stop = (string.find(text, "\n", nl + 1, true) or (#text + 1)) - 1
     if string.sub(text, stop, stop) == "\r" then stop = stop - 1 end
     local line = string.sub(text, nl + 1, stop)
-    if not string.find(line, "%S") or string.find(line, "^%s*[-*+][ \t]") or string.find(line, "^%s*%d+[.)][ \t]")
-      or string.find(line, "^%s*#+ ") or string.find(line, "^%s*>") or string.find(line, "^%s*```")
-      or string.find(line, "^%s*~~~") or string.find(line, "^%s*%-%-%-") or string.find(line, "^%s*%*%*%*") then
-      return e
-    end
+    if startsBlock(line) then return e end
     e = stop
   end
 end
@@ -1627,65 +1719,121 @@ function tl.undoState(page, old, state)
   return true
 end
 
+-- the task page a list item links to first, or nil: a projection
+local function projectionOn(line)
+  local page = linkItem(line)
+  return page and startsWith(page, tl.taskFolder()) and page or nil
+end
+
 -- the order in which the project page lists its task projections
 local function listOrder(project)
   local rank, n = {}, 0
   local ok, text = pcall(tl.read, project)
   if not ok or not text then return rank end
-  local pattern = "^%s*[-*] %[%[(" .. escapePattern(tl.taskFolder()) .. "[^%]|]+)"
   for _, line in ipairs(splitLines(text)) do
-    local p = string.match(line, pattern)
+    local p = projectionOn(line)
     if p and not rank[p] then n = n + 1; rank[p] = n end
   end
   return rank
 end
 
--- Append a projection to the end of the project page's task list, or start a
--- `## Tasks` list.
-local function appendToList(lines, projection)
-  local last
-  local pattern = "^%s*[-*] %[%[" .. escapePattern(tl.taskFolder())
-  for j, l in ipairs(lines) do
-    if string.match(l, pattern) then last = j end
+-- The lines under the page's Tasks heading, up to the next heading of its
+-- level or above: the heading's line and the last one, or nil without one.
+local function tasksSection(ls)
+  local head, level
+  for i, l in ipairs(ls) do
+    local marks = string.match(l, "^(#+)%s")
+    if head and marks and #marks <= level then return head, i - 1 end
+    if not head and marks and string.match(l, "^#+%s+Tasks%s*$") then head, level = i, #marks end
   end
-  if last then
-    table.insert(lines, last + 1, projection)
-  else
-    while #lines > 0 and string.match(lines[#lines], "^%s*$") do table.remove(lines) end
-    table.insert(lines, "")
-    table.insert(lines, "## Tasks")
-    table.insert(lines, "")
-    table.insert(lines, projection)
-  end
+  if head then return head, #ls end
 end
 
--- Move a projection in the project page's list to just before `beforePage`,
--- else just after `afterPage`, else to the end of the list. Returns the
--- projections that were just after and just before it (false for none), so
--- that the same call with those puts it back; nil when it was not listed.
-function tl.reorder(project, page, alias, beforePage, afterPage)
-  local ls = splitLines(tl.read(project))
-  local pattern = "^%s*[-*] %[%[(" .. escapePattern(tl.taskFolder()) .. "[^%]|]+)"
-  local function find(p)
-    if not p then return nil end
-    local pat = "^%s*[-*] %[%[" .. escapePattern(p) .. "[|%]]"
-    for i, l in ipairs(ls) do
-      if string.match(l, pat) then return i end
+-- Add the lines of a projection to the end of the project page's task list:
+-- the one under its Tasks heading, else the last list with a projection,
+-- else under a new `## Tasks`. They go after what is nested under the item
+-- before them.
+local function appendToList(ls, item)
+  if type(item) == "string" then item = { item } end
+  local head, stop = tasksSection(ls)
+  local last
+  for i = head or 1, stop or #ls do
+    if projectionOn(ls[i]) then last = i end
+  end
+  local at
+  if last then
+    -- the top-level item it is in
+    while indentOf(ls[last]) > 0 do
+      local up = last - 1
+      while up >= 1 and (not itemMark(ls[up]) or indentOf(ls[up]) >= indentOf(ls[last])) do up = up - 1 end
+      if up < 1 then break end
+      last = up
     end
+    at = itemEnd(ls, last)
+  else
+    if not head then
+      while #ls > 0 and string.match(ls[#ls], "^%s*$") do table.remove(ls) end
+      table.insert(ls, "")
+      table.insert(ls, "## Tasks")
+      head, stop = #ls, #ls
+    end
+    at = stop
+    while at > head and string.match(ls[at], "^%s*$") do at = at - 1 end
+    -- one blank line before the list and one after it
+    if ls[at + 1] == nil or string.find(ls[at + 1], "%S") then table.insert(ls, at + 1, "") end
+    at = at + 1
+    if ls[at + 1] ~= nil and string.find(ls[at + 1], "%S") then table.insert(ls, at + 1, "") end
   end
-  local at = find(page)
-  if not beforePage and not afterPage and at then return end
-  local wasBefore = at and (string.match(ls[at + 1] or "", pattern) or false)
-  local wasAfter = at and (string.match(ls[at - 1] or "", pattern) or false)
-  local moved = at and table.remove(ls, at) or ("- [[" .. page .. "|" .. (alias or page) .. "]]")
-  local i = find(beforePage)
-  if not i then
-    i = find(afterPage)
-    if i then i = i + 1 end
-  end
-  if i then table.insert(ls, i, moved) else appendToList(ls, moved) end
-  tl.write(project, table.concat(ls, "\n") .. "\n")
-  if at then return wasBefore, wasAfter end
+  for j, l in ipairs(item) do table.insert(ls, at + j, l) end
+end
+
+-- Move a projection in the project page's list, with everything nested under
+-- it, to just before `beforePage`, else just after `afterPage`, else to the
+-- end of the list. It takes the indentation of the item it lands next to.
+-- Returns the page's text before and after; nil when nothing changed.
+function tl.reorder(project, page, alias, beforePage, afterPage)
+  return editLines(project, function(ls)
+    local function find(p)
+      if not p then return nil end
+      for i, l in ipairs(ls) do
+        if linkItem(l) == p then return i end
+      end
+    end
+    local at = find(page)
+    if not beforePage and not afterPage and at then return false end
+    local item = {}
+    if at then
+      for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
+    else
+      item[1] = "- [[" .. page .. "|" .. (alias or page) .. "]]"
+    end
+    local from = indentOf(item[1])
+    local i = find(beforePage)
+    local beside = i
+    if not i then
+      beside = find(afterPage)
+      if beside then i = itemEnd(ls, beside) + 1 end
+    end
+    if not i and at then
+      -- the neighbours are nested under the item itself: leave it
+      return false
+    end
+    local lead = beside and string.match(ls[beside], "^[ \t]*") or ""
+    for j, l in ipairs(item) do
+      if string.find(l, "%S") then item[j] = lead .. outdent(l, from) end
+    end
+    if not i then return appendToList(ls, item) end
+    for j, l in ipairs(item) do table.insert(ls, i + j - 1, l) end
+  end)
+end
+
+-- Put `page` back to `before`, while it still is `after`.
+local function restorePage(page, before, after)
+  return withPage(page, function()
+    if tl.read(page) ~= after then return false end
+    tl.write(page, before)
+    return true
+  end)
 end
 
 -- Drag and drop. While a card is dragged over a column, a marker line shows
@@ -1756,20 +1904,23 @@ function tl.dropCard(page, columnKey, project, col)
   end
   if not project then return end
   local title = el.getAttribute("data-title")
-  local ok, wasBefore, wasAfter = pcall(tl.reorder, project, page, title, beforePage, afterPage)
+  local ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage)
   if not ok then
     if not old then home.insertBefore(el, homeNext) end
-    return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(wasBefore))
+    return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(before))
   end
   local here = editor.getCurrentPage()
   local stateChanged = old and old ~= state and page ~= here
-  local orderChanged = wasBefore ~= nil and project ~= here
+  local orderChanged = before ~= nil and project ~= here
   if not stateChanged and not orderChanged then return end
   changed(named(title) .. (stateChanged and (" moved to " .. tl.labelOf(state)) or " reordered"), function()
     if stateChanged and not tl.moveCard(page, old, nil, state) then return end
-    if wasBefore ~= nil then
-      local done, err = pcall(tl.reorder, project, page, title, wasBefore or nil, wasAfter or nil)
-      if not done then return tl.failed(nil, "Could not undo the order on " .. project .. ": " .. tostring(err)) end
+    if orderChanged then
+      local done, back = pcall(restorePage, project, before, after)
+      if not (done and back) then
+        return tl.failed(nil, "Could not undo the order on " .. project .. ": " ..
+          (done and "the page has changed since" or tostring(back)))
+      end
     end
     return true
   end)
@@ -1794,12 +1945,13 @@ end
 local function createTask(text, state, project)
   local target = tl.taskFolder() .. tl.slugFor(text)
   local line = "- [" .. state .. "] " .. text
-  if project then line = line .. " [[" .. project .. "]]" end
+  if project and not string.find(text, "[[" .. project .. "]]", 1, true)
+    and not string.find(text, "[[" .. project .. "|", 1, true) then
+    line = line .. " [[" .. project .. "]]"
+  end
   createTaskPage(target, line .. "\n")
   if project then
-    local ls = splitLines(tl.read(project))
-    appendToList(ls, "- [[" .. target .. "|" .. tl.plainText(text) .. "]]")
-    tl.write(project, table.concat(ls, "\n") .. "\n")
+    editLines(project, function(ls) appendToList(ls, "- [[" .. target .. "|" .. tl.plainText(text) .. "]]") end)
   end
   tl.noteState(target, state)
   return target
@@ -1979,6 +2131,13 @@ function tl.statusOf(p)
   return { status = want, label = tostring(p.status), category = "started", unknown = true }
 end
 
+-- Newest update first. Post update writes at the top, so of two on one day the
+-- one higher on the page is the newer.
+local function newerFirst(a, b)
+  if a.date ~= b.date then return a.date > b.date end
+  return a.pos < b.pos
+end
+
 -- `### 2026-10-19 [health: at-risk]` headings and the text under each, newest
 -- first, read from the page text. The overview uses this only for the text,
 -- when a card opens; dates and health come from the index (indexedUpdates).
@@ -1987,7 +2146,7 @@ function tl.updatesOf(text)
   for _, line in ipairs(splitLines(text)) do
     local date, health = string.match(line, "^#+%s+(%d%d%d%d%-%d%d%-%d%d)[^%[]*%[health:%s*([^%]]+)%]")
     if date then
-      cur = { date = date, health = normHealth(health), lines = {} }
+      cur = { date = date, health = normHealth(health), lines = {}, pos = #ups }
       table.insert(ups, cur)
     elseif string.match(line, "^#") then
       cur = nil
@@ -1996,7 +2155,7 @@ function tl.updatesOf(text)
     end
   end
   for _, u in ipairs(ups) do u.text = trim(table.concat(u.lines, "\n")) end
-  table.sort(ups, function(a, b) return a.date > b.date end)
+  table.sort(ups, newerFirst)
   return ups
 end
 
@@ -2009,11 +2168,11 @@ local function indexedUpdates(pages)
     local date = pages[h.page] and string.match(h.name or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)")
     if date then
       out[h.page] = out[h.page] or {}
-      table.insert(out[h.page], { date = date, health = normHealth(h.health) })
+      table.insert(out[h.page], { date = date, health = normHealth(h.health), pos = h.pos or #out[h.page] })
     end
   end
   for _, ups in pairs(out) do
-    table.sort(ups, function(a, b) return a.date > b.date end)
+    table.sort(ups, newerFirst)
   end
   return out
 end
@@ -2639,24 +2798,24 @@ function tl.postUpdate(project)
   local text = editor.prompt("Update for " .. basename(project) .. " (" .. h.name .. ")", "")
   if text == nil then return end
   local block = "### " .. today() .. " [health: " .. h.value .. "]\n" .. trim(text) .. "\n"
-  local ls = splitLines(tl.read(project))
-  local at
-  for i, l in ipairs(ls) do
-    if string.match(l, "^##%s+Updates%s*$") then at = i; break end
-  end
-  if not at then
-    while #ls > 0 and string.match(ls[#ls], "^%s*$") do table.remove(ls) end
-    table.insert(ls, "")
-    table.insert(ls, "## Updates")
-    at = #ls
-  end
-  -- newest first: right under the heading, one blank line on either side
-  while ls[at + 1] and string.match(ls[at + 1], "^%s*$") do table.remove(ls, at + 1) end
-  local ins = { "" }
-  for _, l in ipairs(splitLines(block)) do table.insert(ins, l) end
-  if ls[at + 1] then table.insert(ins, "") end
-  for j, l in ipairs(ins) do table.insert(ls, at + j, l) end
-  tl.write(project, table.concat(ls, "\n") .. "\n")
+  editLines(project, function(ls)
+    local at
+    for i, l in ipairs(ls) do
+      if string.match(l, "^##%s+Updates%s*$") then at = i; break end
+    end
+    if not at then
+      while #ls > 0 and string.match(ls[#ls], "^%s*$") do table.remove(ls) end
+      table.insert(ls, "")
+      table.insert(ls, "## Updates")
+      at = #ls
+    end
+    -- newest first: right under the heading, one blank line on either side
+    while ls[at + 1] and string.match(ls[at + 1], "^%s*$") do table.remove(ls, at + 1) end
+    local ins = { "" }
+    for _, l in ipairs(splitLines(block)) do table.insert(ins, l) end
+    if ls[at + 1] then table.insert(ins, "") end
+    for j, l in ipairs(ins) do table.insert(ls, at + j, l) end
+  end)
   editor.flashNotification("Update posted to " .. basename(project))
 end
 
@@ -4105,10 +4264,6 @@ function tl.slugFor(text)
   return candidate
 end
 
-local function indentOf(line)
-  return #(string.match(line, "^(%s*)") or "")
-end
-
 -- Where the whole lines `want`, at offset `from` of `before`, are in `now`:
 -- still at `from` if nothing above them changed, else at their only
 -- occurrence. nil when they are gone or there are several.
@@ -4162,32 +4317,31 @@ local function blockAt(text, cursor)
   for i, l in ipairs(ls) do
     if cursor >= l.from and cursor <= l.to then at = i; break end
   end
-  if not at or not string.match(ls[at].text, "^%s*[-*] %[[^%[%]]*%] ") then return nil end
-  local indent = indentOf(ls[at].text)
-  local last = at
-  for i = at + 1, #ls do
-    local l = ls[i].text
-    if string.match(l, "^%s*$") or indentOf(l) <= indent then break end
-    last = i
-  end
-  local block = {}
-  for i = at, last do table.insert(block, string.sub(ls[i].text, indent + 1)) end
+  local p = at and taskMark(ls[at].text, "[ \t]*")
+  if not p or string.sub(ls[at].text, p + 1, p + 1) ~= " " then return nil end
+  local texts = {}
+  for i, l in ipairs(ls) do texts[i] = l.text end
+  local indent = indentOf(texts[at])
+  local last = itemEnd(texts, at)
+  local mark = itemMark(texts[at])
+  -- on its own page the task is a plain "- [state] text"
+  local block = { "- " .. string.sub(texts[at], #mark + 1) }
+  for i = at + 1, last do table.insert(block, outdent(texts[i], indent)) end
   -- the nearest project link above, for a task that inherits its project
   local inherited
   local need = indent
-  local projectLink = projectLinkPattern()
   for i = at - 1, 1, -1 do
-    local l = ls[i].text
+    if need == 0 then break end
+    local l = texts[i]
     if not string.match(l, "^%s*$") and indentOf(l) < need then
-      inherited = inherited or string.match(l, projectLink)
+      inherited = inherited or projectIn(l)
       need = indentOf(l)
-      if need == 0 then break end
     end
   end
   return {
     from = ls[at].from,
     to = ls[last].to,
-    indent = string.rep(" ", indent),
+    mark = mark,
     lines = block,
     nested = indent > 0,
     inheritedProject = inherited,
@@ -4207,6 +4361,13 @@ function tl.makeTaskPage(suggested)
     return
   end
   local folder = tl.taskFolder()
+  if startsWith(page, folder) then
+    local own = taskLineIn(before)
+    if own and own - 1 >= b.from and own - 1 <= b.from + #b.mark then
+      editor.flashNotification("This page is that task's page already", "error")
+      return
+    end
+  end
   local first = b.lines[1]
   local alias = tl.plainText(string.gsub(first, "^[-*] %[[^%]]*%] ", ""))
   if trim(alias) == "" then
@@ -4228,13 +4389,13 @@ function tl.makeTaskPage(suggested)
   -- the source names its project explicitly: its own link, else the project
   -- page it came from, else the nearest project link above it, else the
   -- project of the task page it came from
-  local projectLink = projectLinkPattern()
-  local project = string.match(first, projectLink)
+  local project = projectIn(first)
   if not project then
-    if startsWith(page, tl.projectFolder()) then project = page
+    if isProject(page) then project = page
     else project = b.inheritedProject end
     if not project and startsWith(page, folder) then
-      project = string.match(tl.read(page), projectLink)
+      local s, e = taskLineIn(before)
+      project = s and projectIn(string.sub(before, s, e)) or projectIn(before)
     end
     if project then b.lines[1] = first .. " [[" .. project .. "]]" end
   end
@@ -4260,12 +4421,10 @@ function tl.makeTaskPage(suggested)
     editor.flashNotification("Created " .. target .. ", but the task line moved meanwhile: replace it with a link to the page by hand", "error")
     return
   end
-  local projection = "- [[" .. target .. "|" .. alias .. "]]"
-  editor.replaceRange(from, to, b.indent .. projection)
+  local link = "[[" .. target .. "|" .. alias .. "]]"
+  editor.replaceRange(from, to, b.mark .. link)
   if project and project ~= page and pageExists(project) then
-    local ls = splitLines(tl.read(project))
-    appendToList(ls, projection)
-    tl.write(project, table.concat(ls, "\n") .. "\n")
+    editLines(project, function(ls) appendToList(ls, "- " .. link) end)
   end
   tl.noteState(target, string.match(b.lines[1], "^[-*] %[([^%]]*)%]"))
   editor.flashNotification(named(alias) .. (promoted and " promoted to a task page" or " created"))
@@ -4305,59 +4464,77 @@ function tl.openTaskAtCursor()
 end
 
 -- The subtasks of the task on task page text `text`: each task line nested
--- directly under it, with everything nested below that line, unindented.
+-- directly under it, with everything nested below that line, unindented. And
+-- what else is on the page, which goes with it: { notes = true when there is
+-- any text, tasks = how many tasks }.
 local function subtaskBlocks(text)
-  local ls = splitLines(text)
-  local s
-  for i, l in ipairs(ls) do
-    local _, p = string.find(l, "^[-*] %[[^%[%]]*%]")
-    if p and string.sub(l, p + 1, p + 1) ~= "(" then s = i; break end
-  end
-  if not s then return {} end
+  text = string.gsub(text, "\r\n", "\n")
+  local other = { notes = false, tasks = 0 }
+  local s = taskLineIn(text)
+  if not s then return {}, other end
+  local ls, at = splitLines(text), 1
+  for _ in string.gmatch(string.sub(text, 1, s - 1), "\n") do at = at + 1 end
+  local own, stop = at, itemEnd(ls, at)
+  while ls[own + 1] and not startsBlock(ls[own + 1]) do own = own + 1 end
   local blocks, cur, childIndent = {}, nil, nil
-  for i = s + 1, #ls do
+  local function left(l)
+    if not string.find(l, "%S") then return end
+    if taskMark(l, "[%s>]*") then other.tasks = other.tasks + 1 else other.notes = true end
+  end
+  for i = own + 1, stop do
     local l = ls[i]
     local ind = indentOf(l)
-    if string.match(l, "^%s*$") or ind == 0 then break end
-    childIndent = childIndent or ind
-    if ind <= childIndent then
-      childIndent = ind
-      cur = nil
-      if string.match(l, "^%s*[-*] %[[^%[%]]*%] ") then
-        cur = { lines = {} }
-        table.insert(blocks, cur)
+    if string.find(l, "%S") then
+      childIndent = childIndent or ind
+      if ind <= childIndent and startsBlock(l) then
+        childIndent = ind
+        cur = nil
+        if taskMark(l, "[ \t]*") then
+          cur = { lines = {} }
+          table.insert(blocks, cur)
+          l = string.rep(" ", ind) .. "- " .. string.sub(l, #itemMark(l) + 1)
+        end
       end
     end
-    if cur then table.insert(cur.lines, string.sub(l, childIndent + 1)) end
+    if cur then table.insert(cur.lines, outdent(l, childIndent)) else left(l) end
   end
+  for i = stop + 1, #ls do left(ls[i]) end
   for _, b in ipairs(blocks) do
-    b.title = tl.plainText(string.gsub(b.lines[1], "^[-*] %[[^%]]*%] ", ""))
+    while string.match(b.lines[#b.lines], "^%s*$") do table.remove(b.lines) end
+    b.title = tl.plainText(string.gsub(b.lines[1], "^- %[[^%]]*%] ?", ""))
   end
-  return blocks
+  return blocks, other
 end
 
--- Make each subtask block a task page of its own, linked to `project` and
--- listed on the project page, as Make task page would. Each write that
--- succeeds is noted in `done`, so a caller can say what happened if one throws.
+-- Make each subtask block a task page of its own, linked to `project` unless
+-- it names one itself, and listed on its project's page, as Make task page
+-- would. Each write that succeeds is noted in `done`, so a caller can say
+-- what happened if one throws.
 local function promoteSubtasks(blocks, project, done)
   local folder = tl.taskFolder()
-  local projections = {}
+  local order, listed = {}, {}
   for _, b in ipairs(blocks) do
     local lines = { table.unpack(b.lines) }
-    if project and not string.find(lines[1], "[[" .. project .. "]]", 1, true) then
-      lines[1] = lines[1] .. " [[" .. project .. "]]"
-    end
-    local target = folder .. tl.slugFor(b.title)
+    local own = projectIn(lines[1])
+    if project and not own then lines[1] = lines[1] .. " [[" .. project .. "]]" end
+    own = own or project
+    local slug = tl.slugFor(b.title)
+    local target = folder .. slug
     createTaskPage(target, table.concat(lines, "\n") .. "\n")
-    tl.noteState(target, string.match(lines[1], "^[-*] %[([^%]]*)%]"))
+    tl.noteState(target, stateIn(lines[1]))
     table.insert(done, "created " .. target)
-    table.insert(projections, "- [[" .. target .. "|" .. b.title .. "]]")
+    if own then
+      if not listed[own] then listed[own] = {}; table.insert(order, own) end
+      table.insert(listed[own], "- [[" .. target .. "|" .. (b.title ~= "" and b.title or slug) .. "]]")
+    end
   end
-  if project and #projections > 0 and pageExists(project) then
-    local ls = splitLines(tl.read(project))
-    for _, pr in ipairs(projections) do appendToList(ls, pr) end
-    tl.write(project, table.concat(ls, "\n") .. "\n")
-    table.insert(done, "listed them on " .. project)
+  for _, name in ipairs(order) do
+    if pageExists(name) then
+      editLines(name, function(ls)
+        for _, pr in ipairs(listed[name]) do appendToList(ls, pr) end
+      end)
+      table.insert(done, "listed them on " .. name)
+    end
   end
 end
 
@@ -4365,7 +4542,7 @@ end
 -- picker that also says which projections go: "keep" makes them task pages
 -- of their own, "delete" deletes them too, nil cancels. The choice is then
 -- confirmed once more, with the subtasks listed.
-local function askAboutSubtasks(target, blocks, project, projections)
+local function askAboutSubtasks(target, blocks, project, projections, other)
   local n = #blocks
   local name = tl.titleOf(target)
   local title = "Delete \"" .. name .. "\"? It has " .. n .. " subtask(s)"
@@ -4385,7 +4562,13 @@ local function askAboutSubtasks(target, blocks, project, projections)
   end
   if projections ~= "" then msg = msg .. "\n\nThis also removes " .. projections end
   -- this delete is immediate: there is no Undo afterwards
-  if choice.value == "keep" then msg = msg .. "\n\nThis cannot be undone." end
+  if choice.value == "keep" then
+    local goes = {}
+    if other.notes then table.insert(goes, "its notes") end
+    if other.tasks > 0 then table.insert(goes, other.tasks .. " other task(s) on the page") end
+    if #goes > 0 then msg = msg .. "\n\nDeleted with it: " .. table.concat(goes, " and ") .. "." end
+    msg = msg .. "\n\nThis cannot be undone."
+  end
   if not editor.confirm(msg, { destructive = true }) then return nil end
   return choice.value
 end
@@ -4418,24 +4601,49 @@ local function rememberDelete(target, title, pages, text)
   storeSet(PENDING_DELETES_KEY, all)
 end
 
+-- `text` without the projections of task page `target`, how many there were,
+-- and how many of those lines stay without the link: a line with more on it
+-- (a time entry, a note) or something nested under it keeps that, with the
+-- task's title as plain text.
+local function dropProjections(text, target, title)
+  if not string.find(text, "[[" .. target, 1, true) then return text, 0, 0 end
+  local ls = {}
+  for line in string.gmatch(text .. "\n", "([^\n]*)\n") do table.insert(ls, line) end
+  local out, n, kept = {}, 0, 0
+  for i, l in ipairs(ls) do
+    local page, mark = linkItem(l, true)
+    if page == target then
+      n = n + 1
+      local link, rest = string.match(string.sub(l, #mark + 1), "^(%[%[[^%]]*%]%])(.*)$")
+      if link and (string.find(rest, "%S") or itemEnd(ls, i) > i) then
+        kept = kept + 1
+        local alias = string.match(link, "|(.-)%]%]$")
+        table.insert(out, mark .. (alias and alias ~= "" and alias or title) .. rest)
+      elseif not link then
+        table.insert(out, l)
+      end
+    else
+      table.insert(out, l)
+    end
+  end
+  return table.concat(out, "\n"), n, kept
+end
+
 -- The pages that hold projections of task page `target`: { { page, n } },
--- their total, and the pattern that matches one (on "\n" .. text).
+-- their total, and how many of the lines have more on them.
 local function projectionsOf(target)
-  -- [ \t]* for the indent, not %s*, which would also eat blank lines above
-  local pattern = "\n[ \t]*[-*] %[%[" .. escapePattern(target) .. "[|%]][^\n]*"
-  local pages, count, seen = {}, 0, {}
+  local pages, count, kept, seen = {}, 0, 0, {}
   for _, r in ipairs(query[[from r = index.relations("mention") where r.to == target]]) do
     if not seen[r.page] then
       seen[r.page] = true
-      local n = 0
-      for _ in string.gmatch("\n" .. tl.read(r.page), pattern) do n = n + 1 end
+      local _, n, k = dropProjections(tl.read(r.page) or "", target, "")
       if n > 0 then
         table.insert(pages, { page = r.page, n = n })
-        count = count + n
+        count, kept = count + n, kept + k
       end
     end
   end
-  return pages, count, pattern
+  return pages, count, kept
 end
 
 -- The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
@@ -4445,9 +4653,11 @@ end
 -- remembers it, in case the tab closes first.
 local function delayDelete(target, title, pages, here, msg, text)
   tl.deleting[target] = true
+  local run = { title = title, text = text, pages = pages }
+  tl.deleteRuns[target] = run
   rememberDelete(target, title, pages, text)
   changed(msg, function() return tl.undoDelete(target, pages, here) end, named(title) .. " restored")
-  js.window.setTimeout(function() tl.finishDelete(target) end, UNDO_WINDOW * 1000)
+  js.window.setTimeout(function() tl.finishDelete(target, run) end, UNDO_WINDOW * 1000)
 end
 
 -- Delete a task page and every projection of it, after confirmation. A
@@ -4460,20 +4670,23 @@ function tl.deleteTaskPage(target)
     editor.flashNotification("No task page to delete here", "error")
     return
   end
-  local pages, count, pattern = projectionsOf(target)
+  local pages, count, kept = projectionsOf(target)
   local where = {}
   for _, p in ipairs(pages) do table.insert(where, p.page .. " (" .. p.n .. ")") end
   local projections = count > 0 and (count .. " projection(s) on: " .. table.concat(where, ", ")) or ""
+  if kept > 0 then
+    projections = projections .. "\n\n" .. kept .. " of these lines have more on or under them. That stays, without the link."
+  end
   -- with subtasks: one picker for what happens to them, then a confirmation;
   -- without: a single confirmation
   local pageText = tl.read(target) or ""
-  local blocks = subtaskBlocks(pageText)
+  local blocks, other = subtaskBlocks(pageText)
   local keep = false
   local project
   if #blocks > 0 then
     local s, e = taskLineIn(pageText)
-    project = s and string.match(string.sub(pageText, s, e), projectLinkPattern()) or nil
-    local what = askAboutSubtasks(target, blocks, project, projections)
+    project = s and projectIn(string.sub(pageText, s, e)) or nil
+    local what = askAboutSubtasks(target, blocks, project, projections, other)
     if not what then return end
     keep = what == "keep"
   else
@@ -4484,6 +4697,7 @@ function tl.deleteTaskPage(target)
   -- the work that loses nothing comes first and the page goes last, so a
   -- failed write stops the delete while the page and its subtasks still exist
   local done = {}
+  local title = tl.titleOf(target)
   local function stopped(err)
     local msg = "Did not delete " .. target .. ": " .. tostring(err) .. ". The page is still there" ..
       (#blocks > 0 and ", with its subtasks." or ".")
@@ -4498,16 +4712,15 @@ function tl.deleteTaskPage(target)
     if not ok then return stopped(err) end
   end
   for _, p in ipairs(pages) do
-    local ok, err = pcall(function()
+    local ok, err = pcall(withPage, p.page, function()
       p.before = tl.read(p.page)
-      p.after = string.sub(string.gsub("\n" .. p.before, pattern, ""), 2)
+      p.after = dropProjections(p.before, target, title)
       tl.write(p.page, p.after)
     end)
     if not ok then return stopped(err) end
     table.insert(done, "removed its projection(s) on " .. p.page)
   end
   local here = editor.getCurrentPage() == target
-  local title = tl.titleOf(target)
   if here then editor.navigate("index") end
   tl.noteState(target, nil)
   if keep then
@@ -4523,11 +4736,39 @@ function tl.deleteTaskPage(target)
   delayDelete(target, title, pages, here, named(title) .. " deleted", pageText)
 end
 
--- Delete task page `target` for good, unless its delete was undone.
-function tl.finishDelete(target)
-  if not tl.deleting[target] then return end
+-- Whether task page `target` differs from what its delete saw: its text was
+-- edited, or a page lists it again. The pages the delete took projections
+-- from are read directly as well as asked of the index.
+local function changedSince(target, text, pages)
+  local ok, now = pcall(tl.read, target)
+  if not ok or text == nil or now ~= text then return true end
+  local _, count = projectionsOf(target)
+  if count > 0 then return true end
+  for _, p in ipairs(pages or {}) do
+    local read, there = pcall(tl.read, p.page)
+    local _, n = dropProjections(read and there or "", target, "")
+    if n > 0 then return true end
+  end
+  return false
+end
+
+-- Delete task page `target` for good, unless its delete was undone. `run` is
+-- the delete this belongs to: after an Undo and another delete, the first
+-- one's timer does nothing. A page edited or listed again meanwhile stays.
+function tl.finishDelete(target, run)
+  if not tl.deleting[target] or (run and tl.deleteRuns[target] ~= run) then return end
+  run = run or tl.deleteRuns[target]
+  local keep = run and pageExists(target) and changedSince(target, run.text, run.pages)
+  -- undone while the pages were read
+  if not tl.deleting[target] or tl.deleteRuns[target] ~= run then return end
   tl.deleting[target] = nil
+  tl.deleteRuns[target] = nil
   rememberDelete(target, nil)
+  if keep then
+    tl.stateMap = nil
+    editor.flashNotification(named(run.title) .. " kept: it changed since its delete")
+    return
+  end
   local ok, err = pcall(space.deletePage, target)
   if not ok then
     editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err) ..
@@ -4539,17 +4780,18 @@ end
 -- restoring the page it was on, as long as that page has not changed since
 -- the delete. A page changed since is left alone and named.
 function tl.undoDelete(target, pages, navigateBack)
-  if not tl.deleting[target] then return end
+  if not tl.deleting[target] then
+    editor.flashNotification("Too late to undo: " .. target .. " is deleted", "error")
+    return
+  end
   tl.deleting[target] = nil
+  tl.deleteRuns[target] = nil
   rememberDelete(target, nil)
   tl.stateMap = nil
   local left = {}
   for _, p in ipairs(pages) do
-    local fine = pcall(function()
-      if tl.read(p.page) ~= p.after then error("changed") end
-      tl.write(p.page, p.before)
-    end)
-    if not fine then table.insert(left, p.page) end
+    local ok, back = pcall(restorePage, p.page, p.before, p.after)
+    if not (ok and back) then table.insert(left, p.page) end
   end
   if navigateBack then editor.navigate(target) end
   if #left > 0 then
@@ -4570,8 +4812,7 @@ end
 -- delete is only resumed while the page's text is exactly what it was and
 -- no projection of it exists again; otherwise it is forgotten and the page
 -- stays. This browser's copy of the space can be a sync behind, so it syncs
--- first (once per resumed delete, which is rare), and the pages the delete
--- took projections from are read directly as well as asked of the index.
+-- first (once per resumed delete, which is rare).
 local RESUME_AFTER = UNDO_WINDOW + 5
 function tl.resumeDelete(target)
   local e = pendingDeletes()[target]
@@ -4584,13 +4825,7 @@ function tl.resumeDelete(target)
   if not pageExists(target) then return rememberDelete(target, nil) end
   local title = e.title or basename(target)
   pcall(sync.performSpaceSync)
-  local ok, text = pcall(tl.read, target)
-  local _, count, pattern = projectionsOf(target)
-  for _, p in ipairs(e.pages or {}) do
-    local read, now = pcall(tl.read, p.page)
-    if read and string.find("\n" .. now, pattern) then count = count + 1 end
-  end
-  if not ok or e.text == nil or text ~= e.text or count > 0 then
+  if changedSince(target, e.text, e.pages) then
     rememberDelete(target, nil)
     editor.flashNotification(named(title) .. " kept: it changed since its delete")
     return
@@ -4600,7 +4835,7 @@ function tl.resumeDelete(target)
     table.insert(pages, { page = p.page, before = p.before, after = p.after })
   end
   tl.noteState(target, nil)
-  delayDelete(target, title, pages, false, "Finishing the delete of " .. named(title), text)
+  delayDelete(target, title, pages, false, "Finishing the delete of " .. named(title), e.text)
 end
 
 function tl.resumeDeletes()
@@ -4621,27 +4856,39 @@ command.define { name = "Throughline: Undo", key = "Mod-. z", run = function() t
 
 command.define { name = "Throughline: Open task", key = "Mod-. o", run = function() throughline.openTaskAtCursor() end }
 
--- /task, on any line: an empty line, "- ", "- [ ] text", "- [DOING] text" or
--- plain text. The line becomes a task (asking for its text when it has none)
+-- /task, on any line: an empty line, "- ", "- [ ] text", "- [DOING] text",
+-- a heading or plain text. SilverBullet's own /task is merged under this one
+-- and is not offered on a task line, so exceptContexts says where this one
+-- is not. The line becomes a task (asking for its text when it has none)
 -- and then gets its task page. After asking for the text it does not ask for
 -- the page name too: an Enter pressed between two prompts would land in the
 -- page and leave an empty task line (#43).
 slashCommand.define {
   name = "task",
   description = "Make a task page from this line",
+  exceptContexts = { "FencedCode", "FrontMatter", "LuaDirective" },
   run = function()
     local line = editor.getCurrentLine()
     local text = line and line.text or ""
-    if taskLinkOnLine(text) and string.match(text, "^%s*[-*] %[%[") then
+    if string.match(text, "^%s*>") then
+      editor.flashNotification("A task page cannot be made from a quote", "error")
+      return
+    end
+    if projectionOn(text) then
       editor.flashNotification("Already a task page", "error")
       return
     end
-    local indent, rest = string.match(text, "^(%s*)(.-)%s*$")
-    local state, body = string.match(rest, "^[-*] %[([^%]%[]*)%]%s*(.*)$")
-    if state and string.match(rest, "^[-*] %[[^%]%[]*%]%(") then state = nil end
-    if not state then
-      state = " "
-      body = string.match(rest, "^[-*]%s+(.*)$") or ((rest == "-" or rest == "*") and "" or rest)
+    text = string.gsub(text, "%s+$", "")
+    -- a marker with nothing after it is one too
+    local mark = itemMark(text .. " ")
+    local body = string.sub(text, #(mark or string.match(text, "^%s*")) + 1)
+    if not mark then
+      mark = string.match(text, "^%s*") .. "- "
+      body = string.gsub(body, "^#+%s+", "")
+    end
+    local state = " "
+    if taskMark(text, "[ \t]*") then
+      state, body = string.match(body, "^%[([^%]]*)%]%s*(.*)$")
     end
     body = trim(body)
     local from, to = line.from, line.to
@@ -4655,7 +4902,7 @@ slashCommand.define {
       from, to = relocate(before, from, to)
       if not from then return end
     end
-    local task = indent .. "- [" .. state .. "] " .. body
+    local task = mark .. "[" .. state .. "] " .. body
     editor.replaceRange(from, to, task)
     editor.moveCursor(from + #task)
     throughline.makeTaskPage(asked)
@@ -4680,7 +4927,7 @@ slashCommand.define {
 local function taskLineAtCursor()
   local line = editor.getCurrentLine()
   local text = line and line.text or ""
-  if string.match(text, "^%s*[-*] %[%[") and taskLinkOnLine(text) then
+  if projectionOn(text) then
     editor.flashNotification("This is a link to a task: open it first (Ctrl+. o)", "error")
     return nil
   end
@@ -4755,7 +5002,7 @@ tl._test = {
   minutesOf = minutesOf, fmtMinutes = fmtMinutes,
   taskLineIn = taskLineIn, linkTarget = linkTarget, attrsIn = attrsIn, taskEndIn = taskEndIn,
   frontmatterSet = frontmatterSet, focusSection = focusSection,
-  blockAt = blockAt, subtaskBlocks = subtaskBlocks,
+  blockAt = blockAt, subtaskBlocks = subtaskBlocks, appendToList = appendToList,
   byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,
   showsClosed = showsClosed,
   facetsOf = facetsOf, facetIndex = facetIndex, filterCounts = filterCounts, filterCss = filterCss,

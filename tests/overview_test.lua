@@ -17,17 +17,27 @@ return function(t)
 
   test("indexedUpdates: dated headings with a health, newest first, projects only", function()
     fake.headers = {
-      { page = "Projects/A", name = "2026-10-10 ", health = "On track", level = 3 },
-      { page = "Projects/A", name = "2026-10-17 ", health = "at_risk", level = 3 },
+      { page = "Projects/A", name = "2026-10-10 ", health = "On track", level = 3, pos = 80 },
+      { page = "Projects/A", name = "2026-10-17 ", health = "at_risk", level = 3, pos = 40 },
       { page = "Projects/A", name = "Updates", level = 2 },
       { page = "Projects/A", name = "Notes", health = "on-track", level = 3 },
       { page = "Journal/x", name = "2026-10-20 ", health = "off-track", level = 3 },
     }
     local got = fn.indexedUpdates({ ["Projects/A"] = true })
     eq(got, { ["Projects/A"] = {
-      { date = "2026-10-17", health = "at-risk" },
-      { date = "2026-10-10", health = "on-track" },
+      { date = "2026-10-17", health = "at-risk", pos = 40 },
+      { date = "2026-10-10", health = "on-track", pos = 80 },
     } })
+  end)
+
+  test("of two updates on one day the one higher on the page is the newer", function()
+    fake.headers = {
+      { page = "Projects/A", name = "2026-12-25", health = "on-track", pos = 90 },
+      { page = "Projects/A", name = "2026-12-25", health = "off-track", pos = 10 },
+    }
+    eq(fn.indexedUpdates({ ["Projects/A"] = true })["Projects/A"][1].health, "off-track")
+    local ups = t.tl.updatesOf("### 2026-12-25 [health: off-track]\nb\n\n### 2026-12-25 [health: on-track]\na\n")
+    eq({ ups[1].health, ups[2].health }, { "off-track", "on-track" })
   end)
 
   test("showsClosed: a remembered choice wins over showCompleted", function()
