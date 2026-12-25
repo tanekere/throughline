@@ -767,6 +767,13 @@ local function isClosed(t)
   return t.done or tl.isClosedState(t.state)
 end
 
+-- The category of an index task object: that of its state, but done for an open
+-- one with a `done:` attribute.
+function tl.taskCategory(t)
+  if t.done and not tl.isClosedState(t.state) then return "done" end
+  return tl.categoryOf(t.state)
+end
+
 -- The name the stylesheet knows a state by, for data-tl-state attributes:
 -- " " and "x" are awkward in CSS selectors.
 local function shownState(state)
@@ -1093,6 +1100,21 @@ event.listen {
   end,
 }
 
+-- The page a link's target names: without a heading, position or anchor on it, and
+-- "/Projects/Website" and "Projects/Website.md" are Projects/Website, as in SilverBullet.
+function tl.pageOf(target)
+  return (string.gsub(string.match(target, "^/?([^#@$]*)"), "%.md$", ""))
+end
+
+-- Whether the words of `text` link to `page`. The index has no link that is in an
+-- attribute, so one in [project: [[...]]] does not put a task on a board.
+function tl.linksTo(text, page)
+  for target in string.gmatch(withoutAttrs(text), "%[%[([^%]|]+)") do
+    if tl.pageOf(target) == page then return true end
+  end
+  return false
+end
+
 -- Task text without attributes, for titles, aliases and slugs. A link shows by its
 -- alias or else by the last part of its name; one to a project without an alias
 -- says where the task belongs and is left out, as is an embed, `![[shot.png]]`.
@@ -1105,7 +1127,7 @@ function tl.plainText(text)
   if string.find(s, "[[", 1, true) then
     local folder, projects = tl.projectFolder(), tl.projectPages()
     s = string.gsub(s, "%[%[([^%]]*)%]%]", function(link)
-      local name = string.match(link, "^[^#@$]*") -- without a heading, position or anchor
+      local name = tl.pageOf(link)
       if startsWith(name, folder) or projects[name] then return "" end
       return basename(name)
     end)
@@ -1169,10 +1191,13 @@ local function projectProblem(project)
   if not isProject(project) then return project .. " is not a project" end
 end
 
--- the first project linked in `text`, or nil
+-- the first project linked in `text`, or else in an attribute there, or nil
 local function projectIn(text)
-  for name in string.gmatch(text or "", "%[%[([^%]|]+)") do
-    if isProject(name) then return name end
+  for _, s in ipairs({ withoutAttrs(text or ""), text or "" }) do
+    for target in string.gmatch(s, "%[%[([^%]|]+)") do
+      local name = tl.pageOf(target)
+      if isProject(name) then return name end
+    end
   end
   return nil
 end
@@ -1267,7 +1292,8 @@ end
 -- `list`, tasks from the index, made safe to use. An attribute in a task's
 -- text takes the place of the index's own field of that name: [name: 7] is
 -- the task's name, a number, and [tags: home] its tags, no longer a list.
--- A task whose page or position cannot be told any more is left out.
+-- A task whose page or position cannot be told any more is left out. A link to
+-- a heading or a place on a page counts as one to the page.
 --
 -- index.tasks() also returns whatever else is tagged #task: pages,
 -- paragraphs, list items, headings, table rows. Those have no state and some
@@ -1283,7 +1309,7 @@ local function cleanTasks(list)
       if t.links and type(t.links) ~= "table" then t.links = nil end
       if t.tags and type(t.tags) ~= "table" then t.tags = { t.tags } end
       for i, v in ipairs(t.links or {}) do
-        if type(v) ~= "string" then t.links[i] = tl.textOf(v) end
+        t.links[i] = tl.pageOf(type(v) == "string" and v or tl.textOf(v))
       end
       for i, v in ipairs(t.tags or {}) do
         if type(v) ~= "string" then t.tags[i] = tl.textOf(v) end
@@ -1316,7 +1342,10 @@ function tl.sources(project, all)
   local out = {}
   for _, t in pairs(first) do
     if not project or contains(t.links, project) then
-      t.state = pendingState(t.page, t.state)
+      local state = pendingState(t.page, t.state)
+      -- the index's `done` for the [x] that is no longer there
+      if state ~= t.state and t.done == true and tl.isClosedState(t.state) then t.done = false end
+      t.state = state
       table.insert(out, t)
     end
   end
@@ -1579,14 +1608,14 @@ end
 ---------------------------------------------------------------------------
 
 -- A task's progress in percent: its `[progress: n]` attribute if it has one,
--- else the share of its subtasks (subtasksByPage) that are done, cancelled
--- ones left out, else nil.
+-- else the share of its subtasks (subtasksByPage) that are done, by their state
+-- or a `done:` attribute, cancelled ones left out, else nil.
 local function taskProgress(progressAttr, subs)
   local n = tl.percentOf(progressAttr)
   if n then return n end
   local done, total = 0, 0
   for _, s in ipairs(subs or {}) do
-    local cat = tl.categoryOf(s.state)
+    local cat = tl.taskCategory(s)
     if cat ~= "cancelled" then
       total = total + 1
       if cat == "done" then done = done + 1 end
@@ -1620,8 +1649,7 @@ end
 local function blockedChip(blocker)
   blocker = linkTarget(blocker)
   if not blocker then return nil end
-  local st = tl.stateOf(blocker)
-  local done = st and tl.isClosedState(st)
+  local done = tl.isFinished(blocker)
   return {
     cssClass = done and "tl-chip tl-blocked tl-unblocked" or "tl-chip tl-blocked",
     title = "Blocked by " .. blocker .. (done and " (finished)" or ""),
@@ -1639,7 +1667,7 @@ end
 local function openTaskRows(except)
   local rows = {}
   for _, t in ipairs(tl.sources(nil)) do
-    if t.page ~= except and not tl.isClosedState(t.state) then
+    if t.page ~= except and not isClosed(t) then
       table.insert(rows, { name = tl.titleText(t.name, t.page), description = t.page, page = t.page })
     end
   end
@@ -1987,7 +2015,7 @@ end
 -- the page a `partOf` names, also when it links a heading there
 function tl.parentIn(v)
   local page = linkTarget(v)
-  return page and (string.gsub(page, "#.*$", ""))
+  return page and tl.pageOf(page)
 end
 
 -- The pages with a `partOf` of their own, page -> the page it names.
@@ -2205,7 +2233,13 @@ local function restoreFocus(el, page)
   if a and a.tagName ~= "BODY" then return end
   local b
   if type(u.sel) == "number" then b = el.querySelectorAll(tl.cardControls).item(u.sel) else b = el.querySelector(u.sel) end
-  if b then b.focus(js.tojs({ preventScroll = true })) end
+  if not b then return end
+  -- Chrome scrolls to a date field all the same: put the board and the page back
+  local board, page = el.closest(".tl-board"), js.window.client.editorView.scrollDOM
+  local left, top = board.scrollLeft, page.scrollTop
+  b.focus(js.tojs({ preventScroll = true }))
+  if board.scrollLeft ~= left then board.scrollLeft = left end
+  if page.scrollTop ~= top then page.scrollTop = top end
 end
 
 -- Note the control of an open card that has the focus. False when none has.
@@ -2252,7 +2286,7 @@ local function card(t, now, subs, project)
     draggable = "true",
     ["data-page"] = page,
     ["data-state"] = t.state,
-    ["data-cat"] = tl.categoryOf(t.state),
+    ["data-cat"] = tl.taskCategory(t),
     ["data-project"] = projectOf(t) or "",
     -- progress from subtasks, kept for tl.refreshCard, which has no subtasks
     ["data-auto"] = tostring(taskProgress(nil, subs) or ""),
@@ -2383,6 +2417,7 @@ function tl.refreshCard(page)
     local t = tl.cleanAttrs({
       page = page,
       state = el.getAttribute("data-state"),
+      done = el.getAttribute("data-cat") == "done",
       due = attrs.due, scheduled = attrs.scheduled,
       progress = attrs.progress, blockedBy = attrs.blockedBy,
     })
@@ -2457,7 +2492,7 @@ function tl.onlyLink(ls, at)
   s = string.sub(s, #link + 1)
   if s == "" then return true end -- most of them
   s = string.gsub(withoutAttrs(string.gsub(s, "<!%-%-.-%-%->", "")), "%[%[([^%]|]+)[^%]]*%]%]", function(p)
-    return startsWith(p, tl.projectFolder()) and "" or "x"
+    return startsWith(tl.pageOf(p), tl.projectFolder()) and "" or "x"
   end)
   s = string.gsub(s, "%s%$[%a_][%w_-]*", "")
   return string.find(s, "^%s*%.?%s*$") ~= nil
@@ -2950,10 +2985,7 @@ end
 local function createTask(text, state, project, partly)
   local target = tl.taskFolder() .. tl.slugFor(text)
   local line = "- [" .. state .. "] " .. text
-  if project and not string.find(text, "[[" .. project .. "]]", 1, true)
-    and not string.find(text, "[[" .. project .. "|", 1, true) then
-    line = line .. " [[" .. project .. "]]"
-  end
+  if project and not tl.linksTo(text, project) then line = line .. " [[" .. project .. "]]" end
   createTaskPage(target, line .. "\n")
   local why
   if project then
@@ -3047,6 +3079,40 @@ local function column(title, columnKey, cards, project, opts)
   }
 end
 
+-- How far the boards are scrolled sideways: place -> pixels. A board drawn again
+-- is a new element, at its first column. tl.onEditorChange calls tl.keepScroll,
+-- which scrolls it to where the old one was before that shows.
+tl.boardScroll = tl.boardScroll or {}
+
+-- The place of board `el`: the open page, its project, and which of the boards
+-- in the page's text it is, as a page can have two of one project.
+function tl.boardPlace(el)
+  local place = el.getAttribute("data-place")
+  if place then return place end
+  local client = js.window.client
+  local view = client.editorView
+  local _, nth = string.gsub(view.state.sliceDoc(0, view.posAtDOM(el)), "throughline%.board", "")
+  place = client.currentName() .. "\t" .. nth .. "\t" .. el.getAttribute("data-project")
+  el.setAttribute("data-place", place)
+  return place
+end
+
+function tl.noteScroll(el)
+  if not el.isConnected then return end
+  local left = el.scrollLeft
+  tl.boardScroll[tl.boardPlace(el)] = left > 0 and left or nil
+end
+
+function tl.keepScroll()
+  if not next(tl.boardScroll) then return end
+  local boards = js.window.document.querySelectorAll("#sb-main .tl-board")
+  for i = 0, boards.length - 1 do
+    local el = boards.item(i)
+    local left = el.scrollLeft == 0 and tl.boardScroll[tl.boardPlace(el)]
+    if left then el.scrollLeft = left end
+  end
+end
+
 -- ${throughline.board()}: the board of the page it is on, or of `project`.
 -- Cards follow the page's list of projections; unlisted ones go last, by due,
 -- and a button under the board adds them to the list. A card that is not in
@@ -3132,6 +3198,7 @@ function tl.board(project)
     class = hideBacklog and "tl-board tl-hide-backlog" or "tl-board",
     ["data-project"] = project,
     tabindex = "-1", -- see WIDGETS
+    onscroll = function(e) tl.noteScroll(e.currentTarget) end,
     table.unpack(cols),
   }
   tl.recountUnlisted(board)
@@ -3427,7 +3494,8 @@ end
 -- cards the way the page it sits on links to the projects, if it does.
 local function mentionOrder(text)
   local rank, n = {}, 0
-  for name in string.gmatch(text or "", "%[%[([^%]|]+)") do
+  for target in string.gmatch(text or "", "%[%[([^%]|]+)") do
+    local name = tl.pageOf(target)
     if not rank[name] then n = n + 1; rank[name] = n end
   end
   return rank
@@ -3498,10 +3566,8 @@ local function projectData(now)
     local last = tostring(p.lastModified or "")
     local soonEnd = addDays(now, SOON_DAYS)
     for _, t in ipairs(d.tasks) do
-      local cat = tl.categoryOf(t.state)
-      local col = tl.columnOf(t.state)
-      -- done by a `done:` attribute: under Done, as on the board
-      if isClosed(t) and col ~= "closed" then cat, col = "done", "closed" end
+      local cat = tl.taskCategory(t)
+      local col = isClosed(t) and "closed" or tl.columnOf(t.state)
       counts[col] = (counts[col] or 0) + 1
       if cat == "done" then done = done + 1
       elseif cat == "cancelled" then cancelled = cancelled + 1
@@ -5244,9 +5310,10 @@ end
 
 function tl.stateOf(page)
   if not stateCacheFresh() then
-    local m, due, title = {}, {}, {}
+    local m, due, title, done = {}, {}, {}, {}
     for _, t in ipairs(tl.sources(nil)) do
       m[t.page] = t.state
+      done[t.page] = tl.taskCategory(t) == "done" and not tl.isClosedState(t.state)
       due[t.page] = t.due or t.written and t.written.due or false
       title[t.page] = tl.titleText(t.name, t.page)
     end
@@ -5258,9 +5325,16 @@ function tl.stateOf(page)
     for p, w in pairs(tl.pendingDue) do
       if clock() - w.at > 20 or due[p] == w.due then tl.pendingDue[p] = nil else due[p] = w.due end
     end
-    tl.stateMap, tl.dueMap, tl.titleMap, tl.stateMapAt = m, due, title, clock()
+    tl.stateMap, tl.dueMap, tl.titleMap, tl.doneMap, tl.stateMapAt = m, due, title, done, clock()
   end
   return tl.stateMap[page]
+end
+
+-- Whether the task of page `page` is finished: by its state, or by a `done:`
+-- attribute, which the board and the overview count too.
+function tl.isFinished(page)
+  local st = tl.stateOf(page)
+  return st ~= nil and (tl.isClosedState(st) or tl.doneMap ~= nil and tl.doneMap[page] == true)
 end
 
 -- The title of task page `page`, from the same cache. A page just written can be
@@ -5309,7 +5383,7 @@ function tl.markLinks()
       if a.getAttribute("data-tl-due") ~= label then
         if label then a.setAttribute("data-tl-due", label) else a.removeAttribute("data-tl-due") end
       end
-      local late = (due and not tl.isClosedState(st) and due < now and tl.dateOf(due)) and "1" or nil
+      local late = (due and due < now and tl.dateOf(due) and not tl.isFinished(page)) and "1" or nil
       if a.getAttribute("data-tl-late") ~= late then
         if late then a.setAttribute("data-tl-late", late) else a.removeAttribute("data-tl-late") end
       end
@@ -5541,7 +5615,10 @@ function tl.openTaskPopover(page, anchor, keyboard)
   tl.popoverAt, tl.popoverBox = nil, nil
   tl.placePopover()
   pop.style.visibility = ""
-  tl.popoverBack = (keyboard or anchor.closest(".tl-taskbar")) and anchor or js.window.document.activeElement
+  local had = js.window.document.activeElement
+  tl.popoverBack = (keyboard or anchor.closest(".tl-taskbar")) and anchor or had
+  -- whether the editor would have the focus without the panel; see editor:pageLoaded
+  tl.popoverEditing = had.matches("#sb-main .cm-content")
   tl.popoverWidget = tl.popoverBack.closest(WIDGETS) or anchor.closest(WIDGETS)
   local to = keyboard and (pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")) or pop
   to.focus(js.tojs({ preventScroll = true }))
@@ -5619,6 +5696,7 @@ function tl.onFocus(e)
   if pop.contains(e.target) then
     tl.popoverUsed = e.target
   elseif e.target.matches("#sb-main .cm-content") then
+    tl.popoverEditing = true
     local to = tl.popoverUsed
     if not to or not pop.contains(to) then to = pop end
     to.focus(js.tojs({ preventScroll = true }))
@@ -5670,6 +5748,7 @@ end
 -- changes add no elements, so they do not loop.
 function tl.onEditorChange()
   pcall(heights.hold) -- not in the next frame: this one would show the jump
+  pcall(tl.keepScroll)
   pcall(tl.refocus)
   pcall(tl.focusBack)
   if tl.markQueued then return end
@@ -5767,12 +5846,15 @@ event.listen {
   name = "editor:pageLoaded",
   run = function()
     -- SilverBullet gives the editor the focus before the page has loaded, and the
-    -- panel took it (tl.onFocus): the new page's editor gets it back
+    -- panel took it (tl.onFocus): the new page's editor gets it back. On a touch
+    -- screen only then: tl.focusBack does not give it the focus of itself.
     if tl.popover then
-      tl.popoverBack, tl.popoverWidget = js.window.document.body, nil
+      local doc = js.window.document
+      tl.popoverBack, tl.popoverWidget = tl.popoverEditing and doc.querySelector("#sb-main .cm-content") or doc.body, nil
       tl.closePopover(true)
     end
     tl.popoverBack = nil
+    tl.boardScroll = {} -- a page starts at the first column each time it opens
     pcall(tl.markLinks)
   end,
 }
@@ -5954,8 +6036,8 @@ function tl.makeTaskPage(suggested)
       local s, e = taskLineIn(before)
       project = s and projectIn(string.sub(before, s, e)) or projectIn(before)
     end
-    if project then b.lines[1] = first .. " [[" .. project .. "]]" end
   end
+  if project and not tl.linksTo(first, project) then b.lines[1] = first .. " [[" .. project .. "]]" end
   local body = table.concat(b.lines, "\n") .. "\n"
   local promoted = b.nested and startsWith(page, folder)
   if promoted then body = body .. "\n[partOf: [[" .. page .. "]]]\n" end
@@ -6074,9 +6156,8 @@ local function promoteSubtasks(blocks, project, done)
   local order, listed = {}, {}
   for _, b in ipairs(blocks) do
     local lines = { table.unpack(b.lines) }
-    local own = projectIn(lines[1])
-    if project and not own then lines[1] = lines[1] .. " [[" .. project .. "]]" end
-    own = own or project
+    local own = projectIn(lines[1]) or project
+    if own and not tl.linksTo(lines[1], own) then lines[1] = lines[1] .. " [[" .. own .. "]]" end
     local slug = tl.slugFor(b.title)
     local target = folder .. slug
     createTaskPage(target, table.concat(lines, "\n") .. "\n")

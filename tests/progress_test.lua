@@ -152,6 +152,28 @@ return function(t)
     eq({ d.total, d.done, d.progress }, { 2, 1, 50 })
   end)
 
+  test("done by a done: attribute counts as done, on the page and promoted", function()
+    page("Tasks/p", " ", { " ", " ", " ", "CANCELLED" })
+    fake.tasks[2].done = "2026-12-01"
+    fake.tasks[3].done = false
+    fake.tasks[5].done = "2026-12-01"
+    eq(progress("Tasks/p"), 33)
+    page("Tasks/c", "DOING", nil, "[[Tasks/p]]")
+    fake.tasks[6].done = "2026-12-01"
+    eq(progress("Tasks/p"), 50)
+    eq({ tl.isFinished("Tasks/c"), tl.isFinished("Tasks/p"), tl.isFinished("Tasks/none") }, { true, false, false })
+  end)
+
+  test("a promoted subtask opened again counts as open before the index has it", function()
+    page("Tasks/p", " ", { " " })
+    page("Tasks/c", "x", nil, "[[Tasks/p]]")
+    fake.tasks[3].done = true -- the index's flag for [x]
+    fake.pages["Tasks/c"] = "- [x] c\n"
+    eq(progress("Tasks/p"), 50)
+    tl.setTaskPageState("Tasks/c", " ")
+    eq({ progress("Tasks/p"), tl.isFinished("Tasks/c") }, { 0, false })
+  end)
+
   test("only the subtasks in the task's own list item count (E13)", function()
     page("Tasks/p", " ", { "x", " ", "x", "x" })
     -- the first two are in the item, the others under another one on the page
