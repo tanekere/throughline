@@ -127,6 +127,14 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   so is an embed such as `![[shot.png]]`, which left a "!". List lines written before
   keep their text.
 - Fixed: the overview counted a task that is done by a `done:` attribute as To do.
+  Such a subtask did not count as done in its parent's progress; a task blocked by
+  such a task still looked blocked, and its link's due date was red.
+- Fixed: a task that links to a heading or a place in its project,
+  `[[Projects/Website#Goals]]`, was not on the project's board, and Make task page and
+  New task did not list it. A project named only in an attribute,
+  `[project: [[Projects/Website]]]`, gets a link on the new task's line as well.
+- Fixed: a board that is scrolled sideways, as on a phone, jumped back to its first
+  column after every change.
 - Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a
   card's Delete or a change that Focus' filter hides, keys could change the page.
 - Fixed: the Progress slider changed its length while it was dragged, so the value

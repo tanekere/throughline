@@ -91,6 +91,65 @@ return function(t)
     eq(fake.notes[1], { msg = "Give the task some text first", kind = "error" })
   end)
 
+  -- a project linked in another way than [[Projects/Website]]
+  local FORMS = { "[[Projects/Website#Goals]]", "[[Projects/Website#Goals|goals]]", "[[Projects/Website@12]]",
+    "[[Projects/Website@L3C4]]", "[[Projects/Website$goals]]", "[[/Projects/Website.md]]", "[[Projects/Website|goals]]" }
+
+  test("New task: a link to a heading or a place in a project names the project", function()
+    for i, link in ipairs(FORMS) do
+      fake.pages = { ["Projects/Website"] = WEBSITE }
+      eq({ tl.newTask("buy " .. link) }, { string.find(link, "|") and "Tasks/buy-goals" or "Tasks/buy" }, link)
+      eq(fake.pages["Tasks/buy"] or fake.pages["Tasks/buy-goals"], FM .. "- [ ] buy " .. link .. "\n", link)
+      eq(string.find(fake.pages["Projects/Website"], "\n- [[Tasks/buy", 1, true) ~= nil, true, link)
+    end
+    -- the same project given as well: not linked twice
+    eq(tl.newTask("sell [[Projects/Website#Goals]]", "Projects/Website"), "Tasks/sell")
+    eq(fake.pages["Tasks/sell"], FM .. "- [ ] sell [[Projects/Website#Goals]]\n")
+  end)
+
+  -- Make task page on the line `line` of page `on`, then the new page `name`
+  local function make(on, line, name)
+    fake.current = on
+    editor.getCursor = function() return string.find(fake.pages[on], line, 1, true) + #line - 2 end
+    editor.replaceRange = function(from, to, new)
+      local s = fake.pages[on]
+      fake.pages[on] = string.sub(s, 1, from) .. new .. string.sub(s, to + 1)
+    end
+    tl.makeTaskPage(true)
+    editor.getCursor, editor.replaceRange = nil, nil
+    return fake.pages["Tasks/" .. name]
+  end
+
+  test("Make task page: a link to a heading or a place in a project names the project", function()
+    for i, link in ipairs(FORMS) do
+      local name = string.find(link, "|") and "buy-goals" or "buy"
+      fake.pages = { ["Projects/Website"] = WEBSITE, ["Notes/x"] = "- [ ] buy " .. link .. "\n" }
+      eq(make("Notes/x", "buy", name), FM .. "- [ ] buy " .. link .. "\n", link)
+      eq(string.find(fake.pages["Projects/Website"], "\n- [[Tasks/" .. name .. "|", 1, true) ~= nil, true, link)
+    end
+  end)
+
+  test("Make task page: a project only in an attribute is linked too, as the index has no link there", function()
+    fake.pages = { ["Projects/Website"] = WEBSITE, ["Notes/x"] = "- [ ] buy [project: [[Projects/Website#Goals]]]\n" }
+    eq(make("Notes/x", "buy", "buy"), FM .. "- [ ] buy [project: [[Projects/Website#Goals]]] [[Projects/Website]]\n")
+    eq(string.find(fake.pages["Projects/Website"], "\n- [[Tasks/buy|buy]]", 1, true) ~= nil, true)
+  end)
+
+  test("Promote: the project comes from the parent's link to a heading", function()
+    fake.pages = { ["Projects/Website"] = WEBSITE, ["Tasks/p"] = "- [ ] p [[Projects/Website#Goals]]\n  - [ ] sub\n" }
+    eq(make("Tasks/p", "sub", "sub"), FM .. "- [ ] sub [[Projects/Website]]\n\n[partOf: [[Tasks/p]]]\n")
+    eq(string.find(fake.pages["Projects/Website"], "\n- [[Tasks/sub|sub]]", 1, true) ~= nil, true)
+  end)
+
+  test("a task that links a heading of a project is one of the project's", function()
+    fake.pages["Projects/Website"] = WEBSITE
+    for i, link in ipairs({ "Projects/Website#Goals", "Projects/Website@12", "Projects/Website", "Projects/Websites#Goals" }) do
+      fake.tasks[i] = { tag = "task", page = "Tasks/" .. i, pos = 0, state = " ", name = "t", links = { link } }
+    end
+    eq(#tl.sources("Projects/Website"), 3)
+    eq(t.fn.projectData("2026-12-25")[1].total, 3)
+  end)
+
   test("the demo: four projects, their task pages, and it opens Build Silverlineish", function()
     tl.createDemoProject()
     local main = "Projects/Build Silverlineish"

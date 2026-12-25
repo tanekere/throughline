@@ -86,7 +86,8 @@ with the overview, a project, its tasks and their dates. In short:
 2. Write tasks anywhere, as ordinary markdown, and link the project:
    `- [ ] write the about page [[Projects/Website]] [due: 2026-11-01]`.
    `/due`, `/scheduled`, `/progress` and `/blocked` write those attributes
-   for you.
+   for you. A link to a heading of the project's page, `[[Projects/Website#Goals]]`,
+   does too; one inside an attribute does not.
 3. **`/task` is the preferred way to create a task.** Type it on any line, empty
    or not: the line becomes a task, the task moves to a page of its own, and a
    link to it takes its place. The New task button on a board does the same
@@ -133,7 +134,8 @@ notification is gone; on the page you are on, Ctrl+Z undoes it. A change that co
 used, which says why. A task's progress is its share of done subtasks until
 you set it yourself; × goes back to that. The subtasks are those nested under the
 task: other lists on its page are notes. Cancelled subtasks are left out, and
-a subtask promoted to a page of its own still counts. Blocked by is written as
+a subtask promoted to a page of its own still counts. A subtask with a `done:`
+attribute, `[done: 2026-12-01]`, counts as done, as such a task does on the board. Blocked by is written as
 `[blockedBy: [[Tasks/…]]]` on the task's line, and the board and the Focus list
 show the blocking task's name, struck through once that task is finished.
 
@@ -194,7 +196,8 @@ What you wrote stays until you set another value.
 
 Drag a card to another column to change its state, or between cards to reorder
 it. A state changed anywhere else on the page, in the task list for example,
-moves the card at once.
+moves the card at once. A board wider than the page scrolls sideways, and stays where
+you scrolled it when it is drawn again.
 
 The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
