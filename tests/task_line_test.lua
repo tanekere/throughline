@@ -30,8 +30,27 @@ return function(t)
   end)
 
   test("nested tasks are not the task line", function()
-    eq(line("Notes\n  - [ ] sub\n"), nil)
-    eq(line("Notes\n  - [ ] sub\n- [ ] top\n"), "- [ ] top")
+    eq(line("- item\n  - [ ] sub\n"), nil)
+    eq(line("- item\n\n  - [ ] sub\n- [ ] top\n"), "- [ ] top")
+    eq(line("1. item\n   - [ ] sub\n- [ ] top\n"), "- [ ] top")
+  end)
+
+  test("every form the index takes as a top-level task counts", function()
+    eq(line("1. [ ] main\n\n- [ ] other\n"), "1. [ ] main")
+    eq(line("+ [ ] main\n- [ ] other\n"), "+ [ ] main")
+    eq(line("-  [ ] main\n"), "-  [ ] main")
+    -- indented under plain text, not under a list item
+    eq(line("Notes\n  - [ ] main\n- [ ] other\n"), "- [ ] main")
+  end)
+
+  test("code blocks and frontmatter hold no task", function()
+    eq(line("```\n- [ ] sample\n```\n- [ ] real\n"), "- [ ] real")
+    eq(line("~~~~\n~~~\n- [ ] sample\n~~~~\n- [ ] real\n"), "- [ ] real")
+    eq(line("---\na:\n- [ ] x\n---\n- [ ] real\n"), "- [ ] real")
+  end)
+
+  test("a CRLF line end is not part of the line", function()
+    eq(line("---\r\na: 1\r\n---\r\n- [ ] A\r\nnotes\r\n"), "- [ ] A")
   end)
 
   test("nil when there is no task", function()

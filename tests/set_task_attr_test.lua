@@ -88,4 +88,62 @@ return function(t)
     fake.current = "Tasks/a"
     eq(set("- [ ] A\n", "due", "2026-12-20"), "- [ ] A [due: 2026-12-20]\n")
   end)
+
+  test("a value with brackets or quotes is replaced and removed whole", function()
+    eq(set("- [ ] A [blockedBy: [[Tasks/b]], [[Tasks/c]]] [due: 2026-12-01]\n", "blockedBy", "[[Tasks/d]]"),
+      "- [ ] A [blockedBy: [[Tasks/d]]] [due: 2026-12-01]\n")
+    eq(set("- [ ] A [blockedBy: [\"[[Tasks/b]]\", \"[[Tasks/c]]\"]] [due: 2026-12-01]\n", "blockedBy", nil),
+      "- [ ] A [due: 2026-12-01]\n")
+    eq(set("- [ ] A [blockedBy: \"[[Tasks/b]]\"] tail\n", "blockedBy", "[[Tasks/d]]"),
+      "- [ ] A [blockedBy: [[Tasks/d]]] tail\n")
+    eq(set("- [ ] A [note: 5\" pipe] [due: 2026-12-01]\n", "due", nil), "- [ ] A [note: 5\" pipe]\n")
+    eq(set("- [ ] A [w: \"a ] b\"] z\n", "w", nil), "- [ ] A z\n")
+  end)
+
+  test("inline code and link text are not attributes", function()
+    eq(set("- [ ] write `[due: x]` docs\n", "due", "2026-12-20"), "- [ ] write `[due: x]` docs [due: 2026-12-20]\n")
+    eq(set("- [ ] read [due: dates](http://x)\n", "due", "2026-12-20"),
+      "- [ ] read [due: dates](http://x) [due: 2026-12-20]\n")
+    eq(set("- [ ] see [[due: x]]\n", "due", nil), "- [ ] see [[due: x]]\n")
+  end)
+
+  test("written twice, the last one is replaced and the others go", function()
+    eq(set("- [ ] A [due: 2026-12-01] b [due: 2026-12-02]\n", "due", "2026-12-20"), "- [ ] A b [due: 2026-12-20]\n")
+    eq(set("- [ ] A [due: 2026-12-01] b [due: 2026-12-02]\n", "due", nil), "- [ ] A b\n")
+  end)
+
+  test("an attribute on a further line of the task is the task's", function()
+    eq(set("- [ ] A long\n  wrapped [due: 2026-12-01]\n\nnotes\n", "due", "2026-12-20"),
+      "- [ ] A long\n  wrapped [due: 2026-12-20]\n\nnotes\n")
+    eq(set("- [ ] A\n  [due: 2026-12-01]\n  more\n", "due", nil), "- [ ] A\n  more\n")
+    eq(set("- [ ] A\n  [due: 2026-12-01]\n\nnotes\n", "due", nil), "- [ ] A\n\nnotes\n")
+    eq(set("- [ ] A\n  wrapped\n", "due", "2026-12-20"), "- [ ] A [due: 2026-12-20]\n  wrapped\n")
+  end)
+
+  test("CRLF line ends stay, after the attribute", function()
+    eq(set("- [ ] A\r\nnotes\r\n", "due", "2026-12-20"), "- [ ] A [due: 2026-12-20]\r\nnotes\r\n")
+  end)
+
+  test("taskAttrs: quotes off, first link of a value, last of two", function()
+    fake.pages["Tasks/a"] = "- [ ] A [due: \"2026-12-01\"] [progress: 10] [progress: 40]\n  [blockedBy: [[Tasks/bob's thing|x]], [[Tasks/c]]]\n"
+    eq(tl.taskAttrs("Tasks/a"), { due = "2026-12-01", progress = "40", blockedBy = "Tasks/bob's thing" })
+    eq(t.fn.linkTarget("[[Tasks/bob's thing]]"), "Tasks/bob's thing")
+  end)
+
+  test("Undo puts the task back as it was, order and all", function()
+    local card, states = tl.refreshCard, tl.refreshStates
+    tl.refreshCard, tl.refreshStates = function() end, function() end
+    local text = "- [ ] A [due: 2026-12-01] tail [due: 2026-12-02]\nnotes\n"
+    fake.pages["Tasks/a"] = text
+    local old, edit = tl.setTaskAttr("Tasks/a", "due", nil)
+    eq(fake.pages["Tasks/a"], "- [ ] A tail\nnotes\n")
+    eq(tl.undoAttr("Tasks/a", "due", old, false, edit), true)
+    eq(fake.pages["Tasks/a"], text)
+    -- edited since: only the value goes back
+    old, edit = tl.setTaskAttr("Tasks/a", "due", "2026-12-20")
+    fake.pages["Tasks/a"] = "- [x] A tail [due: 2026-12-20] more\nnotes\n"
+    eq(tl.undoAttr("Tasks/a", "due", old, "2026-12-20", edit), true)
+    eq(fake.pages["Tasks/a"], "- [x] A tail [due: 2026-12-02] more\nnotes\n")
+    tl.refreshCard, tl.refreshStates = card, states
+  end)
 end
