@@ -141,6 +141,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   a subtask's text, and all subtasks after it. They are kept now, and so are subtasks
   that stand deeper than a heading, quote or text above them. The confirmation says
   which subtasks go to a project of their own.
+- Fixed: a table right under a task became text when the task got a page of its own.
+  A blank line is put after the link where what follows needs one.
 - Fixed: a board that is scrolled sideways, as on a phone, jumped back to its first
   column after every change.
 - Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a

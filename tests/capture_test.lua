@@ -245,6 +245,19 @@ return function(t)
     eq(fake.pages["Projects/Office move"], PROJECT .. "\n## Tasks\n\n- [[Tasks/c|c]]\n")
   end)
 
+  test("Make task page: a table right under the task stays one", function()
+    local T = "| a | b |\n|---|---|\n| 1 | 2 |\n"
+    fake.pages = { ["Notes/n"] = "intro\n\n- [ ] tt\n" .. T .. "\nend\n" }
+    eq(make("Notes/n", "tt", "tt"), FM .. "- [ ] tt\n")
+    eq(fake.pages["Notes/n"], "intro\n\n- [[Tasks/tt|tt]]\n\n" .. T .. "\nend\n")
+    fake.pages = { ["Tasks/pp"] = "- [ ] pp\n  - [ ] kid1\n" .. T .. "- [ ] next\n" }
+    make("Tasks/pp", "kid1", "kid1")
+    eq(fake.pages["Tasks/pp"], "- [ ] pp\n  - [[Tasks/kid1|kid1]]\n\n" .. T .. "- [ ] next\n")
+    fake.pages = { ["Notes/n"] = "- [ ] tt\n- [ ] uu\n" }
+    make("Notes/n", "tt", "tt")
+    eq(fake.pages["Notes/n"], "- [[Tasks/tt|tt]]\n- [ ] uu\n")
+  end)
+
   test("Delete keeping subtasks: a line at the margin that a subtask goes on over is its own", function()
     local W = "[[Projects/Website]]"
     local function delete(text)
