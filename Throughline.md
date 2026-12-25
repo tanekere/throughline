@@ -2614,11 +2614,22 @@ function tl.keepItem(ls, at)
   local above = ls[at - 1]
   if not above or not string.find(above, "%S") or not isNumbered(ls[at] or "") then return end
   if not itemMark(above) and startsBlock(above, true) then return end
+  -- the first line of that text
   local k = at - 1
   while k > 1 and not itemMark(ls[k]) and string.find(ls[k - 1], "%S") do k = k - 1 end
-  if not (itemMark(ls[k]) and inNumbered(ls, k)) then
-    ls[at] = string.gsub(ls[at], "%d+", "1", 1)
+  -- indented, also after a blank line, it is in the item above that it lines up with
+  local col = not itemMark(ls[k]) and indentOf(ls[k]) or nil
+  while col and k > 0 do
+    local mark = itemMark(ls[k])
+    if mark and indentOf(mark) + #string.match(mark, "^[ \t]*(.*)$") <= col then break end
+    -- text at the margin that is not a further line of an item ends the list
+    if not mark and string.find(ls[k], "^%S") and (startsBlock(ls[k], true) or not string.find(ls[k - 1] or "", "%S")) then
+      k = 0
+    else
+      k = k - 1
+    end
   end
+  if k == 0 or not inNumbered(ls, k) then ls[at] = string.gsub(ls[at], "%d+", "1", 1) end
 end
 
 -- Put list item `item`, its lines, into `ls` next to the item at line `beside`:
@@ -2674,24 +2685,32 @@ function tl.reorder(project, page, alias, beforePage, afterPage, above)
       return
     end
     -- an item with more text gives no place outside the Tasks part: there it goes
-    -- under a new line with only the link
-    local _, head, stop = tl.updateLines(ls)
-    local to = find(beforePage) or find(afterPage)
-    local under = to and not (head and to > head and to <= stop) and not tl.onlyLink(ls, at)
+    -- under a new line with only the link. When cards are nested in it, only its
+    -- text does: what is under a note lists nothing
+    local plain = tl.onlyLink(ls, at)
     local item, from = {}, indentOf(ls[at])
-    for _ = at, itemEnd(ls, at) do
-      local l = table.remove(ls, at)
-      table.insert(item, under and string.find(l, "%S") and "  " .. outdent(l, from) or l)
-    end
-    if under then
-      item[1] = string.gsub(item[1], "^  %d+", "  1")
-      table.insert(item, 1, "- " .. tl.linkTo(page, alias or page))
-    end
+    for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
     tl.keepItem(ls, at)
     local before, after = find(beforePage), find(afterPage)
     -- the neighbours are nested under the item itself, or not listed: leave it
     if not before and not after then return false end
-    tl.placeBeside(ls, item, before or after, not before)
+    local _, head, stop = tl.updateLines(ls)
+    local to = before or after
+    if not plain and not (head and to > head and to <= stop) then
+      local own, least, cards = 1, 99, false
+      while item[own + 1] and not startsBlock(item[own + 1], isNumbered(item[1])) do own = own + 1 end
+      for j = own + 1, #item do
+        if string.find(item[j], "%S") then least = math.min(least, indentOf(item[j])) end
+        cards = cards or projectionOn(item[j]) ~= nil
+      end
+      for j, l in ipairs(item) do
+        if j > own and cards then item[j] = outdent(l, least - 2)
+        elseif string.find(l, "%S") then item[j] = "  " .. outdent(l, from) end
+      end
+      item[1] = string.gsub(item[1], "^  %d+", "  1")
+      table.insert(item, 1, "- " .. tl.linkTo(page, alias or page))
+    end
+    tl.placeBeside(ls, item, to, not before)
   end)
 end
 
@@ -5500,6 +5519,7 @@ local function projectionHit(e)
   local onDue = a.getAttribute("data-tl-due")
     and (e.clientY > last.bottom or e.clientY >= last.top and e.clientX > last.right)
   if onIcon or onDue then return a end
+  return nil
 end
 
 -- Pressing the mouse on a projection's icon or date opens the popover. It
