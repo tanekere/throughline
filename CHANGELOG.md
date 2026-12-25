@@ -137,6 +137,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   the project of a task that gets a page of its own. The order is: a link in its text,
   its `project:` attribute, the task it is nested under, the page it is on. Links in
   code and in comments do not count, nor, on a task page, those of its other tasks.
+- Fixed: Delete task page, keeping the subtasks, lost a line at the margin that goes on
+  a subtask's text, and all subtasks after it. They are kept now, and so are subtasks
+  that stand deeper than a heading, quote or text above them. The confirmation says
+  which subtasks go to a project of their own.
 - Fixed: a board that is scrolled sideways, as on a phone, jumped back to its first
   column after every change.
 - Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a

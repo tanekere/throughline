@@ -71,6 +71,7 @@ return function(t)
     "  - [DOING] Second [[People/Ann|Ann]]",
     "  plain note line",
     "  - [[Tasks/other]] projection",
+    "",
     "Notes after",
     "  - [ ] not under the task",
   }, "\n")
@@ -152,5 +153,57 @@ return function(t)
       local e = fn.taskEndIn(text, s, s + 10)
       eq(string.sub(text, s, e), "- [ ] alpha" .. eol .. "on")
     end
+  end)
+
+  -- a line at the margin right after a subtask's text is that subtask's, as for SilverBullet
+  local function kept(text)
+    local bs, other, words = fn.subtaskBlocks(text)
+    local out = {}
+    for i, b in ipairs(bs) do out[i] = table.concat(b.lines, "|") end
+    return out, other, words
+  end
+
+  test("subtaskBlocks: a line that a subtask's text goes on over is kept, and so is what follows", function()
+    for _, eol in ipairs({ "\n", "\r\n" }) do
+      local out, other, words = kept((string.gsub(
+        "- [ ] g\n  - [ ] a\nlazy [[P]]\nmore\n  - [ ] b\n    - [ ] deep\nlazy\n\n  - [ ] c\n1986. x\n", "\n", eol)))
+      eq(out, { "- [ ] a|lazy [[P]]|more", "- [ ] b|  - [ ] deep|lazy", "- [ ] c|1986. x" })
+      eq(other, { notes = false, tasks = 0 })
+      eq(words, { "  - [ ] a\nlazy [[P]]\nmore", "  - [ ] b", "  - [ ] c\n1986. x" })
+    end
+    -- after a paragraph, a quote or a table in the subtask
+    for _, l in ipairs({ "\n    para", "    > quote", "    | x | y |\n    |---|---|" }) do
+      eq(#kept("- [ ] g\n  - [ ] a\n" .. l .. "\nlazy\n  - [ ] b\n"), 2, l)
+    end
+  end)
+
+  test("subtaskBlocks, blockAt: what is no table stays none", function()
+    local text = "- [ ] g\n  - [ ] a\nlazy\n  | x | y |\n  |---|---|\n  - [ ] b\n"
+    eq(kept(text), { "- [ ] a|lazy|| x | y ||  |---|---|", "- [ ] b" })
+    eq(fn.blockAt(text, 12).lines, { "- [ ] a", "lazy", "| x | y |", "  |---|---|" })
+  end)
+
+  test("subtaskBlocks: what starts a block at the margin ends the task", function()
+    for _, l in ipairs({ "\nlazy", "## h", "#", "> q", "```\nx\n```", "~~~\nx\n~~~", "---", "***", "| x | y |\n|---|---|", "- x", "1. x",
+      "-", "<div>x</div>", "<!-- c -->", "<!--\nx\n-->" }) do
+      eq(kept("- [ ] g\n  - [ ] a\n" .. l .. "\n"), { "- [ ] a" }, l)
+    end
+    -- and no text goes on a heading or code
+    for _, l in ipairs({ "    ## h", "    ```\n    x", "\n        code" }) do
+      local out, other = kept("- [ ] g\n  - [ ] a\n" .. l .. "\nafter\n  - [ ] b\n")
+      eq({ #out, other }, { 1, { notes = true, tasks = 1 } }, l)
+    end
+  end)
+
+  test("subtaskBlocks: subtasks deeper than a heading or text before them, and numbered ones", function()
+    eq(kept("- [ ] g\n\n  ## h\n    - [ ] a\n\n  text\n    - [ ] b\n"), { "- [ ] a||text", "- [ ] b" })
+    eq(kept("- [ ] g\n\n  2. [ ] a\n  - note\n    - [ ] of the note\n  - [ ] b\n"), { "- [ ] a", "- [ ] b" })
+  end)
+
+  test("blockAt: with the lines a nested task goes on over, and no table", function()
+    eq(fn.blockAt("- [ ] a\n  - [ ] b\nlazy\n  - [ ] c\n- [ ] d\n", 2).lines, { "- [ ] a", "  - [ ] b", "lazy", "  - [ ] c" })
+    eq(fn.blockAt("- [ ] a\n  - [ ] b\nlazy\n  - [ ] c\n", 12).lines, { "- [ ] b", "lazy" })
+    eq(fn.blockAt("- [ ] a\n| x | y |\n|---|---|\n", 2).lines, { "- [ ] a" })
+    eq(fn.blockAt("- [ ] a\n| x | y |\n", 2).lines, { "- [ ] a", "| x | y |" })
   end)
 end

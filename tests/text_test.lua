@@ -153,7 +153,7 @@ return function(t)
     for _, text in ipairs({
       "L", "a ` L", "a `` L ` b", "a \\`L\\` b", "a ` b\n\nL ` c", "- a ` b\n- L ` c", "a <!-- L", "a <!-- L\n\nb -->", "  <!-- L", "a `<!--` L `-->`",
       "<!-- ` --> L `", "- [ ] t\n      L", "```\nx\n```\nL", "- ```\n  x\n\nL", "> ```\n> x\n\nL", "- <!-- x\n\nL\n\n<!-- y -->", "<!--\nx\n--> L",
-      "---\na:\n    - L\n---\n", "- a\n    - L", "\t- a\n\n1. b\n\n   L", "a \\\\ L",
+      "---\na:\n    - L\n---\n", "- a\n    - L", "\t- a\n\n1. b\n\n   L", "-\t[ ] a\n\t- [ ] b L", "1.\ta\n\n\tL", "-\ta\n\t-\tb\n\t\t- L", "a \\\\ L",
     }) do eq(links((string.gsub(text, "L", L))), 1, text) end
   end)
 

@@ -245,6 +245,27 @@ return function(t)
     eq(fake.pages["Projects/Office move"], PROJECT .. "\n## Tasks\n\n- [[Tasks/c|c]]\n")
   end)
 
+  test("Delete keeping subtasks: a line at the margin that a subtask goes on over is its own", function()
+    local W = "[[Projects/Website]]"
+    local function delete(text)
+      fake.pages = { ["Projects/Website"] = PROJECT, ["Projects/Office move"] = PROJECT, ["Tasks/g"] = text }
+      eq(tl.deleteTaskPage("Tasks/g", "keep"), "Tasks/g")
+      return function(p) return (string.gsub(string.match(fake.pages[p], "%- %[ %].*"), "\r", "")) end
+    end
+    for _, eol in ipairs({ "\n", "\r\n" }) do
+      local got = delete((string.gsub("- [ ] g " .. W .. "\n  - [ ] ga\nlazy words about " .. OF .. "\n  - [ ] gb\nsee " .. W
+        .. " for more\n  - [ ] gc\nplain\n", "\n", eol)))
+      eq(got("Tasks/ga"), "- [ ] ga\nlazy words about " .. OF .. "\n")
+      eq(got("Tasks/gb"), "- [ ] gb\nsee " .. W .. " for more\n")
+      eq(got("Tasks/gc"), "- [ ] gc " .. W .. "\nplain\n")
+      eq(fake.pages["Projects/Office move"], PROJECT .. "\n## Tasks\n\n- [[Tasks/ga|ga]]\n")
+      eq(fake.pages["Projects/Website"], PROJECT .. "\n## Tasks\n\n- [[Tasks/gb|gb]]\n- [[Tasks/gc|gc]]\n")
+    end
+    -- no line of it, so it does not decide either
+    local got = delete("- [ ] g " .. W .. "\n  - [ ] ga\n| " .. OF .. " | b |\n|---|---|\n")
+    eq(got("Tasks/ga"), "- [ ] ga " .. W .. "\n")
+  end)
+
   test("Promote reads the notes on the page, but not the other subtasks", function()
     local third = { { "x", "Third", "Third", "kid-x" } }
     rule("Tasks/par", "- [ ] par\n  TASK\n\n## Notes\nsee [[Projects/Third]]\n", third)
