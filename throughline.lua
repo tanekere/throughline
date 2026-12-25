@@ -4669,6 +4669,70 @@ function tl.focusBack()
   to.focus(js.tojs({ preventScroll = true }))
 end
 
+-- The box of the panel's task on screen: its link, or its whole row in Focus,
+-- where the list may have made a new element for it or given the old one to
+-- another task. Of a link or row that is gone, an empty one at the top left.
+function tl.popoverTask()
+  local a = tl.popoverAnchor
+  local row = a.closest(".tl-task")
+  if not row then return a.getBoundingClientRect() end
+  local own = string.gsub(attrSelector("data-path", "\tp:" .. tl.popoverPage), "=", "$=", 1)
+  if not (row.isConnected and row.matches(own)) then
+    local list = a.closest(".tl-focus")
+    if not list or not list.isConnected then list = js.window.document end
+    row = list.querySelector(".tl-focus .tl-task" .. own) or row
+    tl.popoverAnchor = row.querySelector(".sb-nav-icon") or row
+  end
+  return row.getBoundingClientRect()
+end
+
+-- Place the panel: under its task, else above it, else beside it, else above or
+-- under, where there is more room. It is held by the edge next to the task (or
+-- the window) and is as high as the room there at most, with a scroll bar: so
+-- the task stays in sight, also when a long blocker makes the panel higher. On
+-- a phone the stylesheet makes it a sheet at the bottom, or with tl-pop-over at
+-- the top.
+function tl.placePopover()
+  local pop, w = tl.popover, js.window
+  local css, scrolled = pop.style, pop.scrollTop
+  pop.classList.remove("tl-pop-over")
+  css.top, css.bottom = "", ""
+  css.removeProperty("--tl-pop-room")
+  local size = pop.getBoundingClientRect() -- depends on the states and the theme
+  local r = tl.popoverTask()
+  local right, bottom = w.innerWidth - 8, w.innerHeight - 8
+  local left = math.max(8, math.min(tl.popoverAnchor.getBoundingClientRect().left, right - size.width))
+  local under, over = math.max(8, r.bottom + 6), math.min(bottom, r.top - 6)
+  local beside = r.right + 6
+  if beside + size.width > right then beside = r.left - 6 - size.width end
+  -- its top edge, or its bottom edge when that is the one held
+  local top, low, room = under, nil, bottom - under
+  if size.height > room then
+    if size.height > over - 8 and beside >= 8 then
+      left, top = beside, math.max(8, r.top)
+      room = bottom - top
+      if size.height > room then low, room = bottom, bottom - 8 end
+    elseif math.max(room, over - 8) < 120 then -- the task fills the window
+      low, room = bottom, bottom - 8
+    elseif over - 8 > room then
+      low, room = over, over - 8
+      pop.classList.add("tl-pop-over")
+    end
+  end
+  css.left = left .. "px"
+  if low then css.bottom = (w.innerHeight - low) .. "px" else css.top = top .. "px" end
+  css.setProperty("--tl-pop-room", room .. "px")
+  pop.scrollTop = scrolled
+end
+
+-- After a change the task may reach under the panel: a link that gets a due
+-- date is longer, a Focus row that gets a chip can be higher.
+function tl.clearOfPopover()
+  if not tl.popover then return end
+  local p, r = tl.popover.getBoundingClientRect(), tl.popoverTask()
+  if p.left < r.right and r.left < p.right and p.top < r.bottom and r.top < p.bottom then tl.placePopover() end
+end
+
 -- Open the panel for task page `page` next to element `anchor`. With
 -- `keyboard`, the current state's button gets focus, so the panel can be
 -- used without a mouse, and Escape gives focus back to `anchor`; else the
@@ -4698,6 +4762,7 @@ function tl.openTaskPopover(page, anchor, keyboard)
     attrForm(page, tl.taskAttrs(page), subs, function()
       tl.refreshCard(page)
       tl.refreshStates()
+      tl.clearOfPopover()
     end),
     dom.div {
       class = "tl-pop-foot",
@@ -4710,44 +4775,12 @@ function tl.openTaskPopover(page, anchor, keyboard)
       dom.button { class = "tl-button tl-pop-done", onclick = function() tl.closePopover(true) end, "Done" },
     },
   }
-  -- Under the task, else above it, else beside it, else where there is most
-  -- room, as high as that and with a scroll bar: the task stays in sight.
-  -- Measured while hidden, as its height depends on the states and the theme.
-  -- On a phone the stylesheet makes it a sheet at the bottom, or with
-  -- tl-pop-over at the top.
-  local w = js.window
   pop.style.visibility = "hidden"
-  w.document.body.appendChild(pop)
-  local size = pop.getBoundingClientRect()
-  local r = (anchor.closest(".tl-task") or anchor).getBoundingClientRect()
-  local right, bottom = w.innerWidth - 8, w.innerHeight - 8
-  local left = math.max(8, math.min(anchor.getBoundingClientRect().left, right - size.width))
-  local under, over = math.max(8, r.bottom + 6), math.min(bottom, r.top - 6)
-  local beside = r.right + 6
-  if beside + size.width > right then beside = r.left - 6 - size.width end
-  local top, room = under, bottom - under
-  if size.height > room then
-    if size.height <= over - 8 then
-      top, room = over - size.height, bottom - over + size.height
-      pop.classList.add("tl-pop-over")
-    elseif beside >= 8 then
-      left, top = beside, math.max(8, math.min(r.top, bottom - size.height))
-      room = bottom - top
-    elseif math.max(room, over - 8) < 120 then -- the task fills the window
-      top = math.max(8, bottom - size.height)
-      room = bottom - top
-    elseif over - 8 > room then
-      top, room = 8, over - 8
-      pop.classList.add("tl-pop-over")
-    end
-  end
-  pop.style.left = left .. "px"
-  pop.style.top = top .. "px"
-  pop.style.setProperty("--tl-pop-room", room .. "px")
+  js.window.document.body.appendChild(pop)
+  tl.popover, tl.popoverPage, tl.popoverAnchor = pop, page, anchor
+  tl.placePopover()
   pop.style.visibility = ""
-  tl.popover = pop
-  tl.popoverPage = page
-  tl.popoverBack = (keyboard or anchor.closest(".tl-taskbar")) and anchor or w.document.activeElement
+  tl.popoverBack = (keyboard or anchor.closest(".tl-taskbar")) and anchor or js.window.document.activeElement
   tl.popoverWidget = tl.popoverBack.closest(WIDGETS) or anchor.closest(WIDGETS)
   local to = keyboard and (pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")) or pop
   to.focus(js.tojs({ preventScroll = true }))
@@ -4841,6 +4874,10 @@ if root.getAttribute("data-tl-click") ~= "4" then
       if throughline.popover and not throughline.picking and not e.target.closest(".tl-pop") then throughline.closePopover(true) end
     end, js.tojs({ capture = true, passive = true }))
   end
+  -- once the editor has laid its lines out again
+  js.window.addEventListener("resize", function()
+    js.window.setTimeout(function() if throughline.popover then throughline.placePopover() end end, 100)
+  end)
 end
 
 -- The editor watcher: whenever the editor adds or replaces elements (a page
@@ -4856,6 +4893,8 @@ function tl.onEditorChange()
   js.window.requestAnimationFrame(function()
     tl.markQueued = false
     pcall(tl.markLinks)
+    -- once the editor has scrolled to keep its place
+    if tl.popover then js.window.setTimeout(function() pcall(tl.clearOfPopover) end, 100) end
   end)
 end
 local main = js.window.document.querySelector("#sb-main")
