@@ -141,6 +141,77 @@ return function(t)
     eq(string.find(fake.pages["Projects/Website"], "\n- [[Tasks/sub|sub]]", 1, true) ~= nil, true)
   end)
 
+  -- Which project a task gets: its words, its project: attribute, its parent, its
+  -- page. { page, text of the task, where it goes, the link that is added }
+  local PROJECT = "---\ntags: project\n---\n"
+  local OF = "[[Projects/Office move]]"
+  local function rule(on, wrap, cases)
+    for _, c in ipairs(cases) do
+      fake.pages = { ["Projects/Website"] = PROJECT, ["Projects/Office move"] = PROJECT, ["Projects/Third"] = PROJECT }
+      fake.pages[on] = (fake.pages[on] or "") .. string.gsub(wrap, "TASK", function() return "- [ ] kid " .. c[1] end)
+      local body = make(on, "kid", c[4] or "kid") or ""
+      eq(string.match(body, "%- %[ %] kid[^\n]*"), "- [ ] kid " .. c[1] .. (c[3] and " [[Projects/" .. c[3] .. "]]" or ""), on .. " " .. c[1])
+      for _, name in ipairs({ "Projects/Website", "Projects/Office move", "Projects/Third" }) do
+        eq(string.find(fake.pages[name], "- [[Tasks/kid", 1, true) ~= nil, name == on or name == "Projects/" .. (c[2] or ""), name .. ": " .. on .. " " .. c[1])
+      end
+    end
+  end
+  local OTHER = { "[blockedBy: " .. OF .. "]", "[see: " .. OF .. "]", "[blockedBy: [[Tasks/x]]] [see: \"" .. OF .. "\"] [due: 2027-01-01]" }
+
+  test("a link in another attribute never decides the project", function()
+    for _, attrs in ipairs(OTHER) do
+      local website = { { attrs, "Website", "Website" } }
+      rule("Projects/Website", "TASK\n", website)
+      rule("Tasks/par", "- [ ] par [[Projects/Website]]\n  TASK\n", website)
+      rule("Notes/n", "- [ ] par [[Projects/Website]]\n  TASK\n", website)
+      rule("Notes/n", "TASK\n", { { attrs } })
+      -- nor in the parent, or in a task beside it
+      rule("Notes/n", "- [ ] par " .. attrs .. "\n  TASK\n", { { "x" , nil, nil, "kid-x" } })
+      rule("Tasks/par", "- [ ] par " .. attrs .. "\n  - [ ] beside " .. OF .. "\n  TASK\n", { { "x", nil, nil, "kid-x" } })
+    end
+  end)
+
+  test("the words go before project:, that before the parent, and the parent before the page", function()
+    local cases = {
+      { "[project: " .. OF .. "]", "Office move", "Office move" },
+      { "[project: " .. OF .. "] [[Projects/Third]]", "Third" },
+      { "[project: " .. OF .. "] " .. OF, "Office move" },
+      { "[see: [[Projects/Third]]] [project: [[Projects/Office move#A|o]]] [blockedBy: [[Tasks/x]]]", "Office move", "Office move" },
+      { "[project: [[Projects/Third]]] [project: " .. OF .. "]", "Office move", "Office move" },
+    }
+    rule("Projects/Website", "TASK\n", cases)
+    rule("Tasks/par", "- [ ] par [[Projects/Website]]\n  TASK\n", cases)
+    rule("Projects/Website", "- [ ] par [[Projects/Third]]\n  TASK\n", { { "x", "Third", "Third", "kid-x" } })
+    rule("Tasks/par", "- [ ] par [project: [[Projects/Third]]]\n  TASK\n", { { "x", "Third", "Third", "kid-x" } })
+    rule("Tasks/par", "- [ ] par\n  TASK\n\n[project: [[Projects/Third]]]\n", { { "x", "Third", "Third", "kid-x" } })
+  end)
+
+  test("New task and Delete keeping subtasks follow the same rule", function()
+    fake.pages = { ["Projects/Website"] = PROJECT, ["Projects/Office move"] = PROJECT }
+    for i, attrs in ipairs(OTHER) do
+      tl.newTask("n" .. i .. " " .. attrs)
+      eq(fake.pages["Tasks/n" .. i], FM .. "- [ ] n" .. i .. " " .. attrs .. "\n")
+    end
+    eq(fake.pages["Projects/Office move"], PROJECT)
+    tl.newTask("p [project: " .. OF .. "]")
+    eq(fake.pages["Tasks/p"], FM .. "- [ ] p [project: " .. OF .. "] " .. OF .. "\n")
+    tl.newTask("q [project: " .. OF .. "]", "Projects/Website")
+    eq(fake.pages["Tasks/q"], FM .. "- [ ] q [project: " .. OF .. "] [[Projects/Website]]\n")
+    fake.pages["Tasks/par"] = "- [ ] par [[Projects/Website]]\n  - [ ] a [see: " .. OF .. "]\n  - [ ] b [project: " .. OF .. "]\n  - [ ] c [blockedBy: "
+      .. OF .. "] [[Projects/Website#G]]\n"
+    eq(tl.deleteTaskPage("Tasks/par", "keep"), "Tasks/par")
+    eq({ fake.pages["Tasks/a"], fake.pages["Tasks/b"], fake.pages["Tasks/c"] }, {
+      FM .. "- [ ] a [see: " .. OF .. "] [[Projects/Website]]\n",
+      FM .. "- [ ] b [project: " .. OF .. "] " .. OF .. "\n",
+      FM .. "- [ ] c [blockedBy: " .. OF .. "] [[Projects/Website#G]]\n",
+    })
+  end)
+
+  test("a project on a further line of the task's text is the task's own", function()
+    rule("Projects/Website", "TASK\n  goes on " .. OF .. "\n", { { "x", "Office move", nil, "kid-x" } })
+    rule("Projects/Website", "TASK\n  - [ ] under " .. OF .. "\n", { { "x", "Website", "Website", "kid-x" } })
+  end)
+
   test("a task that links a heading of a project is one of the project's", function()
     fake.pages["Projects/Website"] = WEBSITE
     for i, link in ipairs({ "Projects/Website#Goals", "Projects/Website@12", "Projects/Website", "Projects/Websites#Goals" }) do
