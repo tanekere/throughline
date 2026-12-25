@@ -77,6 +77,17 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   and Focus keep their place, without a bar or an empty box. SilverBullet's
   three-dot handle is to the left of the board. The keyboard's focus ring in
   Focus is whole again.
+- Fixed: a new project, and three of the demo's, opened with the source of the
+  board instead of the board. For a project you already have, add an empty line
+  above `${throughline.board()}`.
+- Fixed: the board of a project page embedded in another page was cut off on
+  both sides. It is as wide as the embed now.
+- Fixed: in a short window, or low on a phone's screen, the task panel covered
+  the task it belongs to. It goes beside it or to the top, or scrolls.
+- Fixed: on a phone the state icon in Focus is level with the first line of a
+  long title, and the overview's two buttons wrap together. Focus is as wide as
+  the overview, and cards without dates or tasks have no empty space at the
+  bottom.
 - New: a Project icon setting, `folder-kanban` by default, for the icon of
   project pages (#68).
 - Faster: a project card in the overview builds its expanded half (latest

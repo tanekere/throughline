@@ -165,7 +165,9 @@ list with no other setup. See [Settings](#settings).
 ${throughline.board()}
 ```
 
-Put this on a project page. There is one column per open state, with Planned
+Put this on a project page, with an empty line or some text above it: on the
+first line after the frontmatter the page opens with the board's source, as the
+text cursor is there. There is one column per open state, with Planned
 and Backlog sharing To do and Waiting and Blocked sharing On hold, and a folded
 Done column. Each card is one of the project's task pages. Expand a card to change its state and set
 its dates, its blocker and its progress; View full task opens the task page with
