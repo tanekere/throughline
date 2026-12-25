@@ -146,4 +146,13 @@ return function(t)
     eq(fake.pages["Tasks/a"], "- [x] A tail [due: 2026-12-02] more\nnotes\n")
     tl.refreshCard, tl.refreshStates = card, states
   end)
+
+  test("comments, escapes and link aliases hold no attributes", function()
+    fake.pages["Tasks/m"] = "- [ ] A [due: 2026-12-01] <!-- [due: 2026-12-09] -->\n"
+    tl.setTaskAttr("Tasks/m", "due", "2026-12-20")
+    eq(fake.pages["Tasks/m"], "- [ ] A [due: 2026-12-20] <!-- [due: 2026-12-09] -->\n")
+    fake.pages["Tasks/m"] = "- [ ] A \\[due: x] [[P|a [due: y]]]\n"
+    eq(tl.taskAttrs("Tasks/m"), {})
+    eq(#t.fn.attrsIn("[[Page]] [due: 1] [blockedBy: [[Tasks/b|B]]] [x: 2]"), 3)
+  end)
 end

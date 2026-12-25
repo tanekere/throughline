@@ -117,4 +117,33 @@ return function(t)
     eq(tl.setTaskStateAt("J", 0, "quoted", "x"), " ")
     eq(fake.pages["J"], "- [DOING] call #work Bob zebra [due: 2026-12-25]\n- [DOING] short yak\n  second half [due: 2026-12-25]\n1. [x] num\n> - [x] quoted\n")
   end)
+
+  test("at the index's position: tags by punctuation, odd line starts, quotes, inner items", function()
+    local cases = {
+      { "- [ ] Ring about form #work, today [due: 2026-12-25]\n", 0, "Ring about form , today" },
+      { "- [ ] post letter #home.\n", 0, "post letter ." },
+      { "- [ ] (#tag) paren\n", 0, "() paren" },
+      { "- [ ] text#tag z\n", 0, "text z" },
+      { "- [ ] a #<two words> end\n", 0, "a  end" },
+      { "- [ ] issue #12 and C# too\n", 0, "issue #12 and C# too" },
+      { "- - [ ] inner\n", 2, "inner" },
+      { "- [ ] born in\n1986. in town\n", 0, "born in\n1986. in town" },
+      { "- [ ] some\n***bold*** text\n", 0, "some\n***bold*** text" },
+      { "> > - [ ] some\n> > wrapped\n", 4, "some\n> > wrapped" },
+    }
+    for _, c in ipairs(cases) do
+      fake.pages["Notes/n"] = c[1]
+      local old, why = tl.setTaskStateAt("Notes/n", c[2], c[3], "x")
+      eq(old, " ", c[1] .. tostring(why))
+      eq(fake.pages["Notes/n"], (string.gsub(c[1], "%[ %]", "[x]", 1)))
+    end
+  end)
+
+  test("a position that now holds a similar task is not taken", function()
+    for _, text in ipairs({ "- [ ] Buy milk and eggs\n", "- [ ] Buy\n\n- [ ] milk\n", "- [ ] Buy\n" }) do
+      fake.pages["Notes/n"] = text
+      eq((tl.setTaskStateAt("Notes/n", 0, "Buy milk", "x")), nil)
+      eq(fake.pages["Notes/n"], text)
+    end
+  end)
 end
