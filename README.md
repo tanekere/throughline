@@ -180,6 +180,12 @@ New task, at the end of the To do column, asks for the task and creates its
 task page, linked to the project. Hide backlog, in the To do column's header,
 hides backlog tasks on every board; your browser remembers the choice.
 
+A date or progress that Throughline cannot read, such as `[due: next week]` or
+`[progress: half]`, shows on the card as you wrote it, underlined, and its
+tooltip says why; Focus does the same for dates. Such a task counts as having no
+date. `[due: 2026-12-25 14:00]` counts for its day and `[progress: 60%]` as 60.
+What you wrote stays until you set another value.
+
 Drag a card to another column to change its state, or between cards to reorder
 it. A state changed anywhere else on the page, in the task list for example,
 moves the card at once.
@@ -243,7 +249,7 @@ ${throughline.projects { showCompleted = true }}
 
 | Key | Values |
 | --- | --- |
-| `status` | a status, such as `"paused"`, or a list of them; only those sections show. Use the `status` name from [the project statuses](#settings), not its label |
+| `status` | a status, such as `"paused"`, or a list of them; only those sections show. The names and the labels from [the project statuses](#settings) both work |
 | `showCompleted` | `true` shows Done and Dropped when the page opens, until you press Hide completed; this browser remembers that choice |
 
 ### Updates and health
@@ -306,7 +312,8 @@ pages, and dated subtasks on task pages. Pages under `Library/` are left out.
 The bar above the list filters by project, state or category, date, tag, and
 where the task lives (task pages, other pages, or a top-level folder). Your
 browser remembers the filter for each page. Reset goes back to the starting
-filter, which you can give the widget:
+filter, which you can give the widget. A state, category or date Focus does not
+know stays set, marked "(unknown)", and nothing matches it:
 
 ```markdown
 ${throughline.focus { project = "this" }}
@@ -405,7 +412,9 @@ Linear uses.
 States with the same `column` share a board column. A card dragged into that
 column takes the state marked `drop = true`, or the column's first. Done and
 cancelled states always share the Done column. Only the default states have
-icons; any other state shows as its name. A task whose state is not listed
+icons; any other state shows as its name. An entry needs only its `state` or
+`status`: without a `label` it shows by that name. A notification says when an
+entry has no name, or a category that is not one of these. A task whose state is not listed
 here stays on [the board](#the-board), in the first planned column.
 
 ## Working with an AI

@@ -47,6 +47,28 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: a click on the last part of a projection's title opened the panel, not
   the page. A right click on its icon opened the panel too, and the next click
   did nothing.
+- Fixed: one odd value no longer breaks or empties a view. A due date that was a
+  number, `true` or a day like `2026-13-45` could replace the board with an
+  error, and tags such as `[tags: [a, true]]` emptied Focus. A date or progress
+  that cannot be read shows as written, underlined, with the reason as its
+  tooltip, and is never overdue. The date and Progress fields of a card and the
+  task panel say it too, and nothing changes on the page until you set a value.
+- Fixed: a date with a time, `[due: 2026-12-25 14:00]`, or in quotes is filled in
+  in the form, and counts as today or overdue on its day. `[progress: 60%]`
+  counts as 60.
+- Fixed: a starting filter that Focus does not know, such as a state that is not
+  in your settings, was dropped and every task showed. It stays set, marked
+  "(unknown)". The overview says when no project has the status in its options,
+  and a board when the page it is given does not exist.
+- Fixed: a state without a `label` broke the board and the overview. It shows by
+  its name. An entry without a name, or with a category that does not exist, is
+  said in a notification, and the rest of the list is used.
+- Fixed: a card's title and the task panel's are drawn as in Focus. Before,
+  `${...}` was run, HTML was applied, and `1.`, `#`, `>` or `-` at its start made
+  a list, heading or quote.
+- Fixed: an update with another attribute before its health, such as
+  `### 2026-12-20 [by: Ann] [health: at-risk]`, showed the text of another
+  update, or "No text.".
 - Changed: one look instead of two themes. Cards, panels and shadows are
   lineish's; backgrounds, text, lines and the accent come from your
   SilverBullet theme, and follow it and light/dark without a reload. Status

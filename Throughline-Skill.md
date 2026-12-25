@@ -104,14 +104,14 @@ Other links to it stay. Clear a `blockedBy` that named it. No function deletes a
 * Edit Throughline's own pages. Settings go in `Library/Config`, when asked.
 
 # Check your work
-Wait a second for the index, then list what the board shows. Fix the line of a task that is missing or has `known` false. The column `closed` is Done.
+Wait a second for the index, then list what the board shows. Fix the line of a task that is missing, has `known` false, or has in `written` a date or progress that is not as above (`due` is then the day it counts for, or missing). The column `closed` is Done.
 
 ```lua
 local known, out = {}, {}
 for _, s in ipairs(throughline.states()) do known[s.state] = true end
 for _, t in ipairs(throughline.sources("Projects/Website relaunch")) do
   table.insert(out, { page = t.page, title = throughline.plainText(t.name), state = t.state,
-    known = known[t.state] or false, column = throughline.columnOf(t.state), due = t.due, blockedBy = t.blockedBy })
+    known = known[t.state] or false, column = throughline.columnOf(t.state), due = t.due, written = t.written, blockedBy = t.blockedBy })
 end
 return out
 ```
