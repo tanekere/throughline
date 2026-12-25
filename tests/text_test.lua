@@ -70,4 +70,25 @@ return function(t)
     eq(fn.attrSelector("data-page", 'Tasks/say "hi"'), '[data-page="Tasks\\/say\\ \\"hi\\""]')
     eq(fn.attrSelector("data-col", "a\\b"), '[data-col="a\\\\b"]')
   end)
+
+  test("titleText: a task that is only links goes by them, one without text by its page (E23)", function()
+    local function title(text) return tl.titleText(text, "Tasks/the-page") end
+    eq(title("Call [[People/Bob]] [[Projects/Lab]]"), "Call")
+    eq(title("[[Projects/Lab]]"), "the-page")
+    eq(title("[[People/Bob]] [[Projects/Lab]] [due: 2026-12-31]"), "Bob")
+    eq(title("[[People/Bob]] [[People/Ann]]"), "Bob Ann")
+    eq(title("[[People/Bob|the boss]] [[Projects/Lab]]"), "the boss")
+    eq(title("[blockedBy: [[Tasks/x]]]"), "the-page")
+    eq({ title(""), title(nil), tl.titleText("", "index") }, { "the-page", "the-page", "index" })
+  end)
+
+  test("linkTo: brackets in a title do not end the link", function()
+    local function alias(title) return tl.linkTo("Tasks/x", title) end
+    eq(alias("a | b"), "[[Tasks/x|a | b]]")
+    eq(alias("fix arr[0] now"), "[[Tasks/x|fix arr[0] now]]")
+    eq(alias("a ]] end"), "[[Tasks/x|a ] ] end]]")
+    eq(alias("a ]]]] end"), "[[Tasks/x|a ] ] ] ] end]]")
+    eq(alias("arr[0]"), "[[Tasks/x|arr[0] ]]")
+    eq(alias("x]]"), "[[Tasks/x|x] ] ]]")
+  end)
 end

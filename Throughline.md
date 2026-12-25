@@ -258,24 +258,26 @@ end
 -- A setting that is a list of states or statuses, made safe to use: each entry
 -- has its name (under `name`) and a label, as text. An entry without a name is
 -- left out. That, a category that does not exist and a setting that is no list
--- (SilverBullet reports a wrong type but keeps the value) are said, each once.
+-- (SilverBullet reports a wrong type but keeps the value) are said, each once
+-- for as long as it is wrong.
 -- `spare` is added when there is nowhere to put a task: when every state is a
 -- closed one, or the list is empty. Read anew at every call: config.insert and
 -- table.insert change the list in place, which cannot be told from the table.
 function tl.listSetting(key, name, categories, spare)
-  local said = {}
-  local function odd(what)
-    if said[what] then return end
-    said[what] = true
-    pcall(editor.flashNotification, key .. ": " .. what, "error")
-  end
+  local said = {} -- what was wrong at the last call, as a set
   return function()
+    local wrong, new = {}, {}
+    -- `id` tells one mistake from another, when that is not the text
+    local function odd(what, id)
+      wrong[id or what] = true
+      if not said[id or what] then table.insert(new, what) end
+    end
     local v = config.get(key, {})
     if type(v) ~= "table" then
       odd("\"" .. tostring(v) .. "\" is not a list")
       v = {}
     end
-    local out, open = {}, false
+    local out, open, nameless = {}, false, 0
     for i, e in ipairs(v) do
       if type(e) ~= "table" then e = { [name] = e } end
       local id = tl.option(e[name])
@@ -297,9 +299,13 @@ function tl.listSetting(key, name, categories, spare)
           or not cat and (entry.closed or id == "x" or id == "CANCELLED"))
         table.insert(out, entry)
       else
-        odd("entry " .. i .. " has no " .. name)
+        -- not known by its number, which another entry above it changes
+        nameless = nameless + 1
+        odd("entry " .. i .. " has no " .. name, nameless)
       end
     end
+    said = wrong
+    for _, what in ipairs(new) do pcall(editor.flashNotification, key .. ": " .. what, "error") end
     if not open then table.insert(out, 1, spare) end
     return out
   end
@@ -600,19 +606,24 @@ local function ago(iso, now)
   return math.floor(n / 30) .. " months ago"
 end
 
--- "2h30m", "1.5h", "45m", "2" (hours) -> minutes; 0 when it cannot be read
+-- "2h30m", "1h30", "1.5h", "1,5h", "45 min", "2" (hours) -> minutes; 0 for no
+-- text. nil when any of it cannot be read, as in "1:30" or "about 2h".
+tl.timeUnits = { h = 60, hr = 60, hrs = 60, hour = 60, hours = 60, m = 1, min = 1, mins = 1, minute = 1, minutes = 1 }
 local function minutesOf(s)
-  s = string.lower(tostring(s or ""))
-  local total, found = 0, false
-  for num, unit in string.gmatch(s, "(%d+%.?%d*)%s*([hm])") do
-    found = true
-    total = total + tonumber(num) * (unit == "h" and 60 or 1)
+  s = string.gsub(trim(string.lower(tl.textOf(s) or "")), "(%d),(%d)", "%1.%2")
+  local n = tonumber(s)
+  local total, last = n and n * 60 or 0, nil
+  if n then s = "" end
+  while s ~= "" do
+    local num, unit, rest = string.match(s, "^(%d+%.?%d*)%s*(%a*)[%s,+]*(.*)$")
+    local minutes = num and tl.timeUnits[unit]
+    -- the 30 of 1h30
+    if unit == "" and rest == "" and last == 60 and not string.find(num, ".", 1, true) then minutes = 1 end
+    if not minutes then return nil end
+    total, last = total + tonumber(num) * minutes, minutes
+    s = string.gsub(rest, "^and%s+", "")
   end
-  if not found then
-    local n = tonumber(s)
-    if n then total = n * 60 end
-  end
-  return total - total == 0 and total or 0 -- 1e400 is infinite
+  return total - total == 0 and total or nil -- 1e400 is infinite
 end
 
 local function fmtMinutes(m)
@@ -1060,6 +1071,26 @@ function tl.plainText(text)
   s = string.gsub(s, "%[%[[^%]|]*|([^%]]*)%]%]", "%1")
   s = string.gsub(s, "%[%[[^%]]*%]%]", "")
   return trim(string.gsub(s, "%s+", " "))
+end
+
+-- The title a task shows by: its text or, when that is only links, the last part
+-- of their names. With no link but its project's, or no text at all, it is the
+-- name of its page: a blank title is nothing to see or click.
+function tl.titleText(text, page)
+  local title = tl.plainText(text)
+  if title ~= "" then return title end
+  local names = {}
+  for name in string.gmatch(withoutAttrs(text or ""), "%[%[([^%]|]+)") do
+    if not startsWith(name, tl.projectFolder()) then table.insert(names, basename(name)) end
+  end
+  return #names > 0 and table.concat(names, " ") or basename(page)
+end
+
+-- The link to task page `page` with its title, for a list item. "]]" in the
+-- title, or a "]" at its end, would end the link too early.
+function tl.linkTo(page, title)
+  title = string.gsub(string.gsub(title, "%]%]", "] ]"), "%]%]", "] ]")
+  return "[[" .. page .. "|" .. string.gsub(title, "%]$", "] ") .. "]]"
 end
 
 -- What a new task page starts with: task pages stay out of the page tree, as
@@ -1575,7 +1606,7 @@ local function openTaskRows(except)
   local rows = {}
   for _, t in ipairs(tl.sources(nil)) do
     if t.page ~= except and not tl.isClosedState(t.state) then
-      table.insert(rows, { name = tl.plainText(t.name), description = t.page, page = t.page })
+      table.insert(rows, { name = tl.titleText(t.name, t.page), description = t.page, page = t.page })
     end
   end
   table.sort(rows, function(a, b) return a.name < b.name end)
@@ -1932,23 +1963,32 @@ event.listen { name = "throughline:partOf", run = function() return tl.partOf() 
 -- widget is attributed to the page it is shown on, so a checkbox drawn from raw
 -- text would write into the project page instead of the task page.
 --
--- What each task page's progress counts, page -> list: every task nested on
--- it, however deep, and every task page whose `partOf` names it (a promoted
+-- What each task page's progress counts, page -> list: every task nested under
+-- its own, however deep, and every task page whose `partOf` names it (a promoted
 -- subtask) with all that counts for that page in turn. So promoting a subtask
 -- leaves the progress as it was. `sources` is tl.sources(nil), when the caller
 -- has it already; it leaves out pages being deleted and has the newest states.
 local function subtasksByPage(sources)
+  sources = sources or tl.sources(nil)
+  local own = {}
+  for _, t in ipairs(sources) do own[t.page] = t end
   local by = {}
   for _, s in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.parent]])) do
-    by[s.page] = by[s.page] or {}
-    table.insert(by[s.page], s)
+    -- the range of a task is that of its whole list item: other lists on the
+    -- page, with tasks nested in them, are notes
+    local range = own[s.page] and own[s.page].range
+    local to = type(range) == "table" and tonumber(range[2])
+    if not to or (s.pos > own[s.page].pos and s.pos < to) then
+      by[s.page] = by[s.page] or {}
+      table.insert(by[s.page], s)
+    end
   end
   for _, list in pairs(by) do
     table.sort(list, function(a, b) return a.pos < b.pos end)
   end
   -- partOf is on a line of its own, which makes it the page's, or on the task's
   local partOf, promoted = event.dispatch("throughline:partOf")[1] or tl.partOf(), {}
-  for _, t in ipairs(sources or tl.sources(nil)) do
+  for _, t in ipairs(sources) do
     local parent = tl.parentIn(t.partOf) or partOf[t.page]
     if parent then
       promoted[parent] = promoted[parent] or {}
@@ -1974,7 +2014,7 @@ local function subtasksByPage(sources)
     -- Tasks/x is the same subtask twice
     all[page] = {}
     for _, s in ipairs(list) do
-      local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|]+)")
+      local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|#]+)")
       local rest = link and seen[link] and string.gsub(s.name, "%[%[[^%]]*%]%]", "")
       if not rest or string.find(rest, "%S") then table.insert(all[page], s) end
     end
@@ -1991,7 +2031,7 @@ local function unknownChip(state)
   return chipElement({
     cssClass = "tl-chip tl-unknown",
     title = "[" .. state .. "] is not one of the configured states. Drag the card to another column or pick a state to change it.",
-    text = state,
+    text = string.find(state, "%S") and state or "[" .. state .. "]",
   })
 end
 
@@ -2151,15 +2191,17 @@ end
 -- the task's state, dates, blocker and progress, and a button to the task page; the
 -- task's notes and subtasks stay on that page. The form is built the first
 -- time the card opens, so drawing a board reads no task page. A card the
--- user left open is drawn open, and fills itself the same way.
-local function card(t, now, subs)
+-- user left open is drawn open, and fills itself the same way; `project`, the
+-- board's, tells it from the task's card on another board of the page.
+local function card(t, now, subs, project)
   local chips = cardChips(t, now, subs)
   local page = t.page
-  local title = tl.plainText(t.name)
+  local key = "card:" .. project .. ":" .. page
+  local title = tl.titleText(t.name, page)
   local filled = false
   return dom.details {
     class = "tl-card",
-    open = openAttr("card:" .. page),
+    open = openAttr(key),
     draggable = "true",
     ["data-page"] = page,
     ["data-state"] = t.state,
@@ -2169,7 +2211,7 @@ local function card(t, now, subs)
     ["data-auto"] = tostring(taskProgress(nil, subs) or ""),
     ["data-title"] = title,
     ontoggle = function(e)
-      noteOpen("card:" .. page, e.target.open)
+      noteOpen(key, e.target.open)
       if filled or not e.target.open then return end
       filled = true
       local slot = e.target.querySelector(".tl-card-notes")
@@ -2227,12 +2269,20 @@ end
 
 -- Show on `board` how many of its open cards the project page does not list
 -- (data-unlisted, see tl.board), on the button that adds them. Finished
--- tasks do not count: a list of what there is to do can do without them.
-local UNLISTED = '.tl-card[data-unlisted]:not([data-cat="done"], [data-cat="cancelled"])'
+-- tasks do not count: a list of what there is to do can do without them. Nor do
+-- those being deleted, whose cards are hidden until the board is drawn again.
+local UNLISTED = '.tl-card[data-unlisted]:not([data-cat="done"], [data-cat="cancelled"], .tl-col-closed *)'
+function tl.unlistedCards(board)
+  local out, cards = {}, board.querySelectorAll(UNLISTED)
+  for i = 0, cards.length - 1 do
+    if not tl.deleting[cards.item(i).getAttribute("data-page")] then table.insert(out, cards.item(i)) end
+  end
+  return out
+end
 function tl.recountUnlisted(board)
   local b = board and board.querySelector(".tl-unlisted")
   if not b then return end
-  local n = board.querySelectorAll(UNLISTED).length
+  local n = #tl.unlistedCards(board)
   b.querySelector(".tl-unlisted-n").textContent = tostring(n)
   if n == 0 then b.setAttribute("hidden", "") else b.removeAttribute("hidden") end
 end
@@ -2357,46 +2407,72 @@ local function tasksSection(ls, title)
   if head then return head, #ls end
 end
 
--- The task pages in the project page's lists, as a set. An update that starts
--- with a link to a task, `- [[Tasks/x]] is done`, is no list of tasks: under
--- Updates nothing counts, unless the Tasks heading is there too.
-local function listedOn(ls)
+-- The lines of the project page's updates, as a set of their numbers: what is
+-- under Updates, except a Tasks heading there, and under a dated heading with a
+-- health anywhere. An update that starts with a link to a task,
+-- `- [[Tasks/x]] is done`, is no list of tasks, and nothing moves its lines.
+function tl.updateLines(ls)
   local out = {}
   local head, stop = tasksSection(ls)
   local from, to = tasksSection(ls, "Updates")
+  local dated = false
   for i, l in ipairs(ls) do
-    local p = projectionOn(l)
-    if p and (not from or i < from or i > to or (head and i > head and i <= stop)) then out[p] = true end
+    if startsWith(l, "#") then dated = tl.updateOn(l) ~= nil end
+    local tasks = head and from and head > from and i >= head and i <= stop
+    if dated or (from and i >= from and i <= to and not tasks) then out[i] = true end
   end
   return out
 end
 
--- The order in which the project page lists its task projections, and the set
--- of those in its lists of tasks (listedOn), nil when the page cannot be read.
-local function listOrder(project)
-  local rank, n = {}, 0
-  local ok, text = pcall(tl.read, project)
-  if not ok or not text then return rank end
-  local ls = splitLines(text)
-  for _, line in ipairs(ls) do
-    local p = projectionOn(line)
-    if p and not rank[p] then n = n + 1; rank[p] = n end
+-- The task pages in the project page's lists, each with the line it is on.
+local function listedOn(ls)
+  local out, updates = {}, tl.updateLines(ls)
+  for i, l in ipairs(ls) do
+    local p = projectionOn(l)
+    if p and not out[p] and not updates[i] then out[p] = i end
   end
-  return rank, listedOn(ls)
+  return out
+end
+
+-- The same for the page itself, which gives the board its order; nil when it
+-- cannot be read.
+local function listOrder(project)
+  local ok, text = pcall(tl.read, project)
+  return ok and text and listedOn(splitLines(text)) or nil
+end
+
+-- Give list item `item`, its lines, the kind of marker of the item `line` that
+-- it goes next to, `below` it or above: a bullet or a number. A number other
+-- than 1 after a bullet starts no item but goes on the text before it. Lines
+-- nested in the item move in when the new marker is too wide for them.
+function tl.matchMarker(item, line, below)
+  local number, sep = string.match(line, "^%s*(%d+)([.)])")
+  if isNumbered(item[1]) == (number ~= nil) then return end
+  local mark = number and tostring(tonumber(number) + (below and 1 or 0)) .. sep or string.match(line, "^%s*([-*+])")
+  local lead, old = string.match(item[1], "^([ \t]*)(%S+)")
+  local from, least = indentOf(lead), nil
+  item[1] = lead .. mark .. string.sub(item[1], #lead + #old + 1)
+  if not number then return end
+  local function nested(l) return string.find(l, "%S") and indentOf(l) > from end
+  for i = 2, #item do
+    if nested(item[i]) then least = math.min(least or 99, indentOf(item[i]) - from) end
+  end
+  for i = 2, #item do
+    if nested(item[i]) then item[i] = string.rep(" ", math.max(0, #mark + 1 - least)) .. item[i] end
+  end
 end
 
 -- Add the lines of a projection to the end of the project page's task list:
--- the one under its Tasks heading, else the last list with a projection
--- outside its updates, else under a new `## Tasks`. They go after what is
--- nested under the item before them.
+-- the one under its Tasks heading, else the last list with a projection, else
+-- under a new `## Tasks`; never to an update. They go after what is nested under
+-- the item before them.
 local function appendToList(ls, item)
   if type(item) == "string" then item = { item } end
   local head, stop = tasksSection(ls)
-  local from, to
-  if not head then from, to = tasksSection(ls, "Updates") end
+  local updates = tl.updateLines(ls)
   local last
   for i = head or 1, stop or #ls do
-    if projectionOn(ls[i]) and not (from and i > from and i <= to) then last = i end
+    if projectionOn(ls[i]) and not updates[i] then last = i end
   end
   local at
   if last then
@@ -2408,6 +2484,8 @@ local function appendToList(ls, item)
       last = up
     end
     at = itemEnd(ls, last)
+    -- a numbered item that only has tasks under it is no neighbour to follow
+    if projectionOn(ls[last]) or not isNumbered(ls[last]) then tl.matchMarker(item, ls[last], true) end
   else
     if not head then
       while #ls > 0 and string.match(ls[#ls], "^%s*$") do table.remove(ls) end
@@ -2416,6 +2494,9 @@ local function appendToList(ls, item)
       head, stop = #ls, #ls
     end
     at = stop
+    for i = stop, head + 1, -1 do
+      if updates[i] then at = i - 1 end
+    end
     while at > head and string.match(ls[at], "^%s*$") do at = at - 1 end
     -- one blank line before the list and one after it
     if ls[at + 1] == nil or string.find(ls[at + 1], "%S") then table.insert(ls, at + 1, "") end
@@ -2427,23 +2508,28 @@ end
 
 -- Move a projection in the project page's list, with everything nested under
 -- it, to just before `beforePage`, else just after `afterPage`, else to the
--- end of the list. It takes the indentation of the item it lands next to.
+-- end of the list. It takes the indentation and the kind of marker of the item
+-- it lands next to. When the list has neither neighbour, the cards `above` it,
+-- { { page =, title = } }, are added first: a listed card shows before all that
+-- are not, so it would not stay where it was dropped.
 -- Returns the page's text before and after; nil when nothing changed.
-function tl.reorder(project, page, alias, beforePage, afterPage)
+function tl.reorder(project, page, alias, beforePage, afterPage, above)
   return editLines(project, function(ls)
-    local function find(p)
-      if not p then return nil end
-      for i, l in ipairs(ls) do
-        if linkItem(l) == p then return i end
+    local function find(p) return p and listedOn(ls)[p] end
+    local listed = listedOn(ls)
+    if not beforePage and not afterPage and listed[page] then return false end
+    if not listed[beforePage or ""] and not listed[afterPage or ""] then
+      for _, c in ipairs(above or {}) do
+        if not listed[c.page] then appendToList(ls, "- " .. tl.linkTo(c.page, c.title)) end
+        afterPage = c.page
       end
     end
     local at = find(page)
-    if not beforePage and not afterPage and at then return false end
     local item = {}
     if at then
       for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
     else
-      item[1] = "- [[" .. page .. "|" .. (alias or page) .. "]]"
+      item[1] = "- " .. tl.linkTo(page, alias or page)
     end
     local from = indentOf(item[1])
     local i = find(beforePage)
@@ -2461,6 +2547,7 @@ function tl.reorder(project, page, alias, beforePage, afterPage)
       if string.find(l, "%S") then item[j] = lead .. outdent(l, from) end
     end
     if not i then return appendToList(ls, item) end
+    tl.matchMarker(item, ls[beside], i ~= beside)
     for j, l in ipairs(item) do table.insert(ls, i + j - 1, l) end
   end)
 end
@@ -2480,7 +2567,7 @@ end
 function tl.relist(project)
   local boards = js.window.document.querySelectorAll(".tl-board" .. attrSelector("data-project", project))
   if boards.length == 0 then return end
-  local _, listed = listOrder(project)
+  local listed = listOrder(project)
   if not listed then return end
   for i = 0, boards.length - 1 do
     local cards = boards.item(i).querySelectorAll(".tl-card")
@@ -2499,13 +2586,10 @@ end
 -- added twice. Undo is offered on the open page as well: Ctrl+Z needs the
 -- cursor in the text, and the list may be out of sight.
 function tl.addToList(project, el)
-  local cards = el.closest(".tl-board").querySelectorAll(UNLISTED)
   local shown = {}
-  for i = 0, cards.length - 1 do
-    local page, title = cards.item(i).getAttribute("data-page"), cards.item(i).getAttribute("data-title")
-    if not tl.deleting[page] then
-      table.insert(shown, { page = page, title = title ~= "" and title or basename(page) })
-    end
+  for _, c in ipairs(tl.unlistedCards(el.closest(".tl-board"))) do
+    local page, title = c.getAttribute("data-page"), c.getAttribute("data-title")
+    table.insert(shown, { page = page, title = title ~= "" and title or basename(page) })
   end
   local added
   local ok, before, after = pcall(editLines, project, function(ls)
@@ -2513,7 +2597,7 @@ function tl.addToList(project, el)
     local listed = listedOn(ls)
     for _, t in ipairs(shown) do
       if not listed[t.page] then
-        appendToList(ls, "- [[" .. t.page .. "|" .. t.title .. "]]")
+        appendToList(ls, "- " .. tl.linkTo(t.page, t.title))
         table.insert(added, t)
       end
     end
@@ -2585,6 +2669,7 @@ function tl.dropCard(page, columnKey, project, col)
   local home, homeNext = el.parentNode, el.nextSibling
   local state = tl.columnState(columnKey)
   local beforePage, afterPage
+  local above = {}
   if m then
     local n = m.nextElementSibling
     if n and n.getAttribute("data-page") == page then n = n.nextElementSibling end
@@ -2594,6 +2679,13 @@ function tl.dropCard(page, columnKey, project, col)
     afterPage = p and p.getAttribute("data-page")
     m.parentNode.insertBefore(el, m)
     m.remove()
+    -- finished tasks need no place in the list
+    local cards = columnKey == "closed" and { length = 0 } or el.parentNode.querySelectorAll(".tl-card")
+    for i = 0, cards.length - 1 do
+      local p = cards.item(i).getAttribute("data-page")
+      if p == page then break end
+      if not tl.deleting[p] then table.insert(above, { page = p, title = cards.item(i).getAttribute("data-title") }) end
+    end
   end
   local old
   if fromKey ~= columnKey then
@@ -2606,7 +2698,7 @@ function tl.dropCard(page, columnKey, project, col)
   end
   if not project then return end
   local title = el.getAttribute("data-title")
-  local ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage)
+  local ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage, above)
   if not ok then
     if not old then home.insertBefore(el, homeNext) end
     return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(before))
@@ -2658,7 +2750,7 @@ local function createTask(text, state, project, partly)
   createTaskPage(target, line .. "\n")
   local why
   if project then
-    local item = "- [[" .. target .. "|" .. tl.plainText(text) .. "]]"
+    local item = "- " .. tl.linkTo(target, tl.plainText(text))
     local ok, err = pcall(editLines, project, function(ls) appendToList(ls, item) end)
     if not ok then
       if not partly then error(tostring(err), 0) end
@@ -2682,7 +2774,7 @@ function tl.newTaskCard(project, columnKey, el)
   tl.clearFailed(el)
   local col = el.closest(".tl-col")
   local t = { page = target, ref = target, name = text, state = state, links = { project } }
-  col.querySelector(".tl-cards").appendChild(card(t, today(), {}))
+  col.querySelector(".tl-cards").appendChild(card(t, today(), {}, project))
   tl.recount(col)
   editor.flashNotification(named(tl.plainText(text)) .. " created")
 end
@@ -2770,16 +2862,19 @@ function tl.board(project)
   if given and #tasks == 0 and not pageExists(project) then
     return widget.htmlBlock(dom.div { class = "tl-focus-empty", dom.text(projectProblem(project)) })
   end
-  local rank, listed = listOrder(project)
+  local listed = listOrder(project)
+  local rank = listed or {}
   table.sort(tasks, function(a, b)
     local ra, rb = rank[a.page], rank[b.page]
     if ra and rb then return ra < rb end
     if ra or rb then return ra ~= nil end
-    return (a.due or "9999") < (b.due or "9999")
+    local da, db = a.due or "9999", b.due or "9999"
+    if da ~= db then return da < db end
+    return a.page < b.page -- the same at every draw
   end)
   local subs = subtasksByPage(sources)
   local function cardOf(t)
-    local el = card(t, now, subs[t.page])
+    local el = card(t, now, subs[t.page], project)
     if listed and not listed[t.page] then el.setAttribute("data-unlisted", "1") end
     return el
   end
@@ -2899,17 +2994,23 @@ local function newerFirst(a, b)
   return a.pos < b.pos
 end
 
+-- The date and health of the update that heading `line` starts, or nil.
+function tl.updateOn(line)
+  local date, health = tl.dateOf(string.match(line, "^#+%s+(%d%d%d%d%-%d%d?%-%d%d?)")), ""
+  for _, a in ipairs(date and attrsIn(line) or {}) do
+    if a.key == "health" then health = normHealth(unquote(a.value)) end
+  end
+  if health ~= "" then return date, health end
+end
+
 -- `### 2026-10-19 [health: at-risk]` headings and the text under each, newest
 -- first, read from the page text. The overview uses this only for the text,
 -- when a card opens; dates and health come from the index (indexedUpdates).
 function tl.updatesOf(text)
   local ups, cur = {}, nil
   for _, line in ipairs(splitLines(text)) do
-    local date, health = tl.dateOf(string.match(line, "^#+%s+(%d%d%d%d%-%d%d?%-%d%d?)")), ""
-    for _, a in ipairs(date and attrsIn(line) or {}) do
-      if a.key == "health" then health = normHealth(unquote(a.value)) end
-    end
-    if health ~= "" then
+    local date, health = tl.updateOn(line)
+    if date then
       cur = { date = date, health = health, lines = {}, pos = #ups }
       table.insert(ups, cur)
     elseif string.match(line, "^#") then
@@ -3124,14 +3225,17 @@ end
 
 -- Time logged against a project: `[time: 2h30m]` on any list item or task
 -- that links to it. The day is the item's own `date`, else the ISO date in
--- its page's name (journal pages).
+-- its page's name (journal pages). A time that cannot be read counts as none
+-- and is in `odd`, with its page.
 local function timeEntries()
   local out, seen = {}, {}
   local function add(o)
     if o.time and not seen[o.ref] then
       seen[o.ref] = true
       local day = tl.dateOf(o.date) or string.match(o.page, "(%d%d%d%d%-%d%d%-%d%d)")
-      table.insert(out, { links = o.links or {}, minutes = minutesOf(o.time), day = day })
+      local minutes = minutesOf(o.time)
+      table.insert(out, { links = o.links or {}, minutes = minutes or 0, day = day,
+        odd = not minutes and "[time: " .. tl.textOf(o.time) .. "] on " .. o.page or nil })
     end
   end
   for _, o in ipairs(cleanTasks(query[[from index.tag "item" where _.time]])) do add(o) end
@@ -3205,10 +3309,14 @@ local function projectData(now)
     d.progress = d.total > 0 and math.floor(done * 100 / d.total + 0.5) or nil
     d.nextDue, d.nextTask, d.lastActivity = nextDue, nextTask, last
     local week, month, all = 0, 0, 0
+    d.oddTimes = {}
     for _, e in ipairs(timesOf[p.name] or {}) do
       all = all + e.minutes
-      if e.day and e.day >= wk then week = week + e.minutes end
-      if e.day and e.day >= monthAgo then month = month + e.minutes end
+      if e.day and e.day <= now then
+        if e.day >= wk then week = week + e.minutes end
+        if e.day >= monthAgo then month = month + e.minutes end
+      end
+      if e.odd then table.insert(d.oddTimes, e.odd) end
     end
     d.time = { week = week, month = month, all = all }
     table.insert(out, d)
@@ -3238,9 +3346,13 @@ local function healthPill(h)
   return dom.span { class = cls, ["data-health"] = h.key, title = title, dom.span { class = "tl-health-dot" }, dom.text(h.label) }
 end
 
--- a ring filled to `pct` percent; the stylesheet draws it from --tl-pct
-local function progressRing(pct)
-  if not pct then return dom.span { class = "tl-progress tl-progress-none", dom.text("No tasks") } end
+-- A ring filled to `pct` percent; the stylesheet draws it from --tl-pct. Without
+-- a percentage none of the project's `tasks` counts: there are none, or all are
+-- cancelled.
+local function progressRing(pct, tasks)
+  if not pct then
+    return dom.span { class = "tl-progress tl-progress-none", dom.text(tasks > 0 and "All cancelled" or "No tasks") }
+  end
   return dom.span {
     class = "tl-progress",
     title = pct .. "% of tasks done",
@@ -3280,6 +3392,14 @@ local function stat(label, value, cls)
   return dom.div { class = "tl-stat " .. (cls or ""), dom.span { class = "tl-stat-label", dom.text(label) }, dom.span { class = "tl-stat-value", dom.text(value) } }
 end
 
+-- The times of a project that could not be read (from timeEntries), in the
+-- expanded card: the only one as written, or how many, and all in the tooltip.
+function tl.oddTimes(odd)
+  local el = stat("Time not counted", #odd == 1 and odd[1] or #odd .. " entries", "tl-bad")
+  el.setAttribute("title", "Not a duration such as 2h30m, 1.5h or 45m:\n" .. table.concat(odd, "\n"))
+  return el
+end
+
 -- The text under project `name`'s update `latest` (from indexedUpdates), read
 -- from the page: under the newest one with that date and health.
 local function updateText(name, latest)
@@ -3313,14 +3433,14 @@ local function projectBody(d, now)
     latest = dom.div { class = "tl-update tl-update-empty", "No updates yet. Post one with “Post update”." }
   end
   local nextDue = "–"
-  if d.nextDue then nextDue = shortDate(d.nextDue) .. " · " .. tl.plainText(d.nextTask.name) end
+  if d.nextDue then nextDue = shortDate(d.nextDue) .. " · " .. tl.titleText(d.nextTask.name, d.nextTask.page) end
   return dom.div {
     class = "tl-pcard-body",
     latest,
     dom.div {
       class = "tl-stats",
       dom.div { class = "tl-stat", dom.span { class = "tl-stat-label", "Status" }, statusSelect(d) },
-      stat("Progress", d.total > 0 and (d.done .. " of " .. d.total .. " done") or "No task pages"),
+      stat("Progress", d.total > 0 and (d.done .. " of " .. d.total .. " done") or #d.tasks > 0 and "All cancelled" or "No task pages"),
       stat("Open", tostring(d.open)),
       stat("Overdue", tostring(d.overdue), d.overdue > 0 and "tl-bad" or nil),
       stat("Due in " .. SOON_DAYS .. " days", tostring(d.soon)),
@@ -3330,6 +3450,7 @@ local function projectBody(d, now)
       stat("Time, total", fmtMinutes(d.time.all)),
       stat("Updates", #d.updates > 0 and (#d.updates .. ", last " .. ago(d.updates[1].date, now)) or "none"),
       stat("Last activity", ago(d.lastActivity, now)),
+      #d.oddTimes > 0 and tl.oddTimes(d.oddTimes) or nil,
     },
     dom.div {
       class = "tl-actions",
@@ -3390,7 +3511,7 @@ local function projectCard(d, now, cols)
       dom.div {
         class = "tl-pcard-line",
         healthPill(d.health),
-        progressRing(d.progress),
+        progressRing(d.progress, #d.tasks),
         d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", dom.text(d.overdue .. " overdue") } or nil,
       },
       #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or nil,
@@ -3512,11 +3633,13 @@ function tl.projects(opts)
   end
   for _, s in ipairs(tl.projectStatuses()) do section(s) end
   local only, unknown = {}, nil
+  local finished = 0 -- how many of those are of a completed or canceled category
   for _, v in ipairs(type(opts.status) == "table" and opts.status or { opts.status }) do
     if tl.option(v) then
       local s = tl.statusOf({ status = v })
       table.insert(only, s.status)
       unknown = unknown or s.unknown
+      if s.category == "completed" or s.category == "canceled" then finished = finished + 1 end
     end
   end
   local hiddenCount, shown = 0, 0
@@ -3562,7 +3685,12 @@ function tl.projects(opts)
       none = none .. " The statuses are " .. table.concat(names, ", ") .. "."
     end
   end
-  local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
+  -- naming a finished status asks for its projects; with no other there is
+  -- nothing else to show, and no button to hide them
+  local onlyFinished = finished > 0 and finished == #only
+  local start = opts.showCompleted
+  if start == nil then start = finished > 0 end
+  local show = onlyFinished or showsClosed(storeGet("throughline.showClosed:" .. host), start)
   return widget.htmlBlock(dom.div { -- as for tl.board
     class = show and "tl-projects tl-show-closed" or "tl-projects",
     tabindex = "-1",
@@ -3572,7 +3700,7 @@ function tl.projects(opts)
       dom.span { class = "tl-ptoolbar-count", dom.text(tostring(shown)) },
       dom.div {
         class = "tl-ptoolbar-buttons",
-        dom.button {
+        onlyFinished and dom.span {} or dom.button {
           class = "tl-toggle-closed",
           ["data-n"] = tostring(hiddenCount),
           onclick = function(e) tl.toggleClosed(e.target) end,
@@ -4567,7 +4695,7 @@ local function focusData()
     t._project = focusProjectOf(t, projects, sourceOf)
     t._date = earliest(t.due and tostring(t.due) or nil, t.scheduled and tostring(t.scheduled) or nil)
     -- sort keys, worked out once rather than in every comparison
-    t._title = tl.plainText(t.name)
+    t._title = tl.titleText(t.name, t.page)
     t._rank = tl.categoryOf(t.state) == "active" and 0 or 1
     table.insert(bySection[focusSection(t, now, horizon)], t)
     if t._project then used.projects[t._project] = true end
@@ -4907,7 +5035,7 @@ function tl.stateOf(page)
     for _, t in ipairs(tl.sources(nil)) do
       m[t.page] = t.state
       due[t.page] = t.due or t.written and t.written.due or false
-      title[t.page] = tl.plainText(t.name)
+      title[t.page] = tl.titleText(t.name, t.page)
     end
     -- task pages written moments ago, which the index does not know yet
     for p, w in pairs(tl.pending) do
@@ -4922,11 +5050,17 @@ function tl.stateOf(page)
   return tl.stateMap[page]
 end
 
--- The task text of task page `page`, from the same cache; the page name
--- when it is not known (yet).
+-- The title of task page `page`, from the same cache. A page just written can be
+-- out of the index for a moment: then from its text. The page name when that has
+-- no task.
 function tl.titleOf(page)
   if not stateCacheFresh() then tl.stateOf(page) end
-  return (tl.titleMap and tl.titleMap[page]) or basename(page)
+  local title = tl.titleMap and tl.titleMap[page]
+  if title or not startsWith(page, tl.taskFolder()) then return title or basename(page) end
+  local ok, text = pcall(tl.read, page)
+  local s, e = taskLineIn(ok and text or "")
+  if not s then return basename(page) end
+  return tl.titleText(string.sub(text, s + taskMark(string.sub(text, s, e), ""), taskEndIn(text, s, e)), page)
 end
 
 -- The due date of task page `page`, what is written there when that is no date,
@@ -5602,7 +5736,7 @@ function tl.makeTaskPage(suggested)
     editor.flashNotification("Created " .. target .. ", but the task line moved meanwhile: replace it with a link to the page by hand", "error")
     return
   end
-  local link = "[[" .. target .. "|" .. alias .. "]]"
+  local link = tl.linkTo(target, alias)
   editor.replaceRange(from, to, b.mark .. link)
   if project and project ~= page and pageExists(project) then
     editLines(project, function(ls) appendToList(ls, "- " .. link) end)
@@ -5708,7 +5842,7 @@ local function promoteSubtasks(blocks, project, done)
     table.insert(done, "created " .. target)
     if own then
       if not listed[own] then listed[own] = {}; table.insert(order, own) end
-      table.insert(listed[own], "- [[" .. target .. "|" .. (b.title ~= "" and b.title or slug) .. "]]")
+      table.insert(listed[own], "- " .. tl.linkTo(target, b.title ~= "" and b.title or slug))
     end
   end
   for _, name in ipairs(order) do
@@ -5797,13 +5931,16 @@ local function dropProjections(text, target, title)
     local page, mark = linkItem(l, true)
     if page == target then
       n = n + 1
-      local link, rest = string.match(string.sub(l, #mark + 1), "^(%[%[[^%]]*%]%])(.*)$")
+      l = string.sub(l, #mark + 1)
+      -- the title can have single brackets in it
+      local link = string.match(l, "^%[%[[^%]]*%]%]") or string.match(l, "^%[%[[^%]|]+|.-%]%]")
+      local rest = link and string.sub(l, #link + 1)
       if link and (string.find(rest, "%S") or itemEnd(ls, i) > i) then
         kept = kept + 1
         local alias = string.match(link, "|(.-)%]%]$")
         table.insert(out, mark .. (alias and alias ~= "" and alias or title) .. rest)
       elseif not link then
-        table.insert(out, l)
+        table.insert(out, mark .. l)
       end
     else
       table.insert(out, l)
@@ -5850,6 +5987,8 @@ function tl.showDeleting(gone)
       .. string.gsub(attrSelector("data-path", "\t" .. page .. "@"), "=", "*=", 1) .. ") { display: none !important; }")
   end
   style.textContent = table.concat(css, "\n")
+  local boards = doc.querySelectorAll(".tl-board")
+  for i = 0, boards.length - 1 do tl.recountUnlisted(boards.item(i)) end
   if not gone then event.dispatch("index:tag:task") end
 end
 

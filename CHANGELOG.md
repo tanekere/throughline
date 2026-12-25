@@ -71,7 +71,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: a state without a `label` broke the board and the overview. It shows by
   its name. An entry without a name, or with a category that does not exist, is
   said in a notification, and the rest of the list is used. A setting of the
-  wrong type, such as `"soon"` for the update cadence, counts as not set.
+  wrong type, such as `"soon"` for the update cadence, counts as not set; when it
+  is one of the lists, one state or status is left, and a notification says so.
 - Changed: column titles and the labels of states and statuses are plain text;
   Markdown in them shows as written.
 - Fixed: a card's title and the task panel's are drawn as in Focus. Before,
@@ -80,6 +81,38 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: an update with another attribute before its health, such as
   `### 2026-12-20 [by: Ann] [health: at-risk]`, showed the text of another
   update, or "No text.".
+- Fixed: a task's progress counted the subtasks of other lists on its page.
+  Only those nested under the page's own task count, so the percentage of some
+  tasks changes.
+- Fixed: a card dropped among cards that the project page does not list jumped
+  above them. The ones above it are added to the list with it. Cards that are
+  not listed and have the same or no due date are in the order of their names.
+- Fixed: dragging a card whose task is named in an update moved the update's
+  line. Nothing is moved from or added to an update, and a link there no longer
+  gives a card its place.
+- Fixed: a card moved between a bullet list and a numbered list could become part
+  of the text above it. Its line takes the kind of marker of its neighbour, also
+  when it is added to the end of a list.
+- Fixed: a title with `]]` in it, or `]` at its end, broke the line that lists the
+  task. Such brackets get a space between them. Deleting a task with a bracket
+  in its title removes its lines too; before, they stayed and the page was kept.
+- Fixed: "not in the list" counted tasks that are done by a `done:` attribute, and
+  for a moment those just deleted.
+- Fixed: `[time: 1h30]` counted as one hour and `[time: 1,5h]` as five. They are 90
+  minutes. A time that cannot be read whole, such as `1:30` or `about 2h`, is not
+  counted, and the project's expanded card shows it. Days to come no longer count
+  for this week and the last four weeks.
+- Fixed: `${throughline.projects { status = "done" }}` showed no project until you
+  pressed Show completed. Done and Dropped show from the start when `status` names
+  them.
+- Fixed: a task that is only a link had no title. It shows the name of the linked
+  page or, for a link to its project, of its own page.
+- Fixed: a task on two boards of one page opened on both; a notification could name
+  the page of a task just written, not the task; a project with only cancelled
+  tasks said "No tasks"; and a blank state that is not in the settings had an empty
+  label.
+- Changed: a mistake in the settings is said again when it is made again, and not
+  when another entry is inserted above it.
 - Changed: one look instead of two themes. Cards, panels and shadows are
   lineish's; backgrounds, text, lines and the accent come from your
   SilverBullet theme, and follow it and light/dark without a reload. Status

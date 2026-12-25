@@ -151,4 +151,29 @@ return function(t)
     local d = fn.projectData("2026-12-25")[1]
     eq({ d.total, d.done, d.progress }, { 2, 1, 50 })
   end)
+
+  test("only the subtasks in the task's own list item count (E13)", function()
+    page("Tasks/p", " ", { "x", " ", "x", "x" })
+    -- the first two are in the item, the others under another one on the page
+    fake.tasks[1].range = { 0, 3 }
+    eq({ progress("Tasks/p"), count("Tasks/p") }, { 50, 2 })
+    -- a list above the task
+    fake.tasks[1].pos, fake.tasks[1].ref, fake.tasks[1].range = 2, "Tasks/p@2", { 2, 9 }
+    table.remove(fake.tasks, 3)
+    eq(count("Tasks/p"), 2)
+    -- a range that is none, from an attribute of that name
+    fake.tasks[1].range = "x"
+    eq(count("Tasks/p"), 3)
+    fake.tasks[1].range = { "a", "b" }
+    eq(count("Tasks/p"), 3)
+    page("Tasks/c", "x", { " " }, "[[Tasks/p]]")
+    fake.tasks[1].range = { 2, 4 }
+    eq(count("Tasks/p"), 3)
+  end)
+
+  test("a nested link to a heading of the promoted page counts once", function()
+    page("Tasks/p", " ", { { name = "[[Tasks/c#Notes]]", state = " " }, { name = "[[Tasks/c#Notes|c]] [[Projects/P]]", state = " " } })
+    page("Tasks/c", "x", nil, "[[Tasks/p]]")
+    eq({ count("Tasks/p"), progress("Tasks/p") }, { 1, 100 })
+  end)
 end

@@ -127,7 +127,8 @@ a few seconds (`"Write the brief" moved to Doing · Undo`). For 30 seconds,
 Throughline: Undo (`Ctrl+.` `z`) undoes the last such change, also after the
 notification is gone; on the page you are on, Ctrl+Z undoes it. A change that could not be written is outlined in red on the control you
 used, which says why. A task's progress is its share of done subtasks until
-you set it yourself; × goes back to that. Cancelled subtasks are left out, and
+you set it yourself; × goes back to that. The subtasks are those nested under the
+task: other lists on its page are notes. Cancelled subtasks are left out, and
 a subtask promoted to a page of its own still counts. Blocked by is written as
 `[blockedBy: [[Tasks/…]]]` on the task's line, and the board and the Focus list
 show the blocking task's name, struck through once that task is finished.
@@ -193,14 +194,17 @@ moves the card at once.
 
 The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
-rewrites that list (an open card by its top part). Task pages the list leaves out follow, earliest due first.
+rewrites that list (an open card by its top part). Task pages the list leaves out follow, earliest due first. A
+card dropped among those is added to the list with the ones above it, so that it
+stays there. In a numbered list the added line gets a number.
 
 A task page made by hand, or by another program, can link to the project
 without being in its list. The board then says so underneath, "2 not in the
 list": press it to add them to the end of the list, in the order the board
 shows them, with an Undo button for a few seconds. Finished tasks are not
-counted, and a link in an update under `## Updates` does not make a task
-listed.
+counted. A link in an update, under `## Updates` or a dated heading with a
+health, does not make a task listed or give its card a place, and dragging never
+moves it.
 
 A task in a state that is not in the [settings](#settings), such as `[doing]`
 or `[IN PROGRESS]`, shows in the column of the first planned state, To do, with
@@ -228,7 +232,8 @@ ${throughline.projects()}
 ```
 
 Every project as a card, grouped by status: Active, Planned, Paused, Idea. Done
-and Dropped stay hidden until you press Show completed. A card shows the
+and Dropped stay hidden until you press Show completed, or name them in the
+`status` option below. A card shows the
 project's health, the share of its tasks that are done, and how many tasks sit
 in each board column.
 
@@ -250,7 +255,7 @@ ${throughline.projects { showCompleted = true }}
 
 | Key | Values |
 | --- | --- |
-| `status` | a status, such as `"paused"`, or a list of them; only those sections show. The names and the labels from [the project statuses](#settings) both work |
+| `status` | a status, such as `"paused"`, or a list of them; only those sections show. The names and the labels from [the project statuses](#settings) both work. With Done or Dropped among them, completed projects show from the start |
 | `showCompleted` | `true` shows Done and Dropped when the page opens, until you press Hide completed; this browser remembers that choice |
 
 ### Updates and health
@@ -277,10 +282,12 @@ Any list item or task that links to a project can carry a duration:
 - about page [[Projects/Website]] [time: 2h30m]
 ```
 
-`2h30m`, `1.5h`, `45m`, and a bare number of hours all work. A journal page is
+`2h30m`, `1h30`, `1.5h`, `1,5h`, `45m`, and a bare number of hours all work.
+Anything else, such as `1:30`, is not counted, and the expanded card shows it
+under "Time not counted". A journal page is
 the natural place for these. The day counted is the item's `[date: …]`, else
-the date in its page's name. The expanded card adds them up for this week, the
-last four weeks, and in total.
+the date in its page's name. The expanded card adds them up for this week and the
+last four weeks, both up to today, and in total.
 
 ## Focus
 

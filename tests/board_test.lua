@@ -74,11 +74,11 @@ return function(t)
     eq(d.open, 2)
   end)
 
-  test("listedOn: every list but the updates", function()
+  test("listedOn: every list but the updates, with the line of each task", function()
     local function on(text) return fn.listedOn(fn.splitLines(text)) end
     eq(on("- [[Tasks/a]]\n\n## Tasks\n\n1. [[Tasks/b|B]]\n   - [[Tasks/c]]\n\nsee [[Tasks/d]]\n\n## Updates\n### 2026-12-25\n- [[Tasks/e]] is done\n\n## Later\n- [[Tasks/f]]\n"),
-      { ["Tasks/a"] = true, ["Tasks/b"] = true, ["Tasks/c"] = true, ["Tasks/f"] = true })
-    eq(on("# Updates\n- [[Tasks/a]]\n## Tasks\n- [[Tasks/b]]\n"), { ["Tasks/b"] = true })
+      { ["Tasks/a"] = 1, ["Tasks/b"] = 5, ["Tasks/c"] = 6, ["Tasks/f"] = 15 })
+    eq(on("# Updates\n- [[Tasks/a]]\n## Tasks\n- [[Tasks/b]]\n"), { ["Tasks/b"] = 4 })
   end)
 
   test("without a Tasks heading a list of updates is not the task list", function()
@@ -130,5 +130,106 @@ return function(t)
     tl.addToList("Projects/none", el)
     eq(fake.notes[1].kind, "error")
     eq(fake.pages["Projects/none"], nil)
+  end)
+
+  -- what `draw` makes: { class = , text = } of every element with a class
+  local function drawn(draw)
+    local real, out = dom, {}
+    dom = setmetatable({ text = function(s) return { text = tostring(s) } end }, { __index = function(_, tag)
+      return function(o)
+        local text = ""
+        for _, c in ipairs(o) do text = text .. (type(c) == "table" and rawget(c, "text") or type(c) == "string" and c or "") end
+        out[#out + 1] = { class = o.class or "", text = text, open = o.open, page = o["data-page"] }
+        return setmetatable({ text = text, length = 0 }, getmetatable(real.div))
+      end
+    end })
+    local ok, err = pcall(draw)
+    dom = real
+    if not ok then error(err, 0) end
+    return function(class)
+      local got = {}
+      for _, e in ipairs(out) do if string.find(" " .. e.class .. " ", " " .. class .. " ", 1, true) then got[#got + 1] = e end end
+      return got
+    end
+  end
+  local PROJECT = "---\ntags: project\n---\n"
+
+  test("cards the page does not list: by due date, then by page; an update gives no place", function()
+    fake.pages["Projects/P"] = PROJECT .. "## Tasks\n- [[Tasks/d]]\n\n## Updates\n- [[Tasks/c]] is done\n"
+    local links = { links = { "Projects/P" } }
+    for _, n in ipairs({ "c", "b", "d", "a" }) do table.insert(fake.tasks, task("Tasks/" .. n, 0, n, " ", links)) end
+    table.insert(fake.tasks, task("Tasks/z", 0, "z", " ", { links = { "Projects/P" }, due = "2027-01-01" }))
+    local pages = {}
+    for _, e in ipairs(drawn(function() tl.board("Projects/P") end)("tl-card")) do table.insert(pages, e.page) end
+    eq(pages, { "Tasks/d", "Tasks/z", "Tasks/a", "Tasks/b", "Tasks/c" })
+  end)
+
+  test("a card opened on one board is not open on another (E25)", function()
+    fake.pages["Projects/P"], fake.pages["Projects/Q"] = PROJECT, PROJECT
+    fake.tasks = { task("Tasks/a", 0, "a", " ", { links = { "Projects/P", "Projects/Q" } }) }
+    tl.openUI["card:Projects/P:Tasks/a"] = true
+    local function open(project) return drawn(function() tl.board(project) end)("tl-card")[1].open end
+    eq({ open("Projects/P"), open("Projects/Q") }, { "open", nil })
+    tl.openUI = {}
+  end)
+
+  test("a blank state that is not configured shows as [ ]", function()
+    fake.config["throughline.states"] = { { state = "NOW", category = "active" } }
+    fake.pages["Projects/P"] = PROJECT
+    fake.tasks = { task("Tasks/a", 0, "a", " ", { links = { "Projects/P" } }) }
+    local seen = drawn(function() tl.board("Projects/P") end)
+    eq(seen("tl-unknown")[1].text, "[ ]")
+  end)
+
+  test("unlistedCards leaves out those being deleted", function()
+    tl.deleting["Tasks/a"] = true
+    local got = tl.unlistedCards(button({ { "Tasks/a", "A" }, { "Tasks/b", "B" } }).closest())
+    eq({ #got, got[1].getAttribute("data-page") }, { 1, "Tasks/b" })
+  end)
+
+  test("titleOf: from the page while the index does not have it (E25)", function()
+    fake.pages["Tasks/new"] = "---\nx: 1\n---\n1. [DOING] Write it\nall [due: 2027-01-01] [[Projects/P]]\n  - [ ] sub\n"
+    fake.pages["Notes/n"] = "- [ ] a note's task\n"
+    fake.pages["Tasks/none"] = "text\n"
+    eq({ tl.titleOf("Tasks/new"), tl.titleOf("Tasks/none"), tl.titleOf("Tasks/gone"), tl.titleOf("Notes/n") },
+      { "Write it all", "none", "gone", "n" })
+  end)
+
+  test("the overview: only cancelled tasks, days to come, and times that cannot be read (E18, E25)", function()
+    fake.current = "index"
+    fake.pages["Projects/P"] = PROJECT
+    local function entry(page, time) return { links = { "Projects/P" }, time = time } end
+    fake.tasks = { task("Tasks/a", 0, "a", "CANCELLED", { links = { "Projects/P" } }) }
+    for i, e in ipairs({ { "Journal/2026-12-25", "1h30" }, { "Journal/2026-12-26", "10h" }, { "Journal/2026-12-01", "1h" },
+                         { "Notes/n", "2h" }, { "Journal/2026-12-24", "1:30" } }) do
+      table.insert(fake.tasks, task(e[1], i, "t", " ", { links = { "Projects/P" }, time = e[2] }))
+    end
+    local d = fn.projectData("2026-12-25")[1]
+    eq(d.time, { week = 90, month = 150, all = 870 })
+    eq(d.oddTimes, { "[time: 1:30] on Journal/2026-12-24" })
+    eq({ d.total, d.progress, #d.tasks }, { 0, nil, 1 })
+    tl.openUI["pcard:Projects/P"] = true
+    local seen = drawn(function() tl.projects() end)
+    eq(seen("tl-progress-none")[1].text, "All cancelled")
+    eq(seen("tl-bad")[1].text, "Time not counted[time: 1:30] on Journal/2026-12-24")
+    fake.tasks = {}
+    seen = drawn(function() tl.projects() end)
+    eq(seen("tl-progress-none")[1].text, "No tasks")
+    eq(#seen("tl-bad"), 0)
+    tl.openUI = {}
+  end)
+
+  test("an overview limited to finished projects shows them (E21)", function()
+    fake.pages["Projects/P"] = PROJECT
+    fake.current = "index"
+    local function shows(opts)
+      local seen = drawn(function() tl.projects(opts) end)
+      return { #seen("tl-show-closed"), #seen("tl-toggle-closed") }
+    end
+    eq({ shows(), shows({ status = "active" }), shows({ status = "misspelt" }) }, { { 0, 1 }, { 0, 1 }, { 0, 1 } })
+    eq({ shows({ status = "done" }), shows({ status = { "Done", "dropped" }, showCompleted = false }) }, { { 1, 0 }, { 1, 0 } })
+    eq({ shows({ status = { "active", "done" } }), shows({ status = { "active", "done" }, showCompleted = false }) }, { { 1, 1 }, { 0, 1 } })
+    fake.store["throughline.showClosed:index"] = "0"
+    eq({ shows({ status = "done" }), shows({ status = { "active", "done" } }) }, { { 1, 0 }, { 0, 1 } })
   end)
 end
