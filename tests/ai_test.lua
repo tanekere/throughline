@@ -186,17 +186,33 @@ return function(t)
     return a
   end
 
-  test("a board embedded in another page shows the project it is written on", function()
-    local before, asked = tl.beforeRedraw, nil
-    tl.beforeRedraw = function(project) asked = project end
-    local ok, err = pcall(function()
-      on("Projects/Website", "Emb", function() return tl.board() end)
-      eq(asked, "Projects/Website")
-      on("Projects/Website", "Emb", function() return tl.board("Projects/Garden") end)
-      eq(asked, "Projects/Garden")
-    end)
-    tl.beforeRedraw = before
+  -- the task pages a board drawn by `draw` has cards for
+  local function cardsOn(draw)
+    local real, cards = dom, {}
+    dom = setmetatable({ details = function(o)
+      if o["data-page"] then table.insert(cards, o["data-page"]) end
+      return real.details(o)
+    end }, { __index = real })
+    local ok, err = pcall(draw)
+    dom = real
     if not ok then error(err, 0) end
+    table.sort(cards)
+    return cards
+  end
+
+  test("a board has the tasks of its project only: the page it is written on, or the one given", function()
+    fake.pages["Projects/Website"] = "---\ntags: project\n---\n"
+    fake.pages["Projects/Garden"] = GARDEN
+    for name, links in pairs({ w = { "Projects/Website" }, g = { "Projects/Garden" }, none = {},
+                               both = { "Projects/Website", "Projects/Garden" } }) do
+      table.insert(fake.tasks, { tag = "task", ref = "Tasks/" .. name .. "@0", page = "Tasks/" .. name, pos = 0,
+        name = name, state = " ", links = links })
+    end
+    local function board(project)
+      return cardsOn(function() on("Projects/Website", "Emb", function() return tl.board(project) end) end)
+    end
+    eq(board(), { "Tasks/both", "Tasks/w" })
+    eq(board("Projects/Garden"), { "Tasks/both", "Tasks/g" })
   end)
 
   -- the project a Focus list written on `page` starts with: its filter bar's

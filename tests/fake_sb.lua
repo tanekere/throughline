@@ -33,6 +33,8 @@
 --               running it; everything else is a sink that accepts any
 --               field access or call
 --   clientStore get/set on fake.store
+--   event       listen() keeps the listener, dispatch() runs those of that
+--               name and returns what they return
 --   sync        performSpaceSync() only counts its calls in fake.syncs
 -- Everything else (dom, widget, event, command, ...) is the same sink.
 
@@ -288,7 +290,19 @@ function fake.install()
     set = function(key, value) fake.store[key] = value end,
   }
 
-  for _, name in ipairs({ "event", "command", "slashCommand", "taskState",
+  local listeners = {}
+  event = setmetatable({
+    listen = function(spec) table.insert(listeners, spec) end,
+    dispatch = function(name, data)
+      local out = {}
+      for _, l in ipairs(listeners) do
+        if l.name == name then table.insert(out, l.run({ name = name, data = data })) end
+      end
+      return out
+    end,
+  }, { __index = sink })
+
+  for _, name in ipairs({ "command", "slashCommand", "taskState",
                           "widget", "dom", "actionButton" }) do
     _G[name] = sink
   end
