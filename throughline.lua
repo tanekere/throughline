@@ -1650,6 +1650,67 @@ local function cardChips(t, now, subs)
   return chips
 end
 
+-- The board, the overview and Focus carry tabindex="-1", so a click on an empty
+-- part gives them the focus. Without it the editor takes the focus: its text
+-- cursor shows on top of the widget, and what is typed next goes into the
+-- page. tl.clicked is the widget that got the focus this way, or nil.
+local WIDGETS = ".tl-board, .tl-projects, .tl-focus"
+
+-- SilverBullet draws a widget again as a new element and nothing has the focus
+-- then: Tab, Enter and the like would change the page. Give it to the new one.
+function tl.refocus()
+  local was, doc = tl.clicked, js.window.document
+  if not was or was.isConnected or doc.activeElement ~= doc.body then return end
+  local all = doc.querySelectorAll("#sb-main ." .. was.classList.item(0))
+  for i = 0, all.length - 1 do
+    local new = all.item(i)
+    if new.getAttribute("data-project") == was.getAttribute("data-project")
+        and new.getAttribute("data-key") == was.getAttribute("data-key") then
+      new.focus(js.tojs({ preventScroll = true }))
+      tl.clicked = new
+      return
+    end
+  end
+end
+
+-- SilverBullet's shortcuts do nothing while something inside the editor has
+-- the focus, but they work while nothing has. So with the focus on a widget
+-- itself, key event `e` is sent once more, from the page body: a key with Ctrl,
+-- Cmd or Alt, Alt with left or right, a function key, and the key after one of
+-- those, for shortcuts like Ctrl+. n. Not the ones that edit the page at its
+-- text cursor, which is out of sight; ' and " do that in every combination.
+tl.pageEditKeys = { ctrl = "abcdhitvxyz ", ctrlshift = "ahsvxyz8*.>:", ctrlalt = "cm", alt = "" }
+function tl.passKey(e)
+  if not e.isTrusted or not e.target.matches or not e.target.matches(WIDGETS) then return end
+  local key, mod = string.lower(e.key), e.ctrlKey or e.metaKey
+  local second = tl.shortcutAt and clock() - tl.shortcutAt < 4 -- as long as SilverBullet waits
+  if string.len(key) > 1 then
+    if key == "control" or key == "shift" or key == "alt" or key == "meta" then return end
+    tl.shortcutAt = nil
+    if not (e.altKey and (key == "arrowleft" or key == "arrowright")) and not string.match(key, "^f%d+$") then return end
+  else
+    tl.shortcutAt = nil
+    if key == "'" or key == '"' then return end
+    if mod or e.altKey then
+      local edits = tl.pageEditKeys[(mod and "ctrl" or "") .. (e.altKey and "alt" or e.shiftKey and "shift" or "")]
+      -- the key by its place too, as SilverBullet does for other alphabets
+      local base = e.keyCode >= 48 and e.keyCode <= 90 and string.lower(string.char(e.keyCode)) or key
+      if string.find(edits, key, 1, true) or string.find(edits, base, 1, true) then return end
+    elseif not second then
+      return
+    end
+  end
+  local copy = js.new(js.window.KeyboardEvent, "keydown", js.tojs({
+    key = e.key, code = e.code, keyCode = e.keyCode, which = e.which, location = e.location, ["repeat"] = e["repeat"],
+    ctrlKey = e.ctrlKey, metaKey = e.metaKey, altKey = e.altKey, shiftKey = e.shiftKey,
+    bubbles = true, cancelable = true,
+  }))
+  if not js.window.document.body.dispatchEvent(copy) then
+    e.preventDefault()
+    tl.shortcutAt = clock()
+  end
+end
+
 -- The control last used in an open card, so that the card's next rebuild
 -- can give it keyboard focus back: { page, sel, at }.
 local function noteUsed(page, sel)
@@ -2315,7 +2376,7 @@ function tl.board(project)
   local board = dom.div {
     class = hideBacklog and "tl-board tl-hide-backlog" or "tl-board",
     ["data-project"] = project,
-    tabindex = "-1", -- clicks: see Shared widget chrome in the stylesheet
+    tabindex = "-1", -- see WIDGETS
     table.unpack(cols),
   }
   tl.recountUnlisted(board)
@@ -4532,6 +4593,8 @@ function tl.onLinkPress(e)
 end
 
 function tl.onLinkClick(e)
+  local a = js.window.document.activeElement
+  tl.clicked = a and a.matches(WIDGETS) and a or nil
   if tl.swallowClick then
     tl.swallowClick = false
     e.preventDefault()
@@ -4547,16 +4610,17 @@ function tl.onLinkClick(e)
     return
   end
   -- a click without a press first, e.g. from the keyboard
-  local a = projectionHit(e)
+  a = projectionHit(e)
   if not a then return end
   e.preventDefault()
   e.stopPropagation()
   tl.openTaskPopover(a.getAttribute("href"), a)
 end
 
--- Escape closes the panel, and gives focus back to what opened it from the
--- keyboard.
+-- Every key press comes here first. Escape closes the panel, and gives focus
+-- back to what opened it from the keyboard.
 function tl.onKeyDown(e)
+  tl.passKey(e)
   if e.key ~= "Escape" or not tl.popover or tl.picking then return end
   local back = tl.popoverAnchor
   tl.closePopover()
@@ -4586,6 +4650,7 @@ end
 -- changes add no elements, so they do not loop.
 function tl.onEditorChange()
   pcall(heights.hold) -- not in the next frame: this one would show the jump
+  pcall(tl.refocus)
   if tl.markQueued then return end
   tl.markQueued = true
   js.window.requestAnimationFrame(function()
