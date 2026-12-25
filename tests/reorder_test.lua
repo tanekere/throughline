@@ -140,7 +140,21 @@ return function(t)
     eq((move("## Tasks\n- [[Tasks/a]] waits\n  - n\n- [[Tasks/b]]\n", "Tasks/a", "a", nil, "Tasks/b")),
       "## Tasks\n- [[Tasks/b]]\n- [[Tasks/a]] waits\n  - n\n")
     eq((move("## Tasks\n- [[Tasks/a]] waits\n  - n\n\n## Later\n1. [[Tasks/b]]\n", "Tasks/a", "a", nil, "Tasks/b")),
-      "## Tasks\n- [[Tasks/a]] waits\n  - n\n\n## Later\n1. [[Tasks/b]]\n2. [[Tasks/a|a]]\n")
+      "## Tasks\n\n## Later\n1. [[Tasks/b]]\n2. [[Tasks/a|a]]\n   - [[Tasks/a]] waits\n     - n\n")
+    -- and back: its text comes along
+    eq((move("## Tasks\n- [[Tasks/c]]\n\n## Later\n- [[Tasks/b]]\n- [[Tasks/a|a]]\n  - [[Tasks/a]] waits\n", "Tasks/a", "a", "Tasks/c")),
+      "## Tasks\n- [[Tasks/a|a]]\n  - [[Tasks/a]] waits\n- [[Tasks/c]]\n\n## Later\n- [[Tasks/b]]\n")
+  end)
+
+  test("a numbered item stays one when the 1. above it goes, or it comes first", function()
+    local N = "- [[Tasks/a]]\n  - [[Tasks/b]]\n    1. [[Tasks/c]]\n    2. [[Tasks/d]]\n"
+    eq((move(N, "Tasks/c", "c", "Tasks/b")), "- [[Tasks/a]]\n  - [[Tasks/c]]\n  - [[Tasks/b]]\n    1. [[Tasks/d]]\n")
+    eq((move(N, "Tasks/d", "d", "Tasks/c")), "- [[Tasks/a]]\n  - [[Tasks/b]]\n    1. [[Tasks/d]]\n    1. [[Tasks/c]]\n")
+    eq((move("text\n1. [[Tasks/a]]\n2. [[Tasks/b]]\n3. [[Tasks/c]]\n", "Tasks/a", "a", nil, "Tasks/b")),
+      "text\n1. [[Tasks/b]]\n1. [[Tasks/a]]\n3. [[Tasks/c]]\n")
+    -- not under a heading, a blank line or in a longer list
+    eq((move("# T\n1. [[Tasks/a]]\n2. [[Tasks/b]]\n   - n\n3. [[Tasks/c]]\n", "Tasks/a", "a", nil, "Tasks/c")),
+      "# T\n2. [[Tasks/b]]\n   - n\n3. [[Tasks/c]]\n1. [[Tasks/a]]\n")
   end)
 
   test("of two lines with only the link the first one is the card's, and moves", function()
@@ -161,29 +175,45 @@ return function(t)
     local seed = 11
     local function rnd(n) seed = (seed * 16807) % 2147483647; return seed % n + 1 end
     local NAMES = { "a", "b", "c", "d", "e", "f", "g", "h" }
-    -- each card's line, how often each line is there, and the notes and updates
+    -- each card's line, how often each line is there, the notes and updates, and
+    -- how many numbered lines are text of the item above them
     local function read(text)
-      local at, more, all, kept, n, part, noted = {}, {}, {}, {}, 0, "", false
+      local at, plain, more, all, kept, n, part, noted = {}, {}, {}, {}, {}, 0, "", false
+      local open, blank, joined = {}, true, 0
       for l in string.gmatch(text, "([^\n]*)\n") do
         n = n + 1
         part = string.match(l, "^## (.*)$") or part
         if string.find(part, "^Notes") or part == "Updates" then
           kept[part] = (kept[part] or "") .. l .. "\n"
         else
+          local ind, num = string.match(l, "^( *)(%d+)%. ")
+          if num and num ~= "1" and not blank then
+            local inList = false
+            for _, o in ipairs(open) do inList = inList or o.num end
+            if not inList then joined = joined + 1 end
+          end
+          ind = ind or string.match(l, "^( *)[-*] ")
+          if ind then
+            while #open > 0 and open[#open].ind >= #ind do table.remove(open) end
+            table.insert(open, { ind = #ind, num = num ~= nil })
+          elseif string.find(l, "^%S") then open = {} end
+          blank = l == "" or string.find(l, "^#") ~= nil
           local bare = string.gsub(string.gsub(l, "^%s*[-*] ", ""), "^%s*%d+%. ", "")
           all[bare] = (all[bare] or 0) + 1
           local p, rest = string.match(bare, "^%[%[Tasks/(%w)|%w%]%](.*)$")
           -- what is under a note is the note's
           if not string.find(l, "^ ") then noted = p and rest ~= "" and part ~= "Tasks" end
           if noted then p = nil end
-          if p and rest == "" then at[p] = at[p] or n
+          if p and rest == "" and part ~= "Tasks" then plain[p] = plain[p] or n
+          elseif p and rest == "" then at[p] = at[p] or n
           elseif p and part == "Tasks" then more[p] = more[p] or n end
         end
       end
       for p, i in pairs(more) do at[p] = at[p] or i end
+      for p, i in pairs(plain) do at[p] = at[p] or i end
       -- a new "## Tasks" at the end has a blank line above it
       for k, v in pairs(kept) do kept[k] = string.gsub(v, "\n+$", "") end
-      return at, all, kept
+      return at, all, kept, joined
     end
     local function column(col, key, at)
       local out = {}
@@ -195,7 +225,7 @@ return function(t)
       return out
     end
     for run = 1, 1500 do
-      local col, free, out, notes, holds = {}, {}, { "text", "" }, 0, {}
+      local col, free, out, notes, holds, twice = {}, {}, { "text", "" }, 0, {}, {}
       local function add(l) table.insert(out, l) end
       local function name() return NAMES[rnd(#NAMES)] end
       local function link(n) return "[[Tasks/" .. n .. "|" .. n .. "]]" end
@@ -215,14 +245,23 @@ return function(t)
       for list = 1, rnd(3) do
         add("## " .. ({ headed and "Tasks" or "Now", "Later", "Some day" })[list])
         add("")
-        local mark = ({ "- ", "* ", "1. " })[rnd(3)]
-        for _ = 1, rnd(4) - 1 do
+        local kind = rnd(3)
+        for i = 1, rnd(4) - 1 do
+          local mark = ({ "- ", "* ", i .. ". " })[kind]
           local n = table.remove(free)
           if n then
             add(mark .. link(n) .. (rnd(4) == 1 and " asked" or ""))
             if rnd(3) == 1 then add("   - note on " .. n) end
-            local under = rnd(4) == 1 and table.remove(free)
-            if under then add("   - " .. link(under)); holds[n] = true end
+            local sub, k = rnd(2) == 1, 0
+            for _ = 1, rnd(3) - 1 do
+              local under = rnd(2) == 1 and table.remove(free)
+              if under then k = k + 1; add("   " .. (sub and k .. ". " or "- ") .. link(under)); holds[n] = true end
+            end
+          end
+          -- one more line for a card that has one
+          if rnd(6) == 1 then
+            local again = name()
+            add(mark .. link(again) .. (rnd(2) == 1 and " again" or "")); twice[again] = true
           end
         end
         add("")
@@ -230,9 +269,12 @@ return function(t)
       end
       for _, l in ipairs({ "## Updates", "### 2026-12-20 [health: on-track]", "```", "# run", "```", "- [[Tasks/a|a]] is done" }) do add(l) end
       local text = table.concat(out, "\n") .. "\n"
-      local at, was, kept = read(text)
+      local at, was, kept, joined = read(text)
       local moved, key = name(), rnd(3)
-      while holds[moved] do moved = name() end -- it would take the cards under it along
+      -- it would take the cards under it along, or leave a line that comes first
+      for _ = 1, 50 do if holds[moved] or twice[moved] then moved = name() end end
+      if holds[moved] or twice[moved] then moved = nil end
+      if moved then
       local want = {}
       for k = 1, 3 do
         want[k] = {}
@@ -246,7 +288,8 @@ return function(t)
       table.insert(want[key], place, moved)
       local now = move(text, page(moved), moved, before, after, cards(table.unpack(above)))
       col[moved] = key
-      local at2, is, kept2 = read(now)
+      local at2, is, kept2, joined2 = read(now)
+      eq({ run, joined2 }, { run, joined }, text .. "=>\n" .. now)
       local got = {}
       for k = 1, 3 do got[k] = column(col, k, at2) end
       eq({ run, got }, { run, want }, text .. "=>\n" .. now)
@@ -255,6 +298,7 @@ return function(t)
         if l ~= "" and (is[l] or 0) < c then eq({ run, l, is[l] }, { run, l, c }) end
       end
       eq({ run, kept2 }, { run, kept })
+      end
     end
   end)
 

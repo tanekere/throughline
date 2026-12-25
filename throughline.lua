@@ -19,7 +19,7 @@
 --   Background tick   work that runs once a second
 --   Task commands     make, promote and delete task pages; /task
 --
--- Two facts shape most of the code:
+-- Three facts shape most of the code:
 --
 -- * Widgets are plain HTML. SilverBullet rebuilds one whenever data it read
 --   changes, about half a second after a write, Throughline's own included.
@@ -33,6 +33,10 @@
 --   that the line it is about to change is the one it expects (for task
 --   states, SilverBullet's object.update makes that check), and states
 --   Throughline just wrote are remembered until the index shows them.
+-- * In Space Lua, `date = f()` with no value from f leaves the local `date` as if
+--   it were not declared: the name then reads an outer local or a global, here the
+--   table `date`. The same for each name that gets no value in `a, date = f()`.
+--   `local date = f()`, a parameter and `date = nil` do give nil.
 --
 -- Everything public hangs off the global `throughline` table (`tl` here), so
 -- that widget directives and event handlers can reach it.
@@ -2302,21 +2306,26 @@ local function projectionOn(line)
 end
 
 -- Whether the list item at line `at` of `ls` holds only the link it starts with:
--- links to projects and attributes may follow, other text makes it a note.
+-- links to projects, attributes, an $anchor, a comment and a full stop may
+-- follow, other text makes it a note. So does an indented line that its text goes
+-- on over, not one at the margin: a paragraph, or a widget, without a blank line.
 function tl.onlyLink(ls, at)
   local s = string.sub(ls[at], #itemMark(ls[at]) + 1)
   -- the lines its text goes on over
   local i, numbered = at + 1, inNumbered(ls, at)
-  while ls[i] and not startsBlock(ls[i], numbered) do s, i = s .. " " .. ls[i], i + 1 end
+  while ls[i] and indentOf(ls[i]) > indentOf(ls[at]) and not startsBlock(ls[i], numbered) do
+    s, i = s .. " " .. ls[i], i + 1
+  end
   -- the title can have single brackets in it
   local link = string.match(s, "^%[%[[^%]]*%]%]") or string.match(s, "^%[%[[^%]|]+|.-%]%]")
   if not link then return false end
   s = string.sub(s, #link + 1)
   if s == "" then return true end -- most of them
-  s = string.gsub(withoutAttrs(s), "%[%[([^%]|]+)[^%]]*%]%]", function(p)
+  s = string.gsub(withoutAttrs(string.gsub(s, "<!%-%-.-%-%->", "")), "%[%[([^%]|]+)[^%]]*%]%]", function(p)
     return startsWith(p, tl.projectFolder()) and "" or "x"
   end)
-  return not string.find(s, "%S")
+  s = string.gsub(s, "%s%$[%a_][%w_-]*", "")
+  return string.find(s, "^%s*%.?%s*$") ~= nil
 end
 
 -- The headings among the lines `ls`: line number -> level. A "# comment" in a
@@ -2396,20 +2405,22 @@ function tl.updateLines(ls)
 end
 
 -- The task pages in the project page's lists, each with the line that gives its
--- card a place: the first item with only its link, in any list, else the first
--- one with more text under the Tasks heading. Elsewhere an item with more text,
+-- card a place: under the Tasks heading the first item with only its link, else
+-- the first one with more text; else, in any other list, the first item with only
+-- its link. Elsewhere an item with more text,
 -- `- [[Tasks/x]] waits for Bob`, is a note, with all that is nested under it: it
 -- lists nothing, and nothing moves it or is added next to it.
 local function listedOn(ls)
-  local out, noted = {}, {}
+  local out, noted, others = {}, {}, {}
   local updates, head, stop = tl.updateLines(ls)
   local i = 1
   while i <= #ls do
     local p = projectionOn(ls[i])
     if p and not updates[i] then
+      local tasks = head and i > head and i <= stop
       if tl.onlyLink(ls, i) then
-        out[p] = out[p] or i
-      elseif head and i > head and i <= stop then
+        if tasks then out[p] = out[p] or i else others[p] = others[p] or i end
+      elseif tasks then
         noted[p] = noted[p] or i
       else
         i = itemEnd(ls, i)
@@ -2418,6 +2429,7 @@ local function listedOn(ls)
     i = i + 1
   end
   for p, at in pairs(noted) do out[p] = out[p] or at end
+  for p, at in pairs(others) do out[p] = out[p] or at end
   return out
 end
 
@@ -2499,6 +2511,20 @@ local function appendToList(ls, item)
   for j, l in ipairs(item) do table.insert(ls, at + j, l) end
 end
 
+-- Right under text only the number 1 starts a list item. Where the one at line
+-- `at` of `ls`, new there or with its neighbour gone, would become part of the
+-- text above it, it gets that number.
+function tl.keepItem(ls, at)
+  local above = ls[at - 1]
+  if not above or not string.find(above, "%S") or not isNumbered(ls[at] or "") then return end
+  if not itemMark(above) and startsBlock(above, true) then return end
+  local k = at - 1
+  while k > 1 and not itemMark(ls[k]) and string.find(ls[k - 1], "%S") do k = k - 1 end
+  if not (itemMark(ls[k]) and inNumbered(ls, k)) then
+    ls[at] = string.gsub(ls[at], "%d+", "1", 1)
+  end
+end
+
 -- Put list item `item`, its lines, into `ls` next to the item at line `beside`:
 -- `below` all that is nested under it, or right above it. It takes that one's
 -- indentation and kind of marker.
@@ -2510,6 +2536,7 @@ function tl.placeBeside(ls, item, beside, below)
   end
   tl.matchMarker(item, ls[beside], below)
   for j, l in ipairs(item) do table.insert(ls, at + j - 1, l) end
+  tl.keepItem(ls, at)
 end
 
 -- Move a projection in the project page's list, with everything nested under
@@ -2550,16 +2577,21 @@ function tl.reorder(project, page, alias, beforePage, afterPage, above)
       if before or after then tl.placeBeside(ls, item, before or after, not before) else appendToList(ls, item) end
       return
     end
-    -- an item with more text gives no place outside the Tasks part: it stays, and
-    -- the card gets a line of its own there
+    -- an item with more text gives no place outside the Tasks part: there it goes
+    -- under a new line with only the link
     local _, head, stop = tl.updateLines(ls)
     local to = find(beforePage) or find(afterPage)
-    if to and not (head and to > head and to <= stop) and not tl.onlyLink(ls, at) then
-      tl.placeBeside(ls, { "- " .. tl.linkTo(page, alias or page) }, to, not find(beforePage))
-      return
+    local under = to and not (head and to > head and to <= stop) and not tl.onlyLink(ls, at)
+    local item, from = {}, indentOf(ls[at])
+    for _ = at, itemEnd(ls, at) do
+      local l = table.remove(ls, at)
+      table.insert(item, under and string.find(l, "%S") and "  " .. outdent(l, from) or l)
     end
-    local item = {}
-    for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
+    if under then
+      item[1] = string.gsub(item[1], "^  %d+", "  1")
+      table.insert(item, 1, "- " .. tl.linkTo(page, alias or page))
+    end
+    tl.keepItem(ls, at)
     local before, after = find(beforePage), find(afterPage)
     -- the neighbours are nested under the item itself, or not listed: leave it
     if not before and not after then return false end
@@ -3022,6 +3054,7 @@ function tl.updateOn(line)
     if a.key == "health" then health = normHealth(unquote(a.value)) end
   end
   if health ~= "" then return date, health end
+  return nil
 end
 
 -- `### 2026-10-19 [health: at-risk]` headings and the text under each, newest
@@ -3032,8 +3065,7 @@ function tl.updatesOf(text)
   local ls = splitLines(text)
   local heads = tl.headingsIn(ls)
   for i, line in ipairs(ls) do
-    local date, health
-    if heads[i] then date, health = tl.updateOn(line) end
+    local date, health = tl.updateOn(heads[i] and line or "")
     if date then
       cur = { date = date, health = health, lines = {}, pos = #ups }
       table.insert(ups, cur)

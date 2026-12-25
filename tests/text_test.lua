@@ -8,6 +8,29 @@ return function(t)
     eq(tl.plainText(nil), "")
   end)
 
+  -- Space Lua: a local that is assigned no value reads the global of its name
+  -- (the head of throughline.lua). Plain Lua gives nil, so look at the source.
+  test("no local named as a Space Lua global is assigned after its declaration", function()
+    local GLOBALS = {}
+    for w in string.gmatch("asset client command config date dom each editor embed error event http icon identity index jq js language load lua "
+      .. "markdown math mq net next object os print query schema search select service share shell some space string sync syntax system "
+      .. "table tag tags template templates theme type view widget widgets yaml", "%w+") do GLOBALS[w] = true end
+    local n = 0
+    for line in io.lines(string.match(arg[0], "^(.*)[/\\]") .. "/../throughline.lua") do
+      n = n + 1
+      -- statements, not `local a = 1`, a table's fields nor comments
+      for before, names, after in string.gmatch(" " .. line, "([%w_]*[%s;]+)(%a[%w_]*[%w_, ]*) = ([^=].*)") do
+        local field = string.find(after, ",%s*$") and not string.find(names, ",") or string.find(line, "[{(].*" .. names .. " = ")
+        if not field and not string.find(before .. names, "local ", 1, true) and not string.find(line, "^%s*%-%-") then
+          for name in string.gmatch(names, "[%w_]+") do
+            if GLOBALS[name] then error("line " .. n .. ": " .. line, 0) end
+          end
+        end
+      end
+    end
+    eq(n > 5000, true)
+  end)
+
   test("plainText drops attributes and bare links", function()
     eq(tl.plainText("Fix bug [due: 2026-12-01] [[Projects/Website]]"), "Fix bug")
     eq(tl.plainText("Wait [blockedBy: [[Tasks/x|X]]] for it"), "Wait for it")
