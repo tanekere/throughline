@@ -73,7 +73,6 @@ Use `edit` for the rest:
 | `- [ ] Fix the footer` on the project page | a task page, with `newTask` |
 | `- [ ] [[Tasks/fix-the-footer]]` | a projection, without `[ ]` |
 | a second top-level task on a task page | a subtask, or a page of its own |
-| the tag `task` on a page, paragraph or plain item | any other tag: `task` breaks the lists |
 | `type: project` | `tags: project` |
 | `status: in progress` on a project | a `status` from the settings |
 
