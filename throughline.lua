@@ -737,7 +737,10 @@ local function changed(msg, undo, undone)
   tl.lastUndo = entry
   editor.flashNotification(msg, "info", {
     timeout = UNDO_MS,
-    actions = { { name = "Undo", run = function() entry.run() end } },
+    actions = { { name = "Undo", run = function()
+      tl.focusBackSoon()
+      entry.run()
+    end } },
   })
 end
 
@@ -1477,7 +1480,11 @@ local function attrForm(page, attrs, subs, onChange)
       value = attrs[key] or "",
       onkeydown = function(e)
         if e.key == "Enter" then return commit() end
-        if e.key ~= "Tab" then typing = true end
+        -- a digit, of any script, or what empties or steps a part of the date
+        local digit = string.len(e.key) == 1 and (string.find(e.key, "%d") or string.byte(e.key) > 127)
+        if e.ctrlKey or e.metaKey or e.altKey or not (digit
+            or contains({ "Backspace", "Delete", "ArrowUp", "ArrowDown", "Unidentified", "Process" }, e.key)) then return end
+        typing = true
         tl.typingDate = input
       end,
       -- a date picked from the calendar is whole
@@ -1798,6 +1805,20 @@ local function restoreFocus(el, page)
   if b then b.focus(js.tojs({ preventScroll = true })) end
 end
 
+-- Note the control of an open card that has the focus. False when none has.
+function tl.noteFocused()
+  local a = js.window.document.activeElement
+  local card = a and a.closest(".tl-card")
+  local all = card and card.querySelectorAll(tl.cardControls)
+  for i = 0, card and all.length - 1 or -1 do
+    if all.item(i) == a then
+      noteUsed(card.getAttribute("data-page"), i)
+      return true
+    end
+  end
+  return false
+end
+
 -- Called when a board of `project` is about to be drawn again: wait while a
 -- date is being typed in it, as the new board would have the field without
 -- what was typed. The control that has the focus then gets it back.
@@ -1807,13 +1828,7 @@ function tl.beforeRedraw(project)
     return board and board.getAttribute("data-project") == project
   end
   while onBoard(tl.typingDate) do pause(100) end
-  local a = js.window.document.activeElement
-  if not onBoard(a) then return end
-  local card = a.closest(".tl-card")
-  local all = card and card.querySelectorAll(tl.cardControls)
-  for i = 0, card and all.length - 1 or -1 do
-    if all.item(i) == a then noteUsed(card.getAttribute("data-page"), i) end
-  end
+  if onBoard(js.window.document.activeElement) then tl.noteFocused() end
 end
 
 -- A board card for source task `t`, with its subtasks `subs`. Open, it shows
@@ -1849,7 +1864,8 @@ local function card(t, now, subs)
       end))
       -- after a date or progress change, redraw the card's chips in place
       slot.appendChild(attrForm(page, tl.taskAttrs(page), subs, function(key)
-        noteUsed(page, ".tl-attrs " .. attrSelector("data-key", key))
+        -- the next control may have the focus by now
+        if not tl.noteFocused() then noteUsed(page, ".tl-attrs " .. attrSelector("data-key", key)) end
         tl.refreshCard(page)
         tl.refreshStates()
       end))
@@ -1859,12 +1875,16 @@ local function card(t, now, subs)
     onmousedown = function(e)
       e.currentTarget.draggable = not e.target.closest(".tl-card-body")
     end,
+    -- what else can be dragged, selected text or a link, stays where it is
     ondragstart = function(e)
+      if e.target ~= e.currentTarget then return e.preventDefault() end
+      tl.dragged = page
       e.dataTransfer.setData("text/plain", page)
-      e.target.classList.add("tl-dragging")
+      e.currentTarget.classList.add("tl-dragging")
     end,
     ondragend = function(e)
-      e.target.classList.remove("tl-dragging")
+      tl.dragged = nil
+      e.currentTarget.classList.remove("tl-dragging")
       tl.clearMarker()
     end,
     dom.summary {
@@ -1879,7 +1899,11 @@ local function card(t, now, subs)
       dom.div {
         class = "tl-actions",
         dom.button { class = "tl-button", onclick = function() editor.navigate(page) end, "View full task" },
-        dom.button { class = "tl-button tl-delete", onclick = function() tl.deleteTaskPage(page) end, "Delete" },
+        dom.button { class = "tl-button tl-delete", onclick = function(e)
+          tl.popoverBack, tl.popoverWidget = e.target.closest("button"), e.target.closest(WIDGETS)
+          tl.deleteTaskPage(page)
+          tl.focusBackSoon()
+        end, "Delete" },
       },
     },
   }
@@ -2366,16 +2390,23 @@ local function column(title, columnKey, cards, project, opts)
   return dom.div {
     class = closed and "tl-col tl-col-closed" or "tl-col",
     ["data-col"] = columnKey,
+    -- Only a card dragged in this window (tl.dragged) lands here. Refusing the
+    -- rest also keeps the browser from opening a file let go over the board.
     ondragover = function(e)
       e.preventDefault()
+      if not tl.dragged then
+        e.dataTransfer.dropEffect = "none"
+        return
+      end
       local l = e.currentTarget.querySelector(".tl-cards")
       -- a folded Done column shows no line; the card lands at its end
       if l and l.offsetParent then tl.placeMarker(l, e.clientY) end
     end,
     ondrop = function(e)
       e.preventDefault()
-      local page = e.dataTransfer.getData("text/plain")
-      if not page or page == "" then tl.clearMarker(); return end
+      local page = tl.dragged
+      tl.dragged = nil
+      if not page or e.dataTransfer.getData("text/plain") ~= page then tl.clearMarker(); return end
       tl.dropCard(page, columnKey, project, e.currentTarget)
     end,
     dom.div {
@@ -2473,6 +2504,7 @@ function tl.board(project)
     table.unpack(cols),
   }
   tl.recountUnlisted(board)
+  tl.beforeRedraw(project) -- typing can have begun meanwhile
   -- a block widget: SilverBullet keeps its height while the page loads, and
   -- puts no empty text lines round it as it does round an inline one
   return widget.htmlBlock(board)
@@ -4585,25 +4617,52 @@ end
 -- <body>, outside the editor, placed under the link. Every change writes at
 -- once; Escape, Done, scrolling or a click outside closes it. It has the focus
 -- while it is open, so that keys are for it and not for the page.
--- With `back`, the focus goes back to where it was before the panel, or to the
--- widget that was in when it was drawn again since. Not to an Edit task button
--- pressed with the mouse: Ctrl+Z, for what was changed on the open page, does
--- nothing on a button.
+-- The focus goes back at once with `back`; else a click or a window that opens
+-- may take it, and it goes back when that did not happen.
 function tl.closePopover(back)
   if tl.popover then
     tl.popover.remove()
     tl.popover = nil
     tl.popoverPage = nil
-    local to = back and tl.popoverBack
-    if to and not to.isConnected then
-      to = to.closest(".tl-taskbar") and js.window.document.querySelector(".tl-taskbar button") or tl.popoverWidget
-      if to and not to.isConnected then
-        tl.clicked = to
-        tl.refocus()
-      end
-    end
-    if to and to.isConnected then to.focus(js.tojs({ preventScroll = true })) end
+    if back then tl.focusBack() else tl.focusBackSoon(0) end
   end
+end
+
+-- after a window or a notification that is closing has gone
+function tl.focusBackSoon(ms)
+  js.window.setTimeout(function() tl.focusBack() end, ms or 100)
+end
+
+-- With the focus nowhere, Backspace, Enter, Tab and the like change the page at
+-- a text cursor that does not show. So once a panel has closed, and later when
+-- what had the focus since is gone (tl.onEditorChange), it goes to where it was
+-- before the panel (tl.popoverBack), to what was drawn in its place, or to the
+-- editor, which shows its cursor. A press of the mouse on the page ends
+-- that; one in a window or a notification does not, as those go away.
+-- The editor's scroller, which a click beside the text can give the focus, is
+-- nowhere too.
+function tl.focusBack()
+  local to, doc = tl.popoverBack, js.window.document
+  if not to or tl.popover or not doc.activeElement.matches("body, .cm-scroller") then return end
+  if not to.isConnected and to.closest(".tl-taskbar") then to = doc.querySelector(".tl-taskbar button") end
+  if not to or not to.isConnected or to == doc.body then
+    to = tl.popoverWidget
+    if to and not to.isConnected then
+      tl.clicked = to
+      tl.refocus()
+      if tl.clicked.isConnected then
+        tl.popoverWidget = tl.clicked
+        return
+      end
+      to = nil
+    end
+  end
+  if not to then
+    -- the editor's focus opens the keyboard of a touch screen, which has no such keys
+    if js.window.matchMedia("(pointer: coarse)").matches then return end
+    to = js.window.client.editorView.contentDOM
+  end
+  to.focus(js.tojs({ preventScroll = true }))
 end
 
 -- Open the panel for task page `page` next to element `anchor`. With
@@ -4640,7 +4699,7 @@ function tl.openTaskPopover(page, anchor, keyboard)
       class = "tl-pop-foot",
       dom.button {
         class = "tl-button tl-ghost tl-delete",
-        onclick = function() tl.closePopover(); tl.deleteTaskPage(page) end,
+        onclick = function() tl.closePopover(); tl.deleteTaskPage(page); tl.focusBackSoon() end,
         "Delete task page",
       },
       dom.span { class = "tl-spacer" },
@@ -4662,9 +4721,8 @@ function tl.openTaskPopover(page, anchor, keyboard)
   pop.style.visibility = ""
   tl.popover = pop
   tl.popoverPage = page
-  tl.popoverBack = keyboard and anchor or w.document.activeElement
-  if not keyboard and tl.popoverBack.closest(".tl-taskbar") then tl.popoverBack = w.document.body end
-  tl.popoverWidget = tl.popoverBack.closest(WIDGETS)
+  tl.popoverBack = (keyboard or anchor.closest(".tl-taskbar")) and anchor or w.document.activeElement
+  tl.popoverWidget = tl.popoverBack.closest(WIDGETS) or anchor.closest(WIDGETS)
   local to = keyboard and (pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")) or pop
   to.focus(js.tojs({ preventScroll = true }))
 end
@@ -4696,6 +4754,7 @@ end
 -- outside an open popover closes it.
 function tl.onLinkPress(e)
   tl.swallowClick = false
+  if not tl.popover and e.target.closest and e.target.closest("#sb-main") then tl.popoverBack = nil end
   if tl.popover and not tl.picking and not (e.target.closest and e.target.closest(".tl-pop")) then tl.closePopover() end
   local a = e.button == 0 and projectionHit(e)
   if not a then return end
@@ -4765,6 +4824,7 @@ end
 function tl.onEditorChange()
   pcall(heights.hold) -- not in the next frame: this one would show the jump
   pcall(tl.refocus)
+  pcall(tl.focusBack)
   if tl.markQueued then return end
   tl.markQueued = true
   js.window.requestAnimationFrame(function()
@@ -4857,6 +4917,7 @@ event.listen {
   name = "editor:pageLoaded",
   run = function()
     tl.closePopover()
+    tl.popoverBack = nil
     pcall(tl.markLinks)
   end,
 }
