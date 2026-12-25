@@ -66,7 +66,8 @@ return function(t)
     page("Tasks/p", " ")
     -- as the index has them: a link is a list in a list, which SilverBullet
     -- writes as {{Tasks/p}}; plain Lua cannot write the inner one
-    local forms = { { "{Tasks/p}" }, { "{Tasks/p|The p}" }, "[[Tasks/p]]", "[[Tasks/p|P]]", "Tasks/p", { "[[Tasks/p]]", "Tasks/z" } }
+    local forms = { { "{Tasks/p}" }, { "{Tasks/p|The p}" }, "[[Tasks/p]]", "[[Tasks/p|P]]", "Tasks/p", { "[[Tasks/p]]", "Tasks/z" },
+      { "{Tasks/p#Notes}" }, "[[Tasks/p#Notes|n]]" }
     for i, v in ipairs(forms) do page("Tasks/f" .. i, "x", nil, v) end
     for i, v in ipairs({ 5, true, false, "", "next week", {}, { a = 1 }, "[[Tasks/gone]]", "[[Projects/P]]" }) do
       page("Tasks/o" .. i, " ", nil, v)
@@ -94,6 +95,28 @@ return function(t)
     page("Tasks/p", " ", { { name = "[[Tasks/c|c]]", state = " " }, { name = "ask about [[Tasks/c]]", state = " " }, { name = "[[Tasks/z]]", state = " " } })
     page("Tasks/c", "x", nil, "[[Tasks/p]]")
     eq({ count("Tasks/p"), progress("Tasks/p") }, { 3, 33 })
+  end)
+
+  test("also with a link to its project, but not with other text", function()
+    page("Tasks/p", " ", { { name = "[[Tasks/c|c]] [[Projects/P]]", state = " " }, { name = "[[Tasks/c|c]] again", state = " " } })
+    page("Tasks/c", "x", nil, "[[Tasks/p]]")
+    eq({ count("Tasks/p"), progress("Tasks/p") }, { 2, 50 })
+  end)
+
+  test("partOf is asked for in a listener, so a board does not wait on every page", function()
+    page("Tasks/p", " ")
+    page("Tasks/c", "x", nil, "[[Tasks/p]]")
+    local dispatch, asked = event.dispatch, 0
+    event.dispatch = function(name, data)
+      if name == "throughline:partOf" then asked = asked + 1 end
+      return dispatch(name, data)
+    end
+    local got = progress("Tasks/p")
+    -- and without an answer it asks itself
+    event.dispatch = function() return {} end
+    local direct = progress("Tasks/p")
+    event.dispatch = dispatch
+    eq({ asked, got, direct }, { 1, 100, 100 })
   end)
 
   test("a page being deleted does not count, and a state just written does", function()

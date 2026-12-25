@@ -1906,6 +1906,28 @@ local function projectOf(t)
   end
 end
 
+-- the page a `partOf` names, also when it links a heading there
+function tl.parentIn(v)
+  local page = linkTarget(v)
+  return page and (string.gsub(page, "#.*$", ""))
+end
+
+-- The pages with a `partOf` of their own, page -> the page it names.
+--
+-- A widget is drawn again when something it asked the index for changes, and
+-- asking for pages would be every save of any page. What an event's listener
+-- asks for does not count, so subtasksByPage asks through one. The board misses
+-- nothing: a save that changes a task page's partOf, or a page that goes,
+-- changes the index of tasks too.
+function tl.partOf()
+  local out = {}
+  for _, p in ipairs(query[[from index.pages() where _.partOf]]) do
+    out[p.name] = tl.parentIn(p.partOf)
+  end
+  return out
+end
+event.listen { name = "throughline:partOf", run = function() return tl.partOf() end }
+
 -- Subtasks come from the index, not from the page text: markdown rendered in a
 -- widget is attributed to the page it is shown on, so a checkbox drawn from raw
 -- text would write into the project page instead of the task page.
@@ -1925,10 +1947,9 @@ local function subtasksByPage(sources)
     table.sort(list, function(a, b) return a.pos < b.pos end)
   end
   -- partOf is on a line of its own, which makes it the page's, or on the task's
-  local partOf, promoted = {}, {}
-  for _, p in ipairs(query[[from index.pages() where _.partOf]]) do partOf[p.name] = linkTarget(p.partOf) end
+  local partOf, promoted = event.dispatch("throughline:partOf")[1] or tl.partOf(), {}
   for _, t in ipairs(sources or tl.sources(nil)) do
-    local parent = linkTarget(t.partOf) or partOf[t.page]
+    local parent = tl.parentIn(t.partOf) or partOf[t.page]
     if parent then
       promoted[parent] = promoted[parent] or {}
       table.insert(promoted[parent], t)
@@ -1949,11 +1970,13 @@ local function subtasksByPage(sources)
   for page in pairs(promoted) do
     local list, seen = {}, {}
     collect(page, list, seen)
-    -- "- [ ] [[Tasks/x]]" beside the page Tasks/x is the same subtask twice
+    -- "- [ ] [[Tasks/x]]", also with a link to its project, beside the page
+    -- Tasks/x is the same subtask twice
     all[page] = {}
     for _, s in ipairs(list) do
-      local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|]+)[^%]]*%]%]%s*$")
-      if not (link and seen[link]) then table.insert(all[page], s) end
+      local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|]+)")
+      local rest = link and seen[link] and string.gsub(s.name, "%[%[[^%]]*%]%]", "")
+      if not rest or string.find(rest, "%S") then table.insert(all[page], s) end
     end
   end
   for page, list in pairs(all) do by[page] = list end
