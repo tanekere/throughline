@@ -59,9 +59,8 @@ return function(t)
     eq(tl.taskAttrs("Tasks/a"), { due = "[[1], [2, [3]]]", blockedBy = "Tasks/b", scheduled = "2026-12-31" })
   end)
 
-  test("minutesOf: 0 for a time that is not finite or cannot be read", function()
-    eq({ fn.minutesOf("1e400"), fn.minutesOf(1 / 0), fn.minutesOf(string.rep("9", 400) .. "h"), fn.minutesOf("soon"), fn.minutesOf(true) },
-      { 0, 0, 0, 0, 0 })
+  test("minutesOf: nil for a time that is not finite or cannot be read", function()
+    for _, v in ipairs({ "1e400", 1 / 0, string.rep("9", 400) .. "h", "soon", true }) do eq(fn.minutesOf(v), nil) end
     eq({ fn.minutesOf("2h30m"), fn.minutesOf(1.5) }, { 150, 90 })
   end)
 
@@ -288,5 +287,27 @@ return function(t)
   test("option: text for any value, nil for none", function()
     eq({ tl.option(5), tl.option(true), tl.option(" ") }, { "5", "true", " " })
     eq(tl.option(false) == nil and tl.option("") == nil and tl.option(nil) == nil, true)
+  end)
+
+  test("a mistake in the settings is said again when it is made again, not when it moves", function()
+    local list = { { state = " " }, { label = "none" }, { state = "A", category = "actve" } }
+    fake.config["throughline.states"] = list
+    local function said() local n = #fake.notes; tl.states(); tl.states(); return #fake.notes - n end
+    eq(said(), 2)
+    table.insert(list, 1, { state = "B" })
+    eq(said(), 0)
+    local bad = table.remove(list, 3)
+    list[3].category = "active"
+    eq(said(), 0)
+    table.insert(list, bad)
+    list[3].category = "actve"
+    eq(said(), 2)
+    table.insert(list, { label = "none too" })
+    eq(said(), 1)
+    eq(fake.notes[#fake.notes].msg, "throughline.states: entry 5 has no state")
+    fake.config["throughline.states"] = 5
+    eq(said(), 1)
+    fake.config["throughline.states"] = list
+    eq(said(), 3)
   end)
 end

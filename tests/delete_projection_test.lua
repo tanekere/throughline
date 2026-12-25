@@ -81,7 +81,7 @@ return function(t)
     fake.pages["Tasks/c"] = "- [ ] the task\nnew\n"
     fake.timers[#fake.timers].fn()
     eq(fake.deleted, {})
-    eq(fake.notes[#fake.notes].msg, '"c" kept: it changed since its delete')
+    eq(fake.notes[#fake.notes].msg, '"the task" kept: it changed since its delete')
     delete("Tasks/c", "- [[Tasks/c]]\n")
     fake.pages["Notes/n"] = "- [[Tasks/c]]\n"
     fake.timers[#fake.timers].fn()
@@ -98,5 +98,15 @@ return function(t)
     eq(fake.pages["Projects/P"], "## Tasks\n\n- [[Tasks/one|one]]\n- [[Tasks/task|task]]\n")
     eq(fake.pages["Projects/Q"], "q\n\n## Tasks\n\n- [[Tasks/two-q|two q]]\n")
     eq(string.find(fake.pages["Tasks/two-q"], "- [ ] two [[Projects/Q|q]]\n", 1, true) ~= nil, true)
+  end)
+
+  test("a projection whose title has brackets goes too", function()
+    local P = "- [[Tasks/a]]\n- " .. tl.linkTo("Tasks/c", "x ]] y[0]") .. "\n- [[Tasks/z]]\n"
+    eq(delete("Tasks/c", P), "- [[Tasks/a]]\n- [[Tasks/z]]\n")
+    fake.timers[#fake.timers].fn()
+    eq(fake.deleted, { "Tasks/c" })
+    eq(delete("Tasks/c", "- [[Tasks/c|x[0] y]] [time: 1h]\n- [[Tasks/c|x]] [[Notes/n|n[0] m]]\n"), "- x[0] y [time: 1h]\n- x [[Notes/n|n[0] m]]\n")
+    -- not a link: stays as it is
+    eq(delete("Tasks/c", "- [[Tasks/c] x\n"), "- [[Tasks/c] x\n")
   end)
 end

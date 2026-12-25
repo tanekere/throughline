@@ -41,7 +41,7 @@
 local fake = {}
 
 local sink
-sink = setmetatable({}, {
+sink = setmetatable({ length = 0 }, { -- the length of an empty NodeList
   __index = function() return sink end,
   __call = function() return sink end,
 })

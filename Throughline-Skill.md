@@ -78,7 +78,7 @@ Use `edit` for the rest:
 
 An update is a heading under `## Updates` with its text below, newest first: `### 2027-01-10 [health: at-risk]`. Without the health it is not an update.
 
-Time is a list item that links the project, usually on a journal page: `- sketches [[Projects/Website relaunch]] [time: 1h30m]`. Write `1h30m`, `1.5h` or `45m`, not `1:30`. The day is the date in the page's name, else add `[date: 2027-01-10]`.
+Time is a list item that links the project, usually on a journal page: `- sketches [[Projects/Website relaunch]] [time: 1h30m]`. Write `1h30m`, `1.5h` or `45m`; `1:30` does not count. The day is the date in the page's name, else add `[date: 2027-01-10]`.
 
 # Rename or delete
 Do not rename by hand: links would break. This updates them:
