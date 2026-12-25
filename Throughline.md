@@ -5971,13 +5971,14 @@ tl._test = {
 /* ---- Tokens ---------------------------------------------------------------
    Neutrals and the accent are mixed out of the SilverBullet theme's own
    colours, so the widgets follow any theme and light/dark by themselves.
-   Status colours are fixed, one set for light and one for dark; as text they
-   are mixed with the page's text colour, to stay readable. */
+   Status colours are fixed, one set for light and one for dark. As text they
+   have a hue of their own and take their lightness from the theme's background,
+   so they stay readable (4.5:1) on a coloured one too. */
 html {
   --tl-font: "Inter", "Inter Variable", var(--ui-font, system-ui, sans-serif);
   --tl-ink: var(--root-color);
   --tl-ink-2: color-mix(in srgb, var(--root-color) 85%, transparent);
-  --tl-muted: color-mix(in srgb, var(--subtle-color) 75%, var(--root-color));
+  --tl-muted: color-mix(in srgb, var(--subtle-color) 70%, var(--root-color));
   --tl-line: color-mix(in srgb, var(--root-color) 10%, transparent);
   --tl-line-strong: color-mix(in srgb, var(--root-color) 19%, transparent);
   --tl-hover: color-mix(in srgb, var(--root-color) 6%, transparent);
@@ -5985,20 +5986,19 @@ html {
   --tl-surface-2: color-mix(in srgb, var(--root-color) 3%, var(--root-background-color)); /* what cards lie on */
   --tl-surface-hover: color-mix(in srgb, var(--root-color) 6%, var(--tl-surface)); /* controls that are raised themselves */
   --tl-accent: var(--ui-accent-color);
-  --tl-accent-text: var(--ui-accent-text-color);
-  --tl-accent-bg: color-mix(in srgb, var(--tl-accent) 9%, transparent);
+  --tl-accent-text: oklch(from var(--ui-accent-text-color) min(l, 0.46) c h); /* never too light to read */
+  --tl-accent-bg: color-mix(in srgb, var(--tl-accent) 8%, transparent);
 
   --tl-amber: #e3a008;
   --tl-blue: #4b8de8;
   --tl-green: #46a876;
   --tl-orange: #f08c3c;
   --tl-red: #e5484d;
-  --tl-grey: #9ca0a8;
-  --tl-tone: 48%; /* how much of a status colour its text keeps */
-  --tl-amber-text: color-mix(in srgb, var(--tl-amber) var(--tl-tone), var(--root-color));
-  --tl-green-text: color-mix(in srgb, var(--tl-green) var(--tl-tone), var(--root-color));
-  --tl-orange-text: color-mix(in srgb, var(--tl-orange) var(--tl-tone), var(--root-color));
-  --tl-red-text: color-mix(in srgb, var(--tl-red) 70%, var(--root-color));
+  --tl-grey: color-mix(in srgb, var(--subtle-color) 72%, var(--root-background-color));
+  --tl-amber-text: oklch(from var(--root-background-color) calc(l - 0.487) 0.09 83);
+  --tl-green-text: oklch(from var(--root-background-color) calc(l - 0.532) 0.061 169);
+  --tl-orange-text: oklch(from var(--root-background-color) calc(l - 0.496) 0.076 55);
+  --tl-red-text: oklch(from var(--root-background-color) calc(l - 0.477) 0.143 20);
 
   --tl-shadow: 0 1px 1px rgba(16, 17, 20, 0.03), 0 2px 5px rgba(16, 17, 20, 0.05);
   --tl-shadow-lift: 0 2px 4px rgba(16, 17, 20, 0.06), 0 8px 24px rgba(16, 17, 20, 0.10);
@@ -6010,8 +6010,11 @@ html[data-sb-scheme="dark"] {
   --tl-green: #4fbf87;
   --tl-orange: #f59e57;
   --tl-red: #f06a6e;
-  --tl-grey: #6f737c;
-  --tl-tone: 70%;
+  --tl-accent-text: oklch(from var(--ui-accent-text-color) max(l, 0.72) c h); /* never too dark to read */
+  --tl-amber-text: oklch(from var(--root-background-color) calc(l * 0.6 + 0.71) 0.123 86);
+  --tl-green-text: oklch(from var(--root-background-color) calc(l * 0.6 + 0.655) 0.095 163);
+  --tl-orange-text: oklch(from var(--root-background-color) calc(l * 0.6 + 0.689) 0.094 59);
+  --tl-red-text: oklch(from var(--root-background-color) calc(l * 0.6 + 0.624) 0.113 17);
   --tl-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --tl-shadow-lift: 0 4px 18px rgba(0, 0, 0, 0.5);
 }
@@ -6234,7 +6237,9 @@ html[data-sb-scheme="dark"] {
           mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cmask id='m'%3E%3Ccircle cx='8' cy='8' r='8' fill='white'/%3E%3Cpath d='M4.6 8.2l2.3 2.3L11.4 6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/mask%3E%3Ccircle cx='8' cy='8' r='8' mask='url(%23m)'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .tl-picon[data-cat="canceled"]  {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='8' fill='%239ca0a8'/%3E%3Cpath d='M5.5 5.5l5 5M10.5 5.5l-5 5' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  background: var(--tl-grey);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cmask id='m'%3E%3Ccircle cx='8' cy='8' r='8' fill='white'/%3E%3Cpath d='M5.5 5.5l5 5M10.5 5.5l-5 5' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/mask%3E%3Ccircle cx='8' cy='8' r='8' mask='url(%23m)'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cmask id='m'%3E%3Ccircle cx='8' cy='8' r='8' fill='white'/%3E%3Cpath d='M5.5 5.5l5 5M10.5 5.5l-5 5' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/mask%3E%3Ccircle cx='8' cy='8' r='8' mask='url(%23m)'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 /* ---- Shared widget chrome ----------------------------------------------- */
@@ -6298,6 +6303,8 @@ html[data-sb-scheme="dark"] {
 .tl-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--tl-muted); }
 .tl-ghost:hover { background: var(--tl-hover); color: var(--tl-ink); }
 .tl-delete, .tl-delete:hover { color: var(--tl-red-text); }
+/* the browser's own colours show a grey strip in a coloured dark theme */
+:is(.tl-board, .tl-pop) { scrollbar-color: var(--tl-grey) transparent; }
 .tl-hide { display: none !important; }
 .tl-spacer { flex: 1; }
 .tl-actions { display: flex; gap: 6px; margin-top: 10px; }
@@ -6728,7 +6735,11 @@ html[data-sb-scheme="dark"] {
   font-size: 12px;
   line-height: 18px;
   color: var(--tl-ink-2);
-  background: var(--tl-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.8l3 3 3-3' fill='none' stroke='%238a8f98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 8px center / 9px no-repeat;
+  /* the chevron, in two strokes: an image could not take the theme's colour */
+  background:
+    linear-gradient(45deg, transparent 43%, var(--tl-muted) 43% 60%, transparent 60%) right 12px center / 4px 4px no-repeat,
+    linear-gradient(-45deg, transparent 43%, var(--tl-muted) 43% 60%, transparent 60%) right 8px center / 4px 4px no-repeat,
+    var(--tl-surface);
   border: 1px solid var(--tl-line-strong);
   border-radius: 999px;
   padding: 2px 24px 2px 10px;
@@ -6918,7 +6929,9 @@ html[data-sb-scheme="dark"] {
   border-radius: 6px;
   padding: 2px 6px;
 }
-.tl-range { accent-color: var(--tl-accent); }
+/* the browser picks the track's shade by this colour: for one that is too close
+   to a dark track, as many an accent is, it takes a white track */
+.tl-range { accent-color: var(--tl-accent-text); }
 .tl-attr > .tl-date { justify-self: start; }
 .tl-attr > .tl-range { width: 100%; }
 .tl-attr-value { color: var(--tl-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -7082,6 +7095,7 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
 /* a Focus section cuts off what is outside its rows, so there the ring,
    and the outline of a failed change below, is drawn inside the row */
 #sb-main .tl-focus .sb-nav-row:is(:focus-visible, [data-tl-failed]) { outline-offset: -2px; }
+.tl-board .tl-unlisted:is(:focus-visible, [data-tl-failed]) { outline-offset: -2px; } /* the same at the board's edge */
 /* a control whose write failed, until it is used again or the widget is
    drawn again; its tooltip says why */
 :is(.tl-board, .tl-projects, .tl-focus, .tl-pop) [data-tl-failed] {

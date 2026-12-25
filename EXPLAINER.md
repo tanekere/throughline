@@ -130,7 +130,7 @@ Above every task page sits an **Edit task** button. A page-top view, [`throughli
 
 ## Projections
 
-A projection is a plain link to a task page, such as `- [[Tasks/rerun-load-test|rerun the load test]]`. In the editor, the link shows the task's state icon in front of its text and, when the task has one, its due date after it, red once past. Clicking the text opens the page. Clicking the icon or the date opens a small panel for editing the task in place: its state, its due and scheduled dates, its progress, and Delete task page.
+A projection is a plain link to a task page, such as `- [[Tasks/rerun-load-test|rerun the load test]]`. In the editor, the link shows the task's state icon in front of its text and, when the task has one, its due date after it, red once past. Clicking the text opens the page. Clicking the icon or the date opens a small panel for editing the task in place: its state, its due and scheduled dates, the task it is blocked by, its progress, and Delete task page.
 
 ![Projections on a project page](docs/explainer/projections.png)
 
@@ -176,7 +176,7 @@ Progress. [`taskProgress`](throughline.lua#L602) gives a task's progress in perc
 
 ## Making, promoting and deleting task pages
 
-Put the cursor on a task and run `Throughline: Make task page`, or type `/task`. Throughline suggests a page name from the task text. The task and its subtasks move to a new page in the task folder, and a projection takes their place. Promote subtask does the same for a subtask on a task page, and the new page records its parent. Delete task page removes the page and every projection of it, after it lists where they are.
+Put the cursor on a task and run `Throughline: Make task page`, or type `/task`. Throughline asks for the page name; the prompt says the name it suggests, made from the task text, and Enter takes it. The task and its subtasks move to a new page in the task folder, and a projection takes their place. Promote subtask does the same for a subtask on a task page, and the new page records its parent. Delete task page removes the page and every projection of it, after it lists where they are.
 
 ![Make task page asks for the page name](docs/explainer/make-task-page.png)
 
@@ -212,7 +212,7 @@ The commands and the slash command call these functions. Make task page and Prom
 
 ## The board
 
-The board is a widget. Put `${throughline.board()}` on a project page and it draws one column per open state. Each card is one of the project's task pages. Expand a card to set its dates, blocker and progress; View full task opens the task page. A closed card's title shows at most two lines; open, it shows in full. Change a card's state by dragging it to another column or to a new place in the same column.
+The board is a widget. Put `${throughline.board()}` on a project page and it draws one column per open state. Each card is one of the project's task pages. Expand a card to set its state, dates, blocker and progress; View full task opens the task page. A closed card's title shows at most two lines; open, it shows in full. Drag a card to another column to change its state, or to a new place in the same column to change its order.
 
 ![A project board](docs/board.png)
 
@@ -269,7 +269,7 @@ The board also changes the project page's look. A second, small `space-lua` bloc
 | Hide the panels (CSS) | [`#sb-current-page.tl-project-page`](Throughline.md?plain=1#L4178) |
 | Board (CSS) | [Board block](Throughline.md?plain=1#L3605) |
 
-![An expanded card: dates, blocker and progress](docs/explainer/board-card-open.png)
+![An expanded card: state, dates, blocker and progress](docs/explainer/board-card-open.png)
 
 ## Project status, updates and health
 
@@ -451,7 +451,7 @@ The styling for the list is in the [`Focus list`](Throughline.md?plain=1#L3952) 
 
 ## Focus filters
 
-The bar above the Focus list has five dropdowns and a Reset button: project, state, when, tag and source. Choosing a value hides the rows and sections that do not match, and the counts change. The browser remembers the choice for each page, so the filter is still there after a reload.
+The bar above the Focus list has five dropdowns: project, state, when, tag and source. While one is set, it has a Reset button too. Choosing a value hides the rows and sections that do not match, and the counts change. The browser remembers the choice for each page, so the filter is still there after a reload.
 
 ![The Focus list filtered to one project](docs/explainer/focus-filtered.png)
 
@@ -523,12 +523,12 @@ The state list also feeds the editor. The [loop after the getters](throughline.l
 
 The getters, [`tl.taskFolder`](throughline.lua#L114) and the others on lines 134 to 140, read each setting with `config.get` and a fallback. The two folder getters also trim the value and add a missing trailing slash, so `Projects` cannot match `ProjectsOld/`; they keep the result until the setting changes. The rest of the code calls the getters, not the setting keys.
 
-The stylesheet's map comment, at the top of the `space-style` block, lists its parts. There is one look and no theme setting: the colours come from the SilverBullet theme. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. Backgrounds, lines, text and the accent are SilverBullet's own variables (`--root-background-color`, `--root-color`, `--subtle-color` and `--ui-accent-color`) or are mixed out of them with `color-mix`, so the browser restyles every widget when the SilverBullet theme changes, without a reload and without any Lua. The status colours are fixed. A second block, under `html[data-sb-scheme="dark"]`, holds the dark status colours and shadows, and raises cards a shade above the page. A status colour used as text goes through a `-text` variable, which mixes it with the page's text colour so it stays readable.
+The stylesheet's map comment, at the top of the `space-style` block, lists its parts. There is one look and no theme setting: the colours come from the SilverBullet theme. [Tokens](Throughline.md?plain=1#L3267) define the colours and font as `--tl-*` variables on `html`. Backgrounds, lines, text and the accent are SilverBullet's own variables (`--root-background-color`, `--root-color`, `--subtle-color` and `--ui-accent-color`) or are mixed out of them with `color-mix`, so the browser restyles every widget when the SilverBullet theme changes, without a reload and without any Lua. The status colours are fixed. A second block, under `html[data-sb-scheme="dark"]`, holds the dark status colours and shadows, and raises cards a shade above the page. A status colour used as text goes through a `-text` variable. It has a fixed hue and takes its lightness from the theme's background, with the CSS form `oklch(from …)`, so small text stays readable on a coloured background too. The accent as text keeps the theme's hue and is never too light, or in dark too dark, to read.
 
 [Keyboard, touch and small screens](Throughline.md?plain=1#L4257) holds the focus rings, the larger touch targets, and the phone layout: a board that scrolls one column at a time, Focus rows on two lines, and the task panel as a sheet at the bottom of the screen, or at the top when it would cover its task.
 
 <p>
-<img src="docs/lineish-projects.png" alt="The projects overview" width="49%">
+<img src="docs/projects-dark.png" alt="The projects overview in dark mode" width="49%">
 <img src="docs/focus-dark.png" alt="The Focus list in dark mode" width="49%">
 </p>
 
