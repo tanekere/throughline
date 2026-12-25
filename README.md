@@ -127,7 +127,8 @@ a few seconds (`"Write the brief" moved to Doing · Undo`). For 30 seconds,
 Throughline: Undo (`Ctrl+.` `z`) undoes the last such change, also after the
 notification is gone; on the page you are on, Ctrl+Z undoes it. A change that could not be written is outlined in red on the control you
 used, which says why. A task's progress is its share of done subtasks until
-you set it yourself; × goes back to that. Blocked by is written as
+you set it yourself; × goes back to that. Cancelled subtasks are left out, and
+a subtask promoted to a page of its own still counts. Blocked by is written as
 `[blockedBy: [[Tasks/…]]]` on the task's line, and the board and the Focus list
 show the blocking task's name, struck through once that task is finished.
 
@@ -343,7 +344,7 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |
 | `/blocked` | Picks the blocking task by its title, among open tasks, and writes `[blockedBy: [[Tasks/…]]]` |
 | Throughline: Filter Focus | Sets a Focus list's filters from the keyboard: a filter, then one of its values, until Escape |
-| Throughline: Promote subtask | The same, for a subtask on a task page. The new page records `[partOf: [[Tasks/<parent>]]]` |
+| Throughline: Promote subtask | The same, for a subtask on a task page. The new page records `[partOf: [[Tasks/<parent>]]]`, so it still counts towards the parent's progress, as do its own subtasks. Remove that line and it no longer does. Ctrl+Z on the parent's page brings the subtask back there but keeps the new page: delete that one, or both count |
 | Throughline: Delete task page | Deletes the task page and every projection of it, after showing you where they are. If the task has subtasks, the first window asks whether they become tasks of their own (in the same project) or are deleted too, and a second confirms that choice. Undo, in the notification that follows or with Throughline: Undo within 30 seconds, puts the projections back and keeps the page, which is only deleted after those 30 seconds. When subtasks are made tasks of their own the delete is immediate, and the confirmation says it cannot be undone. If the tab closes within the 30 seconds, the next time Throughline loads in that browser it offers Undo again for 30 seconds and then deletes the page, unless the page was edited or linked from a list again meanwhile: then it stays. The Delete buttons on board cards and in the task panel do exactly the same |
 | Throughline: New project | Creates `Projects/<name>` with a board and the `## Tasks` and `## Updates` headings. It refuses names SilverBullet cannot store, such as one starting with `.` or ending in `.md`, and says why |
 | Throughline: Create demo project | Creates four demo projects (Build Silverlineish, Launch party, Garden shed and User guide) with their task pages in `Tasks/Demo/`: every task state, dates, a blocker, progress, subtasks, a time entry, project statuses and updates of every health. It opens Build Silverlineish. Delete the four project pages and the folder to remove it. It writes nothing if any of its pages exists. The empty projects overview has a button for it |

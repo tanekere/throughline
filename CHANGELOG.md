@@ -56,6 +56,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed: a date with a time, `[due: 2026-12-25 14:00]`, or in quotes is filled in
   in the form, and counts as today or overdue on its day. `[progress: 60%]`
   counts as 60, and `[due: 2026-1-5]` is January 5 in every view.
+- Fixed: promoting a subtask to a page of its own took it out of its parent's
+  progress. A task page whose `partOf` links the parent now counts like a
+  subtask on the parent's page, and so do its own subtasks: done as done,
+  cancelled ones not at all. This also changes the percentage of tasks whose
+  subtasks were promoted before.
 - Changed: `due`, `scheduled` and `progress` of the tasks `throughline.sources`
   returns are an ISO date without its time, a number from 0 to 100, or `nil`. A
   value written in another way is in the task's `written`, under the same key.

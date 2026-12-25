@@ -187,15 +187,15 @@ return function(t)
   end
 
   test("a board embedded in another page shows the project it is written on", function()
-    local sources, asked = tl.sources, nil
-    tl.sources = function(project) asked = project; return {} end
+    local before, asked = tl.beforeRedraw, nil
+    tl.beforeRedraw = function(project) asked = project end
     local ok, err = pcall(function()
       on("Projects/Website", "Emb", function() return tl.board() end)
       eq(asked, "Projects/Website")
       on("Projects/Website", "Emb", function() return tl.board("Projects/Garden") end)
       eq(asked, "Projects/Garden")
     end)
-    tl.sources = sources
+    tl.beforeRedraw = before
     if not ok then error(err, 0) end
   end)
 
