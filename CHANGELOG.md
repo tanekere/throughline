@@ -50,6 +50,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   to get length of a nil value" and then draw itself again (#60).
 - Fixed: short vertical bars before and after the board and the overview
   (#68).
+- Fixed: the board and the overview no longer have an extra blank line above
+  and below, and do not move when a card is opened. While a page loads they
+  and Focus keep their place, without a bar or an empty box. SilverBullet's
+  three-dot handle is to the left of the board. The keyboard's focus ring in
+  Focus is whole again.
 - New: a Project icon setting, `folder-kanban` by default, for the icon of
   project pages (#68).
 - Faster: a project card in the overview builds its expanded half (latest

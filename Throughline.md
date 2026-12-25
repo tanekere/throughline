@@ -2414,7 +2414,9 @@ function tl.board(project)
     table.unpack(cols),
   }
   tl.recountUnlisted(board)
-  return widget.html(board)
+  -- a block widget: SilverBullet keeps its height while the page loads, and
+  -- puts no empty text lines round it as it does round an inline one
+  return widget.htmlBlock(board)
 end
 
 ---------------------------------------------------------------------------
@@ -3115,7 +3117,7 @@ function tl.projects(opts)
     })
   end
   local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
-  return widget.html(dom.div {
+  return widget.htmlBlock(dom.div { -- as for tl.board
     class = show and "tl-projects tl-show-closed" or "tl-projects",
     dom.div {
       class = "tl-ptoolbar",
@@ -4148,6 +4150,70 @@ local function focusData()
   return { rows = rows, byName = byName, index = facetIndex(all), used = used, choices = table.concat(choices, "\t") }
 end
 
+-- How tall each Focus list last was: `box`, the element SilverBullet puts the
+-- list in, and `tree`, the rows. They keep the list's place while it loads, so
+-- the page under it does not move. Kept in the browser, for the next time the
+-- page is loaded.
+tl.focusHeights = tl.focusHeights or {}
+local heights = { store = "throughline.focusHeight:" }
+
+-- A list has a height for each page it is seen on: embedded in the page `host`
+-- it is not as wide as on `on`, the page it is written on.
+function heights.key(host, on, id)
+  return host .. (on ~= host and ">" .. on or "") .. "#" .. (id or "")
+end
+
+-- called when the tree changes size: rows came, a section was folded, the
+-- window is narrower
+function heights.remember(list)
+  if list.measuring then return end
+  list.measuring = true
+  js.window.setTimeout(function()
+    list.measuring = false
+    if not list.tree.isConnected or not list.tree.querySelector(".sb-tree") then return end
+    -- embedded, it has no element of its own: the one round it is the embed's
+    local box = list.root.closest(".sb-lua-directive-block:has(> div > .content > .sb-inline-view)")
+    if box then box.classList.remove("tl-focus-box") end -- drawn; see heights.hold
+    local now = { tree = list.tree.offsetHeight, box = box and box.offsetHeight or 0 }
+    local last = tl.focusHeights[list.heightKey]
+    if last and last.tree == now.tree and last.box == now.box then return end
+    tl.focusHeights[list.heightKey] = now
+    storeSet(heights.store .. list.heightKey, now)
+  end, 500)
+end
+
+-- no rows, no tree: the list is as short as it looks
+function heights.forget(list)
+  list.tree.style.removeProperty("--tl-tree-height")
+  local box = list.root.closest(".tl-focus-box")
+  if box then box.classList.remove("tl-focus-box") end
+  if tl.focusHeights[list.heightKey] then
+    tl.focusHeights[list.heightKey] = nil
+    storeSet(heights.store .. list.heightKey, nil)
+  end
+end
+
+-- SilverBullet keeps the place of a widget that is loading, but gives it up
+-- when it calls a content widget's function: until that has built the list, the
+-- element is empty and the page under it jumps up. So as soon as such an
+-- element is there (see tl.onEditorChange) it gets the height its list last
+-- had. Nothing in it tells whose it is; the page's text at its place does.
+function heights.hold()
+  local waiting = js.window.document.querySelectorAll("#sb-main .cm-line .sb-lua-directive-block:not(.tl-focus-box):has(> div > .content > .sb-inline-view:empty)")
+  local page = waiting.length > 0 and js.window.client.currentName()
+  for i = 0, waiting.length - 1 do
+    local box, view = waiting.item(i), js.window.client.editorView
+    local from = view.posAtDOM(box)
+    local source = string.match(view.state.sliceDoc(from, from + 300), "^%${%s*throughline%.focus([^}]*)")
+    local id = source and string.match(source, "[%s{,]id%s*=%s*[\"']([^\"']*)")
+    local height = source and tl.focusHeights[heights.key(page, page, id)]
+    if height and height.box > 0 then
+      box.style.setProperty("--tl-focus-height", height.box .. "px")
+      box.classList.add("tl-focus-box")
+    end
+  end
+end
+
 -- The rows for the tree of Focus list `list`; SilverBullet asks for them when
 -- the list appears and again when the tasks they were made from change. A
 -- list that appears starts with the rows of the last one, on this page or
@@ -4173,20 +4239,9 @@ local function focusRows(list)
   end
   applyFilter(list, false)
 
-  -- remember how tall the tree is, to keep its place the next time the list
-  -- comes on screen (see --tl-tree-height in the stylesheet)
-  if #data.rows == 0 then
-    list.tree.style.removeProperty("--tl-tree-height")
-  else
-    js.window.setTimeout(function()
-      if list.tree.isConnected then tl.focusHeights[list.key] = list.tree.offsetHeight end
-    end, 500)
-  end
+  if #data.rows == 0 then heights.forget(list) end
   return data.rows
 end
-
--- The height the tree of each Focus list last had, by list key.
-tl.focusHeights = tl.focusHeights or {}
 
 -- Later and Backlog start folded. The tree has no option for that: with
 -- expandAll everything starts open and the sections the user folded are kept
@@ -4209,7 +4264,7 @@ end
 -- reads the index, so when tasks change SilverBullet updates its rows and
 -- leaves the rest alone. `opts` as for tl.focus; `this` is the page that
 -- project = "this" stands for, else false.
-local function focusFrame(opts, this)
+local function focusFrame(opts, this, heightKey)
   local host = editor.getCurrentPage()
 
   -- the starting filter, in the filter bar's own encoding
@@ -4229,6 +4284,7 @@ local function focusFrame(opts, this)
   tl.focusSeq = n
   local list = {
     key = key,
+    heightKey = heightKey,
     scope = '.tl-focus[data-n="' .. n .. '"]',
     defaults = defaults,
     filter = remembered and decodeFilter(remembered) or defaults,
@@ -4281,8 +4337,9 @@ local function focusFrame(opts, this)
     },
   })
 
-  local height = tl.focusHeights[key]
-  if height then list.tree.style.setProperty("--tl-tree-height", height .. "px") end
+  local height = tl.focusHeights[heightKey]
+  if height then list.tree.style.setProperty("--tl-tree-height", height.tree .. "px") end
+  js.new(js.window.ResizeObserver, function() heights.remember(list) end).observe(list.tree)
 
   list.root = dom.div {
     -- sb-lua-view: SilverBullet's own styles for a tree on a page
@@ -4338,8 +4395,12 @@ end
 function tl.focus(opts)
   opts = opts or {}
   -- asked now: when the function runs, only the open page is known
-  local this = opts.project == "this" and widgetPage()
-  return widget.new { content = function() return focusFrame(opts, this) end }
+  local on, host = widgetPage(), editor.getCurrentPage()
+  local this = opts.project == "this" and on
+  -- read here, so that it is at hand when the list has to keep its place
+  local heightKey = heights.key(host, on, opts.id)
+  tl.focusHeights[heightKey] = tl.focusHeights[heightKey] or storeGet(heights.store .. heightKey)
+  return widget.new { content = function() return focusFrame(opts, this, heightKey) end }
 end
 
 ---------------------------------------------------------------------------
@@ -4617,6 +4678,7 @@ end
 -- links in the next frame, instead of waiting for the tick. Our own attribute
 -- changes add no elements, so they do not loop.
 function tl.onEditorChange()
+  pcall(heights.hold) -- not in the next frame: this one would show the jump
   if tl.markQueued then return end
   tl.markQueued = true
   js.window.requestAnimationFrame(function()
@@ -5889,9 +5951,21 @@ html[data-sb-scheme="dark"] {
   overflow-x: auto;
   padding: 2px 0 10px;
 }
-/* SilverBullet keeps an inline widget inside the text column; as long a
-   selector as its own, to win over it */
-#sb-main .cm-editor .sb-lua-directive-inline > .tl-board { max-width: none; }
+/* On a page the element SilverBullet puts the board in breaks out instead, and
+   the board fills it: SilverBullet's handle for the widget (the three dots)
+   goes to the left of that element, so it stays clear of the first column. */
+#sb-main .cm-editor .sb-lua-directive-block:has(> div > .content > .tl-board) {
+  --tl-board-width: min(96cqw, 1200px);
+  margin-inline: calc((100% - var(--tl-board-width)) / 2);
+}
+@media (hover: hover) {
+  /* room for the handle in a narrow window; SilverBullet's own wide tables
+     leave the same */
+  #sb-main .cm-editor .sb-lua-directive-block:has(> div > .content > .tl-board) {
+    --tl-board-width: min(96cqw, 1200px, 100cqw - 56px);
+  }
+}
+.sb-lua-directive-block > div > .content > .tl-board { width: auto; left: 0; transform: none; }
 .tl-col {
   background: var(--tl-surface-2);
   border: 1px solid var(--tl-line);
@@ -6026,15 +6100,28 @@ html[data-sb-scheme="dark"] {
   border-radius: 8px;
 }
 
-/* SilverBullet draws a border, or for an inline widget an inset shadow, round
-   the element holding a widget. That element is inline and the widget in it is
-   a block, so the shadow also showed as a short bar on the empty line before
-   and after the widget; hide both for Throughline's widgets. The selector
-   matches SilverBullet's own, to win over it. */
-#sb-main .cm-editor :is(.sb-lua-directive-inline, .sb-lua-directive-block):has(> .tl-board, > .tl-projects, .tl-focus) {
+/* SilverBullet draws a border round the element holding a widget; hide it for
+   Throughline's widgets. The selectors match SilverBullet's own, to win over
+   it. */
+#sb-main .cm-editor .sb-lua-directive-block:has(> div > .content > :is(.tl-board, .tl-projects), .tl-focus),
+#sb-main .cm-editor .sb-lua-directive-block.tl-focus-box {
   border-color: transparent;
-  box-shadow: none;
 }
+/* While a page loads the element is empty and nothing tells whose widget it
+   is, so no widget gets a border until it is drawn. SilverBullet marks the
+   wait with a min-height or, for a live widget, aria-busy; a widget that stays
+   empty has neither and keeps its border. */
+#sb-main .cm-editor .sb-lua-directive-block:is([style*="min-height"]:empty,
+    :has(> div > .content > .sb-inline-view:empty),
+    :has(> div > .content > .sb-inline-view > [aria-busy="true"]:empty)) {
+  border-color: transparent;
+}
+/* SilverBullet lets a widget scroll in its element, which would cut off the
+   focus rings and shadows at the edges */
+#sb-main .cm-editor .sb-lua-directive-block > div > .content:has(> :is(.tl-board, .tl-projects)) { overflow: visible; }
+/* on a touch screen it puts a menu button on the widget's corner, where the
+   board and the overview have buttons of their own */
+#sb-main .cm-editor .sb-lua-directive-block > div:has(> .content > :is(.tl-board, .tl-projects)) > .sb-widget-menu-bar { display: none; }
 
 /* ---- Projects overview -------------------------------------------------- */
 .tl-projects { padding: 2px 0 8px; }
@@ -6290,6 +6377,10 @@ html[data-sb-scheme="dark"] {
    long to win over SilverBullet's own. */
 /* until the rows are there, the space they had last time */
 .tl-focus .sb-inline-view:not(:has(.sb-tree)) { min-height: var(--tl-tree-height, 0); }
+/* the same for the whole element, from before the list is there until a moment
+   after its rows are */
+#sb-main .cm-editor .tl-focus-box { box-sizing: border-box; min-height: var(--tl-focus-height); }
+.tl-focus-box .tl-focus .sb-inline-view { min-height: 0 !important; }
 #sb-main .tl-focus .sb-inline-view > .sb-inline-view-body { padding: 0; min-height: 0; }
 #sb-main .tl-focus .sb-inline-view-body .sb-tree > .sb-treeitem {
   border: 1px solid var(--tl-line);
@@ -6299,6 +6390,7 @@ html[data-sb-scheme="dark"] {
   background: var(--tl-surface);
 }
 #sb-main .tl-focus .sb-inline-view-body .sb-nav-row {
+  contain-intrinsic-height: auto 35px; /* until SilverBullet lays the row out: 36px with its line */
   flex-wrap: nowrap;
   gap: 10px;
   min-height: 36px;
@@ -6312,6 +6404,7 @@ html[data-sb-scheme="dark"] {
 #sb-main .tl-focus .sb-inline-view-body .tl-sec {
   gap: 8px;
   min-height: 34px;
+  contain-intrinsic-height: auto 34px;
   background: var(--tl-surface-2);
   font-weight: 550;
   color: var(--tl-ink-2);
@@ -6600,6 +6693,9 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   outline-offset: 2px;
 }
 :is(.tl-card, .tl-pcard) > summary:focus-visible { border-radius: 8px; }
+/* a Focus section cuts off what is outside its rows, so there the ring,
+   and the outline of a failed change below, is drawn inside the row */
+#sb-main .tl-focus .sb-nav-row:is(:focus-visible, [data-tl-failed]) { outline-offset: -2px; }
 /* a control whose write failed, until it is used again or the widget is
    drawn again; its tooltip says why */
 :is(.tl-board, .tl-projects, .tl-focus, .tl-pop) [data-tl-failed] {
@@ -6628,6 +6724,7 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
     align-items: start;
     gap: 2px 10px;
     padding: 8px 4px 8px 12px !important;
+    contain-intrinsic-height: auto 40px; /* a title and a line of chips */
   }
   .tl-focus .tl-task > .sb-nav-icon { margin-top: 0.22em; }
   #sb-main .tl-focus .sb-inline-view-body .tl-task > .sb-nav-primary { white-space: normal; }
@@ -6637,6 +6734,7 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   /* the filters stay on one line and scroll */
   .tl-filterbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .tl-filterbar::-webkit-scrollbar { display: none; }
+  .tl-filterbar :is(.tl-filter, .tl-reset):focus-visible { outline-offset: -2px; } /* the bar cuts off the rest */
   .tl-filter, .tl-reset { flex: none; }
   .tl-reset { margin-left: 0; }
   .tl-filterbar:not(:has(.tl-filter-on)) .tl-reset { display: none; }
