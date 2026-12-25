@@ -78,4 +78,43 @@ return function(t)
     eq(tl.setTaskStateAt("Journal/d", 0, "task", " ", "DOING"), "DOING")
     eq(fake.pages["Journal/d"], "- [ ] task\n")
   end)
+
+  test("a task with a $anchor, or indented, changes state", function()
+    fake.pages["Tasks/a"] = "- [ ] A $anc [due: 2026-12-01]\n"
+    eq(tl.setTaskPageState("Tasks/a", "DOING"), " ")
+    eq(fake.pages["Tasks/a"], "- [DOING] A $anc [due: 2026-12-01]\n")
+    fake.pages["Tasks/a"] = "Notes\n  - [ ] A\n"
+    eq(tl.setTaskPageState("Tasks/a", "x"), " ")
+    eq(fake.pages["Tasks/a"], "Notes\n  - [x] A\n")
+  end)
+
+  test("a page with CRLF line ends changes in the right place", function()
+    fake.pages["Tasks/a"] = "---\r\na: 1\r\n---\r\n- [ ] T [due: 2026-12-01]\r\n"
+    eq(tl.setTaskPageState("Tasks/a", "DOING"), " ")
+    eq(fake.pages["Tasks/a"], "---\r\na: 1\r\n---\r\n- [DOING] T [due: 2026-12-01]\r\n")
+  end)
+
+  test("a similar title is not the task; several equal ones are refused", function()
+    local text = "new\n- [x] Weekly review of the garden budget for May\n- [x] Weekly review of the garden budget for June\n"
+    fake.pages["J"] = text
+    eq(tl.setTaskStateAt("J", 49, "Weekly review of the garden budget for June", " ", "x"), "x")
+    eq(fake.pages["J"], (string.gsub(text, "%[x%]( Weekly review of the garden budget for June)", "[ ]%1")))
+    fake.pages["J"] = "- [ ] call Bob back\n"
+    eq(tl.setTaskStateAt("J", 3, "call Bob", "x"), nil)
+    fake.pages["J"] = "new\n- [ ] water\n- [ ] water\n"
+    eq(tl.setTaskStateAt("J", 0, "water", "x"), nil)
+    fake.pages["J"] = "new\n- [ ] milk\n- [ ] [[Projects/W]]\n"
+    eq(tl.setTaskStateAt("J", 4, "[[Projects/W]]", "x"), " ")
+    eq(fake.pages["J"], "new\n- [ ] milk\n- [x] [[Projects/W]]\n")
+    eq(tl.setTaskStateAt("J", 4, "", "x"), nil)
+  end)
+
+  test("tags, wrapped lines and other list markers do not hide a task", function()
+    fake.pages["J"] = "- [ ] call #work Bob zebra [due: 2026-12-25]\n- [ ] short yak\n  second half [due: 2026-12-25]\n1. [ ] num\n> - [ ] quoted\n"
+    eq(tl.setTaskStateAt("J", 0, "call Bob zebra", "DOING"), " ")
+    eq(tl.setTaskStateAt("J", 0, "short yak second half", "DOING"), " ")
+    eq(tl.setTaskStateAt("J", 0, "num", "x"), " ")
+    eq(tl.setTaskStateAt("J", 0, "quoted", "x"), " ")
+    eq(fake.pages["J"], "- [DOING] call #work Bob zebra [due: 2026-12-25]\n- [DOING] short yak\n  second half [due: 2026-12-25]\n1. [x] num\n> - [x] quoted\n")
+  end)
 end

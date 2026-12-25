@@ -90,4 +90,24 @@ return function(t)
     eq(type(why), "string")
     eq(fake.pages["Projects/W"], "---\nstatus: idea\n---\n")
   end)
+
+  test("a value that is not plain words is quoted, and read back", function()
+    fake.pages["Projects/W"] = "---\nstatus: active # until May\n---\n"
+    eq(tl.setProjectStatus("Projects/W", "waiting: legal"), "active")
+    eq(fake.pages["Projects/W"], "---\nstatus: \"waiting: legal\" # until May\n---\n")
+    eq(tl.setProjectStatus("Projects/W", "active", "waiting: legal"), "waiting: legal")
+    eq(fake.pages["Projects/W"], "---\nstatus: active # until May\n---\n")
+  end)
+
+  test("a list at the margin, blank lines and a quoted key belong to the value", function()
+    eq(fn.frontmatterSet("---\nstatus:\n- a\n- x\ntags: project\n---\n", "status", "done"), "---\nstatus: done\ntags: project\n---\n")
+    eq(fn.frontmatterSet("---\nstatus: >\n  a\n\n  x\nk: 1\n---\n", "status", "done"), "---\nstatus: done\nk: 1\n---\n")
+    eq(fn.frontmatterSet("---\n\"status\": a\ntags: project\n---\n", "status", "done"), "---\nstatus: done\ntags: project\n---\n")
+  end)
+
+  test("frontmatter in braces is refused", function()
+    fake.pages["Projects/W"] = "---\n{tags: project, status: active}\n---\n"
+    eq(tl.setProjectStatus("Projects/W", "done"), nil)
+    eq(fake.pages["Projects/W"], "---\n{tags: project, status: active}\n---\n")
+  end)
 end

@@ -481,19 +481,46 @@ function tl.write(page, text)
   end
 end
 
--- Run a write. `fn` reads the page itself and returns what its caller needs,
--- or nil and why it wrote nothing. An error (a failed write, or
+-- Run `fn` once every earlier withPage on `page` is done. Reading a page,
+-- changing the text and writing it are separate steps, and Space Lua runs
+-- other code between them: without this, two changes made close together
+-- both start from the same text and the second write drops the first. A
+-- turn that takes more than 10 seconds is not waited for any longer.
+-- `fn` must not call withPage for the same page.
+local turns = {}
+local function pause(ms)
+  return js.new(js.window.Promise, function(resolve)
+    js.window.setTimeout(function() resolve(true) end, ms)
+  end)
+end
+local function withPage(page, fn)
+  local q = turns[page]
+  if not q then q = { last = 0, done = 0 }; turns[page] = q end
+  q.last = q.last + 1
+  local mine, from = q.last, clock()
+  while q.done < mine - 1 and clock() - from < 10 do pause(5) end
+  local ok, a, b = pcall(fn)
+  q.done = math.max(q.done, mine)
+  if q.done >= q.last then turns[page] = nil end
+  if not ok then error(tostring(a), 0) end
+  return a, b
+end
+
+-- Run a write to `page`. `fn` reads the page itself and returns what its
+-- caller needs, or nil and why it wrote nothing. An error (a failed write, or
 -- object.update's "object moved" when the page changed between reading and
 -- writing) comes back as nil and the reason; "object moved" first gets one
 -- more try on the new text.
-local function attempt(fn)
-  for _ = 1, 2 do
-    local ok, a, b = pcall(fn)
-    if ok then return a, b end
-    local why = tostring(a)
-    if not string.find(why, "object moved", 1, true) then return nil, why end
-  end
-  return nil, "The page kept changing. Nothing was changed."
+local function attempt(page, fn)
+  return withPage(page, function()
+    for _ = 1, 2 do
+      local ok, a, b = pcall(fn)
+      if ok then return a, b end
+      local why = tostring(a)
+      if not string.find(why, "object moved", 1, true) then return nil, why end
+    end
+    return nil, "The page kept changing. Nothing was changed."
+  end)
 end
 
 -- Report a write that failed: in a notification, and on the control `el`
@@ -563,11 +590,105 @@ function tl.undoLast()
 end
 
 -- Write `state` into the task that starts at offset `pos` of `page` (its "-"
--- or "*"). object.update parses the page again and writes only if a task in
--- state `old` still starts there, so a stale offset fails instead of
--- changing another line. On the open page it is one undoable edit.
-local function writeState(page, pos, old, state)
-  object.update({ page = page, ref = page .. "@" .. pos, tag = "task", state = old }, { state = state })
+-- or "*"), whose text the caller read as `text`. object.update parses the
+-- page again and writes only if a task in state `old` still starts there, so
+-- a stale offset fails instead of changing another line. On the open page it
+-- is one undoable edit.
+--
+-- It cannot find every task: one with a $anchor goes by that name instead of
+-- its offset, and an indented one starts elsewhere for the index. When the
+-- page still is what the caller read, the offset is right and the state is
+-- written here. On a page with CRLF line ends object.update counts each as
+-- one character and writes in the wrong place, so there it is not used.
+local function writeState(page, pos, old, state, text)
+  if not string.find(text, "\r\n", 1, true) then
+    local ok, err = pcall(function()
+      object.update({ page = page, ref = page .. "@" .. pos, tag = "task", state = old }, { state = state })
+    end)
+    if ok then return end
+    err = tostring(err)
+    if not string.find(err, "object moved", 1, true) or tl.read(page) ~= text then error(err, 0) end
+  end
+  local open = string.find(text, "[", pos + 1, true)
+  if not open or string.sub(text, open, open + #old + 1) ~= "[" .. old .. "]" then
+    error("object moved", 0)
+  end
+  tl.write(page, string.sub(text, 1, open) .. state .. string.sub(text, open + #old + 1))
+end
+
+-- The `[key: value]` attributes in `text`, in order:
+-- { key =, value =, from =, to = }, the value as written. A value ends at the
+-- "]" that closes it, so links, lists and quoted text inside stay whole; when
+-- none does, at the first "]". Inline code and the text of a markdown link,
+-- [due: x](url), are not attributes.
+local function attrsIn(text)
+  local out = {}
+  if not string.find(text, "%[[%w_]+:") then return out end
+  local scan = text
+  if string.find(text, "`", 1, true) then
+    scan = string.gsub(text, "(`+)(.-)%1", function(ticks, code)
+      return string.rep("x", 2 * #ticks + #code)
+    end)
+  end
+  local at = 1
+  while true do
+    local s, e, key = string.find(scan, "%[([%w_]+):", at)
+    if not s then return out end
+    at = e + 1
+    -- the second bracket of [[page: name]] opens no attribute
+    if s == 1 or string.sub(scan, s - 1, s - 1) ~= "[" then
+      local depth, p, to = 1, e + 1, nil
+      while true do
+        local b = string.find(scan, "[%[%]\"]", p)
+        if not b then break end
+        local c = string.sub(scan, b, b)
+        p = b + 1
+        if c == "[" then
+          depth = depth + 1
+        elseif c == "]" then
+          depth = depth - 1
+          if depth == 0 then to = b; break end
+        elseif string.find(string.sub(scan, e, b - 1), "[:,%[]%s*$") then
+          -- a quoted value or list entry: skip to its closing quote
+          local close = string.find(scan, "\"", p, true)
+          if close then p = close + 1 end
+        end
+      end
+      to = to or string.find(scan, "]", e + 1, true)
+      if not to then return out end
+      if string.sub(scan, to + 1, to + 1) ~= "(" then
+        table.insert(out, { key = key, value = trim(string.sub(text, e + 1, to - 1)), from = s, to = to })
+      end
+      at = to + 1
+    end
+  end
+end
+
+-- `text` with the characters `from` to `to` (an attribute) taken out, along
+-- with the space before it, or the whole line when nothing else is on it.
+local function cutOut(text, from, to)
+  while from > 1 and string.find(string.sub(text, from - 1, from - 1), "[ \t]") do from = from - 1 end
+  local lineStart = from == 1 or string.sub(text, from - 1, from - 1) == "\n"
+  if lineStart then
+    local after = string.sub(text, to + 1)
+    if from > 1 and (after == "" or string.find(after, "^[ \t]*\r?\n")) then
+      from = from - 1
+      if string.sub(text, from - 1, from - 1) == "\r" then from = from - 1 end
+      to = to + #string.match(after, "^[ \t]*")
+    else
+      -- keep the line's indentation, drop the space after the attribute
+      from = from + #string.match(string.sub(text, from), "^[ \t]*")
+      to = to + #string.match(after, "^[ \t]*")
+    end
+  end
+  return string.sub(text, 1, from - 1) .. string.sub(text, to + 1)
+end
+
+-- `text` without its attributes
+local function withoutAttrs(text)
+  local found = attrsIn(text)
+  for i = #found, 1, -1 do text = cutOut(text, found[i].from, found[i].to) end
+  return text
 end
 
 -- task text without attributes and links, for titles, aliases and slugs
@@ -575,8 +696,7 @@ function tl.plainText(text)
   text = text or ""
   -- most task text has no brackets at all; skip the patterns then
   if not string.find(text, "[", 1, true) then return trim(string.gsub(text, "%s+", " ")) end
-  local s = string.gsub(text, "%[[%w_]+:%s*%[%[[^%]]*%]%]%]", "")
-  s = string.gsub(s, "%[[%w_]+:[^%]]*%]", "")
+  local s = withoutAttrs(text)
   s = string.gsub(s, "%[%[[^%]|]*|([^%]]*)%]%]", "%1")
   s = string.gsub(s, "%[%[[^%]]*%]%]", "")
   return trim(string.gsub(s, "%s+", " "))
@@ -666,67 +786,135 @@ function tl.sources(project, all)
   return out
 end
 
--- Where the task page's task line is in `text`: its first and last
--- character, or nil when the page has no top-level task.
-local function taskLineIn(text)
-  local s, p = string.find(text, "^[-*] %[[^%[%]]*%]")
-  if s and string.sub(text, p + 1, p + 1) == "(" then s = nil end
-  local from = 1
-  while not s do
-    s, p = string.find(text, "\n[-*] %[[^%[%]]*%]", from)
-    if not s then return nil end
-    if string.sub(text, p + 1, p + 1) == "(" then
-      from = p + 1
-      s = nil
-    else
-      s = s + 1
-    end
+-- What a task line starts with, up to its state: any list marker, as
+-- SilverBullet has it. A pattern to put "^" and the indentation before.
+local TASK_MARKS = { "[-*+][ \t]+%[[^%[%]]*%]", "%d+[.)][ \t]+%[[^%[%]]*%]" }
+
+-- Whether `line` is a task once the pattern `before` is matched at its start:
+-- the last character of its "[state]", or nil. [text](url) is a link.
+local function taskMark(line, before)
+  if not string.find(line, "[", 1, true) then return nil end
+  for _, mark in ipairs(TASK_MARKS) do
+    local _, p = string.find(line, "^" .. before .. mark)
+    if p and string.sub(line, p + 1, p + 1) ~= "(" then return p end
   end
-  local e = (string.find(text, "\n", s, true) or (#text + 1)) - 1
-  return s, e
+  return nil
+end
+
+-- the state between the brackets of a task line
+local function stateIn(line) return string.match(line, "%[([^%[%]]*)%]") end
+
+-- Where the task page's task line is in `text`: its first character (the
+-- list marker) and last, or nil when the page has no top-level task. Tasks
+-- in frontmatter, in code blocks and under a list item do not count, as they
+-- do not for the index. A CRLF line end is not part of the line.
+local function taskLineIn(text)
+  local pos, fence, inner = 1, nil, nil
+  local _, fm = string.find(text, "^%-%-%-\r?\n.-\n%-%-%-[ \t]*\r?\n")
+  if string.find(text, "^%-%-%-\r?\n%-%-%-") then fm = nil end
+  if fm then pos = fm + 1 end
+  while pos <= #text do
+    local nl = string.find(text, "\n", pos, true) or (#text + 1)
+    local e = nl - 1
+    if string.sub(text, e, e) == "\r" then e = e - 1 end
+    local line = string.sub(text, pos, e)
+    local tick = string.match(line, "^%s*(```+)[^`]*$") or string.match(line, "^%s*(~~~+)")
+    if fence then
+      if tick and string.sub(tick, 1, 1) == string.sub(fence, 1, 1) and #tick >= #fence
+        and string.find(line, "^%s*[`~]+%s*$") then fence = nil end
+    elseif tick then
+      fence = tick
+    elseif string.find(line, "%S") then
+      local indent = #string.match(line, "^ *")
+      -- `inner`: from which column text belongs to the list item above
+      if indent < 4 and not (inner and indent >= inner) and taskMark(line, " *") then
+        return pos + indent, e
+      end
+      local item = string.match(line, "^ *[-*+][ \t]+") or string.match(line, "^ *%d+[.)][ \t]+")
+      if item then
+        if not (inner and indent >= inner) then inner = #string.match(item, "^ *[^ \t]+") + 1 end
+      elseif not string.find(line, "^%s") then
+        inner = nil
+      end
+    end
+    pos = nl + 1
+  end
+  return nil
+end
+
+-- The last character of the task whose first line ends at `e`: a task runs
+-- over the lines after it until a blank line or another block, and
+-- attributes there are the task's as well.
+local function taskEndIn(text, e)
+  while true do
+    local _, nl = string.find(text, "^\r?\n", e + 1)
+    if not nl or nl >= #text then return e end
+    local stop = (string.find(text, "\n", nl + 1, true) or (#text + 1)) - 1
+    if string.sub(text, stop, stop) == "\r" then stop = stop - 1 end
+    local line = string.sub(text, nl + 1, stop)
+    if not string.find(line, "%S") or string.find(line, "^%s*[-*+][ \t]") or string.find(line, "^%s*%d+[.)][ \t]")
+      or string.find(line, "^%s*#+ ") or string.find(line, "^%s*>") or string.find(line, "^%s*```")
+      or string.find(line, "^%s*~~~") or string.find(line, "^%s*%-%-%-") or string.find(line, "^%s*%*%*%*") then
+      return e
+    end
+    e = stop
+  end
 end
 
 -- The page a link-valued attribute points to. In the page text it is
 -- "[[Tasks/x|alias]]"; the index hands it back in its own wrapping, so take
--- a page field from a table, else strip brackets, braces, quotes and the
--- alias from the text.
+-- a page field from a table, else the first link in the text, else the text
+-- without brackets, braces, quotes and the alias.
 local function linkTarget(v)
   if v == nil then return nil end
   if type(v) == "table" then v = v.page or v.toPage or v.ref or v.name or v[1] end
   if v == nil then return nil end
   v = tostring(v)
-  v = string.match(v, "%[%[([^%]|]+)") or v
+  local link = string.match(v, "%[%[([^%]|]+)")
+  if link then return trim(link) end
   v = string.gsub(v, "|.*$", "")
   v = trim((string.gsub(v, "[%[%]{}\"']", "")))
   return v ~= "" and v or nil
 end
 
--- The attributes on a task page's task line, read from the page text, so
--- they are current even before the index catches up:
+-- an attribute value as the index has it: without the quotes around it
+local function unquote(v)
+  return string.match(v, "^\"(.*)\"$") or string.match(v, "^'(.*)'$") or v
+end
+
+-- The attributes of a task page's task, read from the page text, so they are
+-- current even before the index catches up:
 -- { due = "2026-11-01", blockedBy = "Tasks/x" }. A link value gives the page.
+-- Of an attribute written twice the last one counts, as for the index.
 function tl.taskAttrs(page)
   local text = tl.read(page) or ""
   local s, e = taskLineIn(text)
   local attrs = {}
   if not s then return attrs end
-  local line = string.sub(text, s, e)
-  for k, v in string.gmatch(line, "%[([%w_]+):%s*%[%[([^%]|]+)[^%]]*%]%]%]") do attrs[k] = v end
-  line = string.gsub(line, "%[[%w_]+:%s*%[%[[^%]]*%]%]%]", "")
-  for k, v in string.gmatch(line, "%[([%w_]+):%s*([^%]]-)%s*%]") do attrs[k] = v end
+  for _, a in ipairs(attrsIn(string.sub(text, s, taskEndIn(text, e)))) do
+    attrs[a.key] = string.match(a.value, "^[%[\"' ]*%[%[([^%]|]+)") or unquote(a.value)
+  end
   return attrs
+end
+
+-- remember a due date just written, until the index has it
+local function noteDue(page, value)
+  local due = (value ~= nil and tostring(value) ~= "") and tostring(value) or false
+  tl.pendingDue[page] = { due = due, at = clock() }
+  if tl.dueMap then tl.dueMap[page] = due end
 end
 
 -- Set the state of a task page's task: the first task line on the page.
 -- Returns the state it had, or nil and why nothing was written. With
 -- `expect`, it writes only while the task is still in that state (an Undo).
 function tl.setTaskPageState(page, state, expect)
-  local old, why = attempt(function()
+  local old, why = attempt(page, function()
     local text = tl.read(page)
     local s, e = taskLineIn(text)
     if not s then return nil, "No task found on " .. page end
-    local cur = string.match(string.sub(text, s, e), "^[-*] %[([^%]]*)%]")
+    local cur = stateIn(string.sub(text, s, e))
     if expect and cur ~= expect then return nil, page .. " has changed since. Nothing was changed." end
-    if cur ~= state then writeState(page, s - 1, cur, state) end
+    if cur ~= state then writeState(page, s - 1, cur, state, text) end
     return cur
   end)
   if old then tl.noteState(page, state) end
@@ -736,46 +924,47 @@ end
 -- Set attribute `key` on a task page's task to `value`, writing
 -- `[key: value]` at the end of the task line, or replacing the one there.
 -- An empty or nil value removes the attribute. Returns the value it had
--- (a link value whole, "[[Tasks/b|B]]"; false when it had none), or nil and
--- why nothing was written. With `expect` (a value, or false for none), it
+-- (as written, a link whole: "[[Tasks/b|B]]"; false when it had none) and
+-- { was =, now = }, the task's text before and after, for tl.undoAttr; or nil
+-- and why nothing was written. With `expect` (a value, or false for none), it
 -- writes only while the attribute still has that value (an Undo).
+-- Written twice, the last one counts for the index: that one is replaced and
+-- the others go.
 --
 -- Not object.update: it writes a date as [due: "2026-12-31"], a link as an
 -- escaped string that is no longer a link, and collapses double spaces in
 -- the rest of the task's text.
 function tl.setTaskAttr(page, key, value, expect)
-  local old, why = attempt(function()
+  local old, why = attempt(page, function()
     local text = tl.read(page)
-    local s, e = taskLineIn(text)
+    local s, first = taskLineIn(text)
     if not s then return nil, "No task found on " .. page end
-    local line = string.sub(text, s, e)
-    -- a link value ends in "]]]", any other value at the first "]"
-    local linkPat = "%s*%[" .. key .. ":%s*(%[%[[^%]]*%]%])%]"
-    local plainPat = "%s*%[" .. key .. ":%s*([^%]]-)%s*%]"
-    local cur = string.match(line, linkPat) or string.match(line, plainPat) or false
+    local e = taskEndIn(text, first)
+    local was = string.sub(text, s, e)
+    local found = {}
+    for _, a in ipairs(attrsIn(was)) do
+      if a.key == key then table.insert(found, a) end
+    end
+    local last = found[#found]
+    local cur = last and last.value or false
     if expect ~= nil and cur ~= expect then return nil, page .. " has changed since. Nothing was changed." end
     local set = value ~= nil and tostring(value) ~= ""
-    local new
-    if cur then
-      local replacement = set and (" [" .. key .. ": " .. value .. "]") or ""
-      local n
-      new, n = string.gsub(line, linkPat, function() return replacement end, 1)
-      if n == 0 then
-        new = string.gsub(line, plainPat, function() return replacement end, 1)
-      end
-    elseif set then
-      new = line .. " [" .. key .. ": " .. value .. "]"
+    if not last and not set then return cur end
+    local new = was
+    local piece = "[" .. key .. ": " .. tostring(value) .. "]"
+    if last and set then
+      new = string.sub(new, 1, last.from - 1) .. piece .. string.sub(new, last.to + 1)
+    elseif last then
+      new = cutOut(new, last.from, last.to)
     else
-      return cur
+      local line = first - s + 1
+      new = string.sub(new, 1, line) .. " " .. piece .. string.sub(new, line + 1)
     end
+    for i = #found - 1, 1, -1 do new = cutOut(new, found[i].from, found[i].to) end
     tl.write(page, string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1))
-    return cur
+    return cur, { was = was, now = new }
   end)
-  if old ~= nil and key == "due" then
-    local due = (value ~= nil and tostring(value) ~= "") and tostring(value) or false
-    tl.pendingDue[page] = { due = due, at = clock() }
-    if tl.dueMap then tl.dueMap[page] = due end
-  end
+  if old ~= nil and key == "due" then noteDue(page, value) end
   return old, why
 end
 
@@ -906,10 +1095,25 @@ local function attrMessage(title, key, value)
   return name .. " set to " .. value
 end
 
--- Undo an attribute change: write `old` back (false: take it out) while the
--- task still has `now`, the value the change wrote (false: none).
-function tl.undoAttr(page, key, old, now)
-  local back, why = tl.setTaskAttr(page, key, old or nil, now)
+-- Undo an attribute change: put the task's text back as it was while it is
+-- still what the change wrote (`edit`, from tl.setTaskAttr). Edited since,
+-- write only `old` back (false: take it out), while the attribute still has
+-- `now`, the value the change wrote (false: none).
+function tl.undoAttr(page, key, old, now, edit)
+  local back, why
+  if edit then
+    back, why = attempt(page, function()
+      local text = tl.read(page)
+      local s, first = taskLineIn(text)
+      if not s then return false end
+      local e = taskEndIn(text, first)
+      if string.sub(text, s, e) ~= edit.now then return false end
+      tl.write(page, string.sub(text, 1, s - 1) .. edit.was .. string.sub(text, e + 1))
+      return true
+    end)
+    if back and key == "due" then noteDue(page, old and unquote(old) or nil) end
+  end
+  if back == false or not edit then back, why = tl.setTaskAttr(page, key, old or nil, now) end
   if back == nil then return tl.failed(nil, "Could not undo: " .. why) end
   -- an open panel on this task would show the undone value
   if tl.popoverPage == page then tl.closePopover() end
@@ -934,18 +1138,41 @@ local function attrForm(page, attrs, subs, onChange)
     attrs[key] = now and (key == "blockedBy" and linkTarget(now) or now) or nil
     if onChange then onChange(key, value) end
     if old ~= now and page ~= editor.getCurrentPage() then
-      changed(attrMessage(tl.titleOf(page), key, value), function() return tl.undoAttr(page, key, old, now) end)
+      changed(attrMessage(tl.titleOf(page), key, value), function() return tl.undoAttr(page, key, old, now, why) end)
     end
   end
   local function dateRow(key, label)
-    local input
+    local input, timer
+    local typing = false
     local function revert() input.value = attrs[key] or "" end
+    -- Write the field's date. A date being typed changes with every key
+    -- (0002-12-31, 0020-12-31, ...), so typing is written once it is
+    -- finished: on leaving the field, on Enter, or a second after the last key;
+    -- `leaving` also takes an emptied field and drops half a date.
+    local function commit(leaving)
+      if timer then js.window.clearTimeout(timer); timer = nil end
+      local v = input.value or ""
+      local whole = v ~= "" and (tonumber(string.sub(v, 1, 4)) or 0) >= 1000
+      if not leaving and not whole then return end
+      typing = false
+      if v == (attrs[key] or "") then return end
+      if (v ~= "" and not whole) or (v == "" and input.validity.badInput) then return revert() end
+      write(key, v, input, revert)
+    end
     input = dom.input {
       type = "date",
       class = "tl-date",
       ["data-key"] = key,
       value = attrs[key] or "",
-      onchange = function(e) write(key, e.target.value, input, revert) end,
+      onkeydown = function(e)
+        if e.key == "Enter" then commit(true) elseif e.key ~= "Tab" then typing = true end
+      end,
+      onchange = function()
+        if not typing then return commit(true) end
+        if timer then js.window.clearTimeout(timer) end
+        timer = js.window.setTimeout(function() commit(false) end, 1000)
+      end,
+      onblur = function() commit(true) end,
     }
     return dom.label {
       class = "tl-attr",
@@ -1721,25 +1948,68 @@ function tl.healthOf(status, ups, now)
   return { key = u.health, label = label, age = age }
 end
 
+-- A YAML value on one line as { value =, comment = }: without its quotes, and
+-- the comment after it with the space before that.
+local function yamlRead(raw)
+  local q = string.match(raw, "^%s*([\"'])")
+  if q then
+    local v, rest = string.match(raw, "^%s*" .. q .. "(.-)" .. q .. "(.*)$")
+    if v then
+      if q == "\"" then v = string.gsub(v, "\\(.)", "%1") end
+      return { value = v, comment = string.match(rest, "^(%s+#.-)%s*$") or "" }
+    end
+  end
+  local at = string.find(raw, "%s+#")
+  if not at then return { value = trim(raw), comment = "" } end
+  return { value = trim(string.sub(raw, 1, at - 1)), comment = string.match(string.sub(raw, at), "^(.-)%s*$") }
+end
+
+-- `value` as YAML: in quotes unless it is plain words
+local function yamlWrite(value)
+  value = tostring(value)
+  if value == "" then return value end
+  local word = string.lower(value)
+  if string.find(value, "^[%w_][%w_ ./%-]*$") and not string.find(value, " $")
+    and not contains({ "true", "false", "null", "yes", "no", "on", "off" }, word) then
+    return value
+  end
+  value = string.gsub(value, "\\", "\\\\")
+  return "\"" .. string.gsub(value, "\"", "\\\"") .. "\""
+end
+
 -- Where frontmatter `key` is in `text`: the line ending of the block, the
--- first and last character of the key's line with its indented
--- continuation lines (nil when missing), and where the closing `---`
--- starts. nil when the text has no complete frontmatter block. Walks the
--- block line by line, so an empty block, a closing `---` at the end of the
--- file and CRLF line ends all count. Only a top-level `key:` counts.
+-- first and last character of the key's line with its continuation lines
+-- (nil when missing), and where the closing `---` starts. nil when the text
+-- has no complete frontmatter block. Walks the block line by line, so an
+-- empty block, a closing `---` at the end of the file and CRLF line ends all
+-- count. Only a top-level key counts, also a quoted one. Its value goes on
+-- over indented lines, blank lines before those, and, when nothing follows
+-- the colon, a list at the margin.
 local function frontmatterFind(text, key)
   local nl = string.match(text, "^%-%-%-(\r?\n)")
   if not nl then return nil end
-  local keyPat = "^" .. escapePattern(key) .. "%s*:"
+  local name = escapePattern(key)
+  local keyPats = { "^" .. name .. "%s*:", "^\"" .. name .. "\"%s*:", "^'" .. name .. "'%s*:" }
   local pos, from, to = 4 + #nl, nil, nil
+  local open, list = false, false
   while pos <= #text do
     local e = string.find(text, "\n", pos, true)
     local l = string.sub(text, pos, e or #text)
     if string.match(l, "^%-%-%-%s*$") then return nl, from, to, pos end
-    if from and to == pos - 1 and string.match(l, "^[ \t]") then
+    if open and (string.match(l, "^[ \t]+%S") or (list and string.match(l, "^%-%s"))) then
       to = e
-    elseif not from and string.match(l, keyPat) then
-      from, to = pos, e
+    elseif open and not string.find(l, "%S") then
+      -- a blank line: the value's own only if more of it follows
+    elseif not from then
+      for _, pat in ipairs(keyPats) do
+        local _, colon = string.find(l, pat)
+        if colon and not from then
+          from, to, open = pos, e, true
+          list = not string.find(string.sub(l, colon + 1), "%S")
+        end
+      end
+    else
+      open = false
     end
     if not e then break end
     pos = e + 1
@@ -1748,17 +2018,22 @@ end
 
 -- `text` with frontmatter `key` set to `value`, adding the key, or the whole
 -- frontmatter block, when missing. A nil `value` takes the key out. A
--- `key:` written as an indented list is replaced whole.
+-- `key:` written as a list is replaced whole; a comment after a one-line
+-- value stays.
 local function frontmatterSet(text, key, value)
   local nl, from, to, close = frontmatterFind(text, key)
   if value == nil then
     if not from then return text end
     return string.sub(text, 1, from - 1) .. string.sub(text, (to or #text) + 1)
   end
+  value = yamlWrite(value)
   if not nl then return "---\n" .. key .. ": " .. value .. "\n---\n" .. text end
-  local new = key .. ": " .. value .. nl
-  if from then return string.sub(text, 1, from - 1) .. new .. string.sub(text, to + 1) end
-  return string.sub(text, 1, close - 1) .. new .. string.sub(text, close)
+  if from then
+    local line = string.match(string.sub(text, from, to), "^[^:]*:([^\r\n]*)\r?\n?$")
+    local comment = line and yamlRead(line).comment or ""
+    return string.sub(text, 1, from - 1) .. key .. ": " .. value .. comment .. nl .. string.sub(text, to + 1)
+  end
+  return string.sub(text, 1, close - 1) .. key .. ": " .. value .. nl .. string.sub(text, close)
 end
 
 -- Set a project's status; nil takes `status:` out. Returns the status it
@@ -1768,12 +2043,15 @@ end
 --
 -- Not object.update: on an empty frontmatter block it writes a second block.
 function tl.setProjectStatus(project, status, expect)
-  return attempt(function()
+  return attempt(project, function()
     local text = tl.read(project)
+    if string.find(text, "^%-%-%-\r?\n%s*{") then
+      return nil, "The frontmatter of " .. project .. " is written in { }. Set its status by hand."
+    end
     local _, from, to = frontmatterFind(text, "status")
     local cur = false
     if from then
-      cur = trim(string.match(string.sub(text, from, to), "^[^:]*:([^\r\n]*)"))
+      cur = yamlRead(string.match(string.sub(text, from, to), "^[^:]*:([^\r\n]*)")).value
     end
     if expect ~= nil and cur ~= expect then return nil, project .. " has changed since. Nothing was changed." end
     tl.write(project, frontmatterSet(text, "status", status))
@@ -2542,44 +2820,63 @@ local function whenTokens(t, now, ends)
   return table.concat(tok, " ")
 end
 
+-- A task's text for telling tasks apart, from a page or from the index, which
+-- leaves out tags and joins lines: no attributes, tags or $anchors, one space
+-- between words. A task that is only links keeps those.
+local function taskWords(text)
+  local s = " " .. withoutAttrs(text)
+  s = string.gsub(s, "%s#[^%s#]+", " ")
+  s = string.gsub(s, "%s%$[%w_%-]+", " ")
+  s = trim(string.gsub(s, "[%s\\]+", " "))
+  local plain = tl.plainText(s)
+  return plain ~= "" and plain or s
+end
+
 -- Set the state of the task at `pos` on `page`, for tasks that are not a task
--- page's own. The position comes from the index and goes stale once an
--- earlier line on the page changes length, so the line must still hold the
--- task's text; otherwise the task is looked up by its text. Returns the
--- state it had, or nil and why nothing was written; with `expect`, writes
--- only while the task is in that state (an Undo).
+-- page's own. `name` is the task's text as the index has it. The position
+-- comes from the index and goes stale once an earlier line on the page
+-- changes length, so the task there must have that text; otherwise it is
+-- looked up by its text, and must be the only one with it. Returns the state
+-- it had, or nil and why nothing was written; with `expect`, writes only
+-- while the task is in that state (an Undo).
 function tl.setTaskStateAt(page, pos, name, state, expect)
-  return attempt(function()
+  return attempt(page, function()
     local text = tl.read(page)
-    local plain = tl.plainText(name or "")
-    local probe = string.sub(plain, 1, 30)
-    local function taskLine(s)
-      local _, p = string.find(s, "^%s*[-*] %[[^%[%]]*%]")
-      return p and string.sub(s, p + 1, p + 1) ~= "("
+    local want = taskWords(name or "")
+    -- the task starting on the line at `st`: { at =, cur =, words = }, or nil;
+    -- and where the next line starts
+    local function taskAt(st)
+      local nl = string.find(text, "\n", st, true) or (#text + 1)
+      local e = nl - 1
+      if string.sub(text, e, e) == "\r" then e = e - 1 end
+      local line = string.sub(text, st, e)
+      local p = taskMark(line, "[%s>]*")
+      if not p then return nil, nl + 1 end
+      return {
+        at = st + #string.match(line, "^[%s>]*"),
+        cur = stateIn(line),
+        words = taskWords(string.sub(text, st + p, taskEndIn(text, e))),
+      }, nl + 1
     end
-    local function lineAt(p)
-      local st = p + 1
-      while st > 1 and string.sub(text, st - 1, st - 1) ~= "\n" do st = st - 1 end
-      local en = string.find(text, "\n", st, true) or (#text + 1)
-      return st, en
-    end
-    local st, en = lineAt(pos or 0)
-    local line = string.sub(text, st, en - 1)
-    if not taskLine(line) or (probe ~= "" and not string.find(tl.plainText(line), probe, 1, true)) then
-      st = nil
+    local st = math.min((pos or 0) + 1, #text + 1)
+    while st > 1 and string.sub(text, st - 1, st - 1) ~= "\n" do st = st - 1 end
+    local task = taskAt(st)
+    if task and task.words ~= want then task = nil end
+    if not task and want ~= "" then
       local p = 1
       while p <= #text do
-        local e = string.find(text, "\n", p, true) or (#text + 1)
-        local l = string.sub(text, p, e - 1)
-        if taskLine(l) and string.find(tl.plainText(l), probe, 1, true) then st, line = p, l; break end
-        p = e + 1
+        local other, after = taskAt(p)
+        if other and other.words == want then
+          if task then return nil, "Several tasks on " .. page .. " have that text. Open the page to change one." end
+          task = other
+        end
+        p = after
       end
     end
-    if not st then return nil, "Could not find that task on " .. page end
-    local indent, cur = string.match(line, "^(%s*)[-*] %[([^%]]*)%]")
-    if expect and cur ~= expect then return nil, "That task has changed since. Nothing was changed." end
-    if cur ~= state then writeState(page, st - 1 + #indent, cur, state) end
-    return cur
+    if not task then return nil, "Could not find that task on " .. page end
+    if expect and task.cur ~= expect then return nil, "That task has changed since. Nothing was changed." end
+    if task.cur ~= state then writeState(page, task.at - 1, task.cur, state, text) end
+    return task.cur
   end)
 end
 
@@ -2609,7 +2906,7 @@ end
 -- to undo it when the task is on another page. `anchor` is what the panel
 -- opens under; `keyboard`: focus goes to the panel, and back to the row.
 function tl.pickRowState(o, row, anchor, keyboard)
-  local page, pos, title = o.page, o.pos, o.label
+  local page, pos, title, text = o.page, o.pos, o.label, o.text or o.label
   if o.source then
     tl.openTaskPopover(page, anchor, keyboard)
     return
@@ -2617,14 +2914,14 @@ function tl.pickRowState(o, row, anchor, keyboard)
   local choice = pickState("State: " .. title)
   if not choice then return end
   local state = choice.state
-  local old, why = tl.setTaskStateAt(page, pos, title, state)
+  local old, why = tl.setTaskStateAt(page, pos, text, state)
   if not old then return tl.failed(row, why) end
   tl.clearFailed(row)
   markRow(row, state)
   tl.refreshStates()
   if old ~= state and page ~= editor.getCurrentPage() then
     changed(named(title) .. " moved to " .. tl.labelOf(state), function()
-      local back, err = tl.setTaskStateAt(page, pos, title, old, state)
+      local back, err = tl.setTaskStateAt(page, pos, text, old, state)
       if not back then return tl.failed(nil, "Could not undo: " .. err) end
       if row.isConnected then markRow(row, old) end
       return true
@@ -3113,7 +3410,7 @@ local function focusData()
       local row = {
         name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.page .. "@" .. t.pos),
         label = t._title, title = titleMarkdown(t._title, t.page), cls = cls, chips = chips,
-        page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
+        text = t.name, page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
       }
       table.insert(rows, row)
       byName[row.name] = row
@@ -4294,8 +4591,7 @@ local function taskLineAtCursor()
     editor.flashNotification("This is a link to a task: open it first (Ctrl+. o)", "error")
     return nil
   end
-  local _, p = string.find(text, "^%s*[-*] %[[^%]%[]*%]")
-  if not p or string.sub(text, p + 1, p + 1) == "(" then
+  if not taskMark(text, "[%s>]*") then
     editor.flashNotification("Put the cursor on a task line", "error")
     return nil
   end
@@ -4308,17 +4604,20 @@ end
 local function attrSnippet(key, value, keep)
   local line = taskLineAtCursor()
   if not line then return end
-  local text = line.text
-  local s, e = string.find(text, "%[" .. key .. ":%s*%[%[[^%]]*%]%]%]")
-  if not s then s, e = string.find(text, "%[" .. key .. ":[^%]]*%]") end
+  local page = editor.getText()
+  -- the whole task: an attribute may stand on one of its further lines
+  local text = string.sub(page, line.from + 1, taskEndIn(page, line.from + #line.text))
+  local found
+  for _, a in ipairs(attrsIn(text)) do
+    if a.key == key then found = a end
+  end
   local from, to, piece
-  if s then
-    local old = string.match(string.sub(text, s, e), "^%[[^:]+:%s*(.-)%s*%]$")
-    if keep and old and old ~= "" then value = old end
-    from, to = line.from + s - 1, line.from + e
+  if found then
+    if keep and found.value ~= "" then value = found.value end
+    from, to = line.from + found.from - 1, line.from + found.to
     piece = "[" .. key .. ": " .. value .. "]"
   else
-    from, to = line.from + #(string.gsub(text, "%s+$", "")), line.to
+    from, to = line.from + #(string.gsub(line.text, "%s+$", "")), line.to
     piece = " [" .. key .. ": " .. value .. "]"
   end
   editor.replaceRange(from, to, piece)
@@ -4361,7 +4660,7 @@ tl._test = {
   dayNumber = dayNumber, isoOf = isoOf, addDays = addDays,
   weekStart = weekStart, daysAgo = daysAgo, ago = ago,
   minutesOf = minutesOf, fmtMinutes = fmtMinutes,
-  taskLineIn = taskLineIn, linkTarget = linkTarget,
+  taskLineIn = taskLineIn, linkTarget = linkTarget, attrsIn = attrsIn, taskEndIn = taskEndIn,
   frontmatterSet = frontmatterSet, focusSection = focusSection,
   blockAt = blockAt, subtaskBlocks = subtaskBlocks,
   byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,

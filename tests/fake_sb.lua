@@ -228,6 +228,14 @@ function fake.install()
       local state = string.match(head, "^[-*] %[([^%]]*)%]")
       local lineStart = pos == 0 or string.sub(text, pos, pos) == "\n"
         or string.match(string.sub(text, 1, pos), "\n[ \t]+$") ~= nil
+      -- as SilverBullet: a task with a $anchor has no page@pos ref, a CRLF
+      -- counts as one character, and an indented top-level task starts at
+      -- its line's first character
+      local line = string.match(head, "^[^\r\n]*")
+      if string.find(line, "%s%$[%w_%-]+") or string.find(string.sub(text, 1, pos), "\r\n", 1, true)
+        or string.find("\n" .. string.sub(text, 1, pos), "\n%w[^\n]*\n[ \t]+$") then
+        lineStart = false
+      end
       if not lineStart or state == nil or (obj.state ~= nil and state ~= obj.state) then
         error("object.update: object moved or was removed from " .. page .. ", query again")
       end
