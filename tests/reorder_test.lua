@@ -39,4 +39,9 @@ return function(t)
     eq((move("1. [[Tasks/a|a]]\r\n2. [[Tasks/b|b]] [time: 1h]\r\n", "Tasks/b", "b", "Tasks/a")),
       "2. [[Tasks/b|b]] [time: 1h]\r\n1. [[Tasks/a|a]]\r\n")
   end)
+
+  test("a card under a number does not take the next number along", function()
+    eq((move("1. Now\n   - [[Tasks/a|a]]\n2. Later\n   - [[Tasks/b|b]]\n", "Tasks/a", "a", nil, "Tasks/b")),
+      "1. Now\n2. Later\n   - [[Tasks/b|b]]\n   - [[Tasks/a|a]]\n")
+  end)
 end

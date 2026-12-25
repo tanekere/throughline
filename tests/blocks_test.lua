@@ -131,4 +131,26 @@ return function(t)
     eq(append("## Tasks\nintro\n## Updates\n", "- [[Tasks/b|b]]"), "## Tasks\nintro\n\n- [[Tasks/b|b]]\n\n## Updates\n")
     eq(append("text\n", "- [[Tasks/b|b]]"), "text\n\n## Tasks\n\n- [[Tasks/b|b]]\n")
   end)
+
+  test("a bullet between two numbers ends at the next number", function()
+    local text = "1. Groceries\n   - [ ] milk\n2. Garage\n   - [ ] oil\n"
+    local b = fn.blockAt(text, 18)
+    eq(b.lines, { "- [ ] milk" })
+    eq(string.sub(text, b.from + 1, b.to), "   - [ ] milk")
+    b = fn.blockAt("- a\n  1. b\n     - [ ] c\n  2. d\n", 18)
+    eq(b.lines, { "- [ ] c" })
+    -- with no number around it, "1986. " goes on the text
+    eq(fn.blockAt("- [ ] born in\n1986. in town\n", 3).lines, { "- [ ] born in", "1986. in town" })
+    eq(fn.blockAt("1. a\n\ntext\n  - [ ] born in\n1986. in town\n", 16).lines[2], "1986. in town")
+    eq(fn.subtaskBlocks("1. [ ] main\n   - [ ] one\n   2. [ ] two\n")[2].title, "two")
+  end)
+
+  test("taskEndIn: the same, whatever the line ends", function()
+    for _, eol in ipairs({ "\n", "\r\n" }) do
+      local text = "1. [ ] G" .. eol .. "   - [ ] alpha" .. eol .. "on" .. eol .. "2. [ ] Other [due: 1]" .. eol
+      local s = string.find(text, "- [ ] alpha", 1, true)
+      local e = fn.taskEndIn(text, s, s + 10)
+      eq(string.sub(text, s, e), "- [ ] alpha" .. eol .. "on")
+    end
+  end)
 end

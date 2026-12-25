@@ -345,12 +345,31 @@ end
 -- whether `line` is an item of a numbered list
 local function isNumbered(line) return string.find(line, "^[%s>]*%d+[.)][ \t]") ~= nil end
 
+-- whether the list item at line `at` of `ls` is in a numbered list, itself or
+-- by an item it is nested under
+local function inNumbered(ls, at)
+  if isNumbered(ls[at]) then return true end
+  local need = indentOf(ls[at])
+  for i = at - 1, 1, -1 do
+    if need == 0 then return false end
+    local l = ls[i]
+    if itemMark(l) and indentOf(l) < need then
+      if isNumbered(l) then return true end
+      need = indentOf(l)
+    elseif string.find(l, "^%S") and not string.find(ls[i - 1] or "", "%S") then
+      -- text at the margin after a blank line ends the lists above it
+      return false
+    end
+  end
+  return false
+end
+
 -- The last line of the list item that starts at line `at` of `ls`: with the
 -- lines its text goes on over, and everything indented deeper, also after
 -- blank lines. Blank lines after the last of those are not the item's.
 local function itemEnd(ls, at)
   local indent, last = indentOf(ls[at]), at
-  local numbered = isNumbered(ls[at])
+  local numbered = inNumbered(ls, at)
   while ls[last + 1] and not startsBlock(ls[last + 1], numbered) do last = last + 1 end
   for i = last + 1, #ls do
     if string.find(ls[i], "%S") then
@@ -1114,13 +1133,20 @@ end
 -- at `e`: a task runs over the lines after it until a blank line or another
 -- block, and attributes there are the task's as well.
 local function taskEndIn(text, s, e)
-  local numbered = isNumbered(string.sub(text, s, e))
+  local numbered
   while true do
     local _, nl = string.find(text, "^\r?\n", e + 1)
     if not nl or nl >= #text then return e end
     local stop = (string.find(text, "\n", nl + 1, true) or (#text + 1)) - 1
     if string.sub(text, stop, stop) == "\r" then stop = stop - 1 end
-    if startsBlock(string.sub(text, nl + 1, stop), numbered) then return e end
+    local line = string.sub(text, nl + 1, stop)
+    if numbered == nil and isNumbered(line) then
+      -- only now, as it reads the page from the top
+      local ls = splitLines((string.gsub(string.sub(text, 1, e), "\r\n", "\n")))
+      local _, below = string.gsub(string.sub(text, s, e), "\n", "")
+      numbered = inNumbered(ls, #ls - below)
+    end
+    if startsBlock(line, numbered) then return e end
     e = stop
   end
 end
@@ -4638,7 +4664,7 @@ local function subtaskBlocks(text)
       childIndent = childIndent or ind
       if ind <= childIndent and startsBlock(l, numbered) then
         childIndent = ind
-        numbered = isNumbered(l)
+        numbered = isNumbered(l) or isNumbered(ls[at])
         cur = nil
         if taskMark(l, "[ \t]*") then
           cur = { lines = {} }
