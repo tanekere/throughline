@@ -238,8 +238,68 @@ local function folderSetting(key, default)
 end
 tl.taskFolder = folderSetting("throughline.taskFolder", "Tasks/")
 tl.projectFolder = folderSetting("throughline.projectFolder", "Projects/")
-function tl.states() return config.get("throughline.states", {}) end
-function tl.projectStatuses() return config.get("throughline.projectStatuses", {}) end
+
+-- A value from the index, a setting or a widget's option as text, whatever its
+-- type: a list or link as it is written, in [ ]. nil stays nil.
+function tl.textOf(v)
+  if v == nil then return nil end
+  local s = tostring(v)
+  if type(v) == "table" then s = string.gsub(string.gsub(s, "{", "["), "}", "]") end
+  return s
+end
+
+-- The same for an option that may be left out: nil also for false and "".
+function tl.option(v)
+  local s = v and tl.textOf(v)
+  return s and s ~= "" and s or nil
+end
+
+-- A setting that is a list of states or statuses, made safe to use: each entry
+-- has its name (under `name`) and a label, as text, and a category that exists
+-- or, for a state, none. What cannot be used is left out and said once.
+-- SilverBullet itself refuses a setting that is no list. `spare` is added when
+-- no entry is open, as there would be no place for a task. Kept until the
+-- setting changes.
+function tl.listSetting(key, name, categories, spare)
+  local raw, value
+  local function odd(what) pcall(editor.flashNotification, key .. ": " .. what, "error") end
+  return function()
+    local v = config.get(key, {})
+    if v == raw then return value end
+    local out, open = {}, false
+    for i, e in ipairs(v) do
+      if type(e) ~= "table" then e = { [name] = e } end
+      local id = tl.option(e[name])
+      if id then
+        local entry = {}
+        for k, x in pairs(e) do entry[k] = x end
+        entry[name] = id
+        entry.label = tl.option(e.label) or (id == " " and "Planned" or id)
+        entry.column = tl.option(e.column)
+        local cat = tl.option(e.category)
+        if cat and not string.find(", " .. categories .. ",", ", " .. cat .. ",", 1, true) then
+          odd("\"" .. cat .. "\", the category of " .. entry.label .. ", is not one of " .. categories)
+          cat = nil
+        end
+        -- like a status that is not configured at all (tl.statusOf)
+        if not cat and name == "status" then cat = "started" end
+        entry.category = cat
+        open = open or not (cat == "done" or cat == "cancelled" or not cat and (e.closed or id == "x" or id == "CANCELLED"))
+        table.insert(out, entry)
+      else
+        odd("entry " .. i .. " has no " .. name)
+      end
+    end
+    if not open then table.insert(out, 1, spare) end
+    value = out
+    raw = v -- last, as in folderSetting
+    return value
+  end
+end
+tl.states = tl.listSetting("throughline.states", "state", "backlog, planned, active, held, done, cancelled",
+  { state = " ", label = "Planned", category = "planned", column = "To do" })
+tl.projectStatuses = tl.listSetting("throughline.projectStatuses", "status",
+  "backlog, planned, started, paused, completed, canceled", { status = "active", label = "Active", category = "started" })
 function tl.updateDays() return config.get("throughline.updateDays", 7) end
 function tl.upcomingDays() return config.get("throughline.upcomingDays", 7) end
 
@@ -453,9 +513,10 @@ local function today()
 end
 
 local months = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+-- "Dec 31"; what is no date stays as it is
 local function shortDate(iso)
+  if not tl.dateOf(iso) then return iso end
   local _, m, d = string.match(iso, "^(%d+)-(%d+)-(%d+)")
-  if not m then return iso end
   return months[tonumber(m)] .. " " .. tonumber(d)
 end
 
@@ -485,6 +546,20 @@ local function isoOf(n)
   local y = yoe + era * 400
   if m <= 2 then y = y + 1 end
   return string.format("%04d-%02d-%02d", y, m, d)
+end
+
+-- The day a value stands for, as an ISO date: 2026-12-31, also with a time after
+-- it. nil for anything else, a day that does not exist included.
+function tl.dateOf(v)
+  local iso, rest = string.match(tl.textOf(v) or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)(.*)$")
+  if not iso or string.find(rest, "^[^%sT]") or isoOf(dayNumber(iso)) ~= iso then return nil end
+  return iso
+end
+
+-- A progress value as a whole number from 0 to 100: 60, "60" or 60%; else nil.
+function tl.percentOf(v)
+  local n = string.match(tl.textOf(v) or "", "^%s*([-+]?%d+%.?%d*)%s*%%?%s*$")
+  return n and math.max(0, math.min(100, math.floor(tonumber(n) + 0.5)))
 end
 
 local function addDays(iso, n) return isoOf(dayNumber(iso) + n) end
@@ -785,9 +860,9 @@ end
 
 -- Report a write that failed: in a notification, and on the control `el`
 -- that made it, which gets an outline and the reason as its tooltip until
--- it is used again or the widget is drawn again.
-function tl.failed(el, why)
-  editor.flashNotification(why, "error")
+-- it is used again or the widget is drawn again. With `quiet`, only the latter.
+function tl.failed(el, why, quiet)
+  if not quiet then editor.flashNotification(why, "error") end
   if not el then return end
   if not el.getAttribute("data-tl-failed") then
     el.setAttribute("data-tl-title", el.getAttribute("title") or "")
@@ -1075,6 +1150,33 @@ local function pendingState(page, indexed)
   return p.state
 end
 
+-- Make the dates and the progress of task `t` ones the rest can rely on: an ISO
+-- date and a number from 0 to 100, or nil. The index has them in any type, as
+-- they were written. What was written in another way, [due: next week],
+-- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key.
+tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf }
+function tl.cleanAttrs(t)
+  local written
+  for key, read in pairs(tl.attrReaders) do
+    local text = tl.textOf(t[key])
+    if text then
+      t[key] = read(text)
+      if text ~= "" and text ~= tostring(t[key]) then
+        written = written or {}
+        written[key] = text
+      end
+    end
+  end
+  t.written = written
+  return t
+end
+
+-- What to say of a value from t.written that could not be read.
+function tl.oddNote(key, text)
+  return "[" .. key .. ": " .. text .. "] is not " ..
+    (key == "progress" and "a number from 0 to 100" or "a date such as " .. today())
+end
+
 -- `list`, tasks from the index, made safe to use. An attribute in a task's
 -- text takes the place of the index's own field of that name: [name: 7] is
 -- the task's name, a number, and [tags: home] its tags, no longer a list.
@@ -1092,8 +1194,13 @@ local function cleanTasks(list)
       if type(t.state) ~= "string" then t.state = tostring(t.state or " ") end
       if type(t.name) ~= "string" then t.name = tostring(t.name or "") end
       if t.links and type(t.links) ~= "table" then t.links = nil end
-      if t.tags and type(t.tags) ~= "table" then t.tags = { tostring(t.tags) } end
-      table.insert(out, t)
+      if t.tags and type(t.tags) ~= "table" then t.tags = { t.tags } end
+      for _, list in ipairs({ t.links or {}, t.tags or {} }) do
+        for i, v in ipairs(list) do
+          if type(v) ~= "string" then list[i] = tl.textOf(v) end
+        end
+      end
+      table.insert(out, tl.cleanAttrs(t))
     end
   end
   return out
@@ -1290,8 +1397,8 @@ function tl.taskAttrs(page)
   return attrs
 end
 
--- The state and the due date (or false) of the task on a task page with text
--- `text`; nil when it has no task.
+-- The state of the task on a task page with text `text`, and its due date: what
+-- is written when that is no date, false without one. nil when it has no task.
 function tl.stateAndDue(text)
   local s, e = taskLineIn(text)
   if not s then return nil end
@@ -1299,12 +1406,12 @@ function tl.stateAndDue(text)
   for _, a in ipairs(attrsIn(string.sub(text, s, taskEndIn(text, s, e)))) do
     if a.key == "due" then due = unquote(a.value) end
   end
-  return stateIn(string.sub(text, s, e)), due ~= "" and due
+  return stateIn(string.sub(text, s, e)), tl.dateOf(due) or due ~= "" and due
 end
 
 -- remember a due date just written, until the index has it
 local function noteDue(page, value)
-  local due = (value ~= nil and tostring(value) ~= "") and tostring(value) or false
+  local due = tl.dateOf(value) or tl.option(value) or false
   tl.pendingDue[page] = { due = due, at = clock() }
   if tl.dueMap then tl.dueMap[page] = due end
 end
@@ -1385,8 +1492,8 @@ end
 -- else the share of its subtasks that are done (cancelled ones left out),
 -- else nil.
 local function taskProgress(progressAttr, subs)
-  local n = tonumber(progressAttr)
-  if n then return math.max(0, math.min(100, math.floor(n + 0.5))) end
+  local n = tl.percentOf(progressAttr)
+  if n then return n end
   local done, total = 0, 0
   for _, s in ipairs(subs or {}) do
     local cat = tl.categoryOf(s.state)
@@ -1469,7 +1576,7 @@ local function stateButtons(current, onPick)
         if onPick(state, b) then tl.markStateButtons(b.closest(".tl-pop-states"), state) end
       end,
       dom.span { class = "tl-icon", ["data-tl-state"] = shownState(state) },
-      st.label,
+      dom.text(st.label),
     })
   end
   return dom.div { class = "tl-pop-states", role = "group", ["aria-label"] = "State", table.unpack(buttons) }
@@ -1546,13 +1653,18 @@ local function attrForm(page, attrs, subs, onChange)
       changed(attrMessage(tl.titleOf(page), key, value), function() return tl.undoAttr(page, key, old, now, why) end)
     end
   end
+  -- the page has a value for `key` that control `el` cannot show: say so on it
+  local function markOdd(key, el)
+    local v = attrs[key]
+    if v and v ~= "" and not tl.attrReaders[key](v) then tl.failed(el, tl.oddNote(key, v), true) end
+  end
   local function dateRow(key, label)
     local input
     local typing = false
     -- What the field showed when it was last filled: "" also for a value that
     -- is no date, "next week", which stays until a date is chosen.
     local filled
-    local function fill(v) input.value = v or ""; filled = input.value end
+    local function fill(v) input.value = tl.dateOf(v) or ""; filled = input.value end
     local function revert() fill(attrs[key]) end
     -- Write the field's date. A date being typed changes with every key
     -- (2026-12-02, 2026-12-24, ...) and nothing tells which one is the last, so
@@ -1573,7 +1685,7 @@ local function attrForm(page, attrs, subs, onChange)
       type = "date",
       class = "tl-date",
       ["data-key"] = key,
-      value = attrs[key] or "",
+      value = tl.dateOf(attrs[key]) or "",
       onkeydown = function(e)
         if e.key == "Enter" then return commit() end
         -- a digit, of any script, or what empties or steps a part of the date
@@ -1591,6 +1703,7 @@ local function attrForm(page, attrs, subs, onChange)
       end,
     }
     filled = input.value
+    markOdd(key, input)
     return dom.label {
       class = "tl-attr",
       dom.span { class = "tl-attr-label", label },
@@ -1602,6 +1715,7 @@ local function attrForm(page, attrs, subs, onChange)
           e.preventDefault()
           fill("")
           write(key, nil, e.target, revert)
+          if not attrs[key] then tl.clearFailed(input) end
         end,
         "×",
       },
@@ -1613,17 +1727,18 @@ local function attrForm(page, attrs, subs, onChange)
   local function showProgress()
     local pct = taskProgress(attrs.progress, subs) or 0
     range.value = tostring(pct)
-    shown.textContent = attrs.progress and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set")
+    shown.textContent = tl.percentOf(attrs.progress) and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set")
   end
-  local pct = taskProgress(attrs.progress, subs) or 0
-  shown = dom.span { class = "tl-attr-value", attrs.progress and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set") }
+  shown = dom.span { class = "tl-attr-value" }
   range = dom.input {
-    type = "range", min = "0", max = "100", step = "5", value = tostring(pct),
+    type = "range", min = "0", max = "100", step = "5",
     class = "tl-range",
     ["data-key"] = "progress",
     oninput = function(e) shown.textContent = e.target.value .. "%" end,
     onchange = function(e) write("progress", e.target.value, range, showProgress) end,
   }
+  showProgress()
+  markOdd("progress", range)
   -- Blocked by: another task page, chosen from the open ones
   -- shown as a link to the blocking task; "nothing" when there is none
   local blocker = linkTarget(attrs.blockedBy)
@@ -1709,6 +1824,7 @@ local function attrForm(page, attrs, subs, onChange)
           range.value = tostring(auto or 0)
           shown.textContent = auto and (auto .. "% · subtasks") or "not set"
           write("progress", nil, e.target, showProgress)
+          if not attrs.progress then tl.clearFailed(range) end
         end,
         "×",
       },
@@ -1725,24 +1841,35 @@ end
 -- its projections; dragging a card rewrites that list.
 ---------------------------------------------------------------------------
 
--- The due and scheduled chips of a task, amber when today and, for a due
--- date, red when past, unless the task is finished. A past scheduled date is
--- not late: it only means the task can start. The stylesheet draws a flag before a due date
--- and a calendar before a scheduled one. Shared with the Focus list.
+-- The chip for a value from t.written that could not be read: the text itself,
+-- cut short when long.
+function tl.oddChip(cls, key, text)
+  local shown = #text > 24 and string.sub(text, 1, 23) .. "…" or text
+  return { cssClass = "tl-chip tl-odd " .. cls, title = tl.oddNote(key, text), text = shown }
+end
+
+-- The due and scheduled chips of a task (from cleanAttrs), amber when today
+-- and, for a due date, red when past, unless the task is finished. A past
+-- scheduled date is not late: it only means the task can start. The stylesheet
+-- draws a flag before a due date and a calendar before a scheduled one. Shared
+-- with the Focus list.
 local function dateChips(t, now)
   local closed = isClosed(t)
   local chips = {}
-  local function chip(date, what)
-    if not date then return end
-    date = tostring(date)
+  local function chip(what)
+    local date, written = t[what], t.written and t.written[what]
+    if not date then
+      if written then table.insert(chips, tl.oddChip("tl-d-" .. what, what, written)) end
+      return
+    end
     local cls = "tl-chip tl-d-" .. what
     if not closed and what == "due" and date < now then cls = cls .. " tl-overdue"
     elseif not closed and date == now then cls = cls .. " tl-today" end
     local text = date == now and "Today" or shortDate(date)
-    table.insert(chips, { cssClass = cls, title = what .. " " .. date, text = text })
+    table.insert(chips, { cssClass = cls, title = what .. " " .. (written or date), text = text })
   end
-  chip(t.due, "due")
-  chip(t.scheduled, "scheduled")
+  chip("due")
+  chip("scheduled")
   return chips
 end
 
@@ -1791,6 +1918,12 @@ local function cardChips(t, now, subs)
   for _, c in ipairs(dateChips(t, now)) do table.insert(chips, chipElement(c)) end
   local pct = taskProgress(t.progress, subs)
   if pct then table.insert(chips, progressChip(pct)) end
+  local odd = t.written and t.written.progress
+  if odd and not tl.percentOf(odd) then
+    local c = tl.oddChip("tl-tprog", "progress", odd)
+    c.text = "progress: " .. c.text
+    table.insert(chips, chipElement(c))
+  end
   local blocked = blockedChip(t.blockedBy)
   if blocked then table.insert(chips, chipElement(blocked)) end
   return chips
@@ -1986,7 +2119,7 @@ local function card(t, now, subs)
     dom.summary {
       class = "tl-card-head",
       dom.span { class = "tl-icon", ["data-tl-state"] = shownState(t.state) },
-      dom.span { class = "tl-title", title = title, title },
+      dom.span { class = "tl-title", title = title, tl.titleElement(title, page) },
       dom.span { class = "tl-chips", table.unpack(chips) },
     },
     dom.div {
@@ -2063,13 +2196,13 @@ function tl.refreshCard(page)
   for i = 0, cards.length - 1 do
     local el = cards.item(i)
     local auto = el.getAttribute("data-auto")
-    local t = {
+    local t = tl.cleanAttrs({
       page = page,
       state = el.getAttribute("data-state"),
       due = attrs.due, scheduled = attrs.scheduled,
-      progress = attrs.progress or (auto ~= "" and auto or nil),
-      blockedBy = attrs.blockedBy,
-    }
+      progress = attrs.progress, blockedBy = attrs.blockedBy,
+    })
+    t.progress = t.progress or auto
     local span = el.querySelector(".tl-chips")
     span.innerHTML = ""
     for _, c in ipairs(cardChips(t, today(), nil)) do span.appendChild(c) end
@@ -2508,7 +2641,7 @@ local function column(title, columnKey, cards, project, opts)
     dom.div {
       class = "tl-col-head",
       dom.span { class = "tl-icon", ["data-tl-state"] = shownState(opts.iconState or "x") },
-      dom.span { class = "tl-col-title", title },
+      dom.span { class = "tl-col-title", dom.text(title) },
       dom.span { class = "tl-count", tostring(#cards) },
       opts.backlog and dom.button {
         class = "tl-bl-toggle",
@@ -2533,10 +2666,15 @@ end
 -- and a button under the board adds them to the list. A card that is not in
 -- the page's lists has data-unlisted.
 function tl.board(project)
-  project = project or widgetPage()
+  if type(project) == "table" then project = project.project end
+  local given = tl.option(project)
+  project = given or widgetPage()
   tl.beforeRedraw(project)
   local now = today()
   local tasks = tl.sources(project)
+  if given and #tasks == 0 and not pageExists(project) then
+    return widget.htmlBlock(dom.div { class = "tl-focus-empty", dom.text(projectProblem(project)) })
+  end
   local rank, listed = listOrder(project)
   table.sort(tasks, function(a, b)
     local ra, rb = rank[a.page], rank[b.page]
@@ -2623,7 +2761,7 @@ local healthLabels = { ["on-track"] = "On track", ["at-risk"] = "At risk", ["off
 
 -- "On track", "on_track" and "ontrack" all become "on-track"
 local function normHealth(h)
-  h = string.gsub(string.lower(trim(tostring(h or ""))), "[%s_]+", "-")
+  h = string.gsub(string.lower(trim(tl.option(h) or "")), "[%s_]+", "-")
   if h == "ontrack" then h = "on-track" end
   if h == "atrisk" then h = "at-risk" end
   if h == "offtrack" then h = "off-track" end
@@ -2644,7 +2782,8 @@ end
 -- status key or its label; no status means the first started one
 function tl.statusOf(p)
   local statuses = tl.projectStatuses()
-  local want = p.status and string.lower(trim(tostring(p.status))) or nil
+  local label = tl.option(p.status)
+  local want = label and string.lower(trim(label))
   if not want or want == "" then
     for _, s in ipairs(statuses) do
       if s.category == "started" then return s end
@@ -2652,10 +2791,10 @@ function tl.statusOf(p)
     return statuses[1] or { status = "active", label = "Active", category = "started" }
   end
   for _, s in ipairs(statuses) do
-    if string.lower(s.status) == want or string.lower(s.label or "") == want then return s end
+    if string.lower(s.status) == want or string.lower(s.label) == want then return s end
   end
   -- an unknown status gets its own section, treated as started
-  return { status = want, label = tostring(p.status), category = "started", unknown = true }
+  return { status = want, label = label, category = "started", unknown = true }
 end
 
 -- Newest update first. Post update writes at the top, so of two on one day the
@@ -2671,9 +2810,12 @@ end
 function tl.updatesOf(text)
   local ups, cur = {}, nil
   for _, line in ipairs(splitLines(text)) do
-    local date, health = string.match(line, "^#+%s+(%d%d%d%d%-%d%d%-%d%d)[^%[]*%[health:%s*([^%]]+)%]")
-    if date then
-      cur = { date = date, health = normHealth(health), lines = {}, pos = #ups }
+    local date, health = tl.dateOf(string.match(line, "^#+%s+(%d%d%d%d%-%d%d%-%d%d)")), ""
+    for _, a in ipairs(date and attrsIn(line) or {}) do
+      if a.key == "health" then health = normHealth(unquote(a.value)) end
+    end
+    if health ~= "" then
+      cur = { date = date, health = health, lines = {}, pos = #ups }
       table.insert(ups, cur)
     elseif string.match(line, "^#") then
       cur = nil
@@ -2692,10 +2834,11 @@ end
 local function indexedUpdates(pages)
   local out = {}
   for _, h in ipairs(query[[from h = index.headers() where h.health]]) do
-    local date = pages[h.page] and string.match(h.name or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)")
-    if date then
+    local date = pages[h.page] and tl.dateOf(string.match(tl.textOf(h.name) or "", "^%s*(%d%d%d%d%-%d%d%-%d%d)"))
+    local health = normHealth(h.health)
+    if date and health ~= "" then
       out[h.page] = out[h.page] or {}
-      table.insert(out[h.page], { date = date, health = normHealth(h.health), pos = h.pos or #out[h.page] })
+      table.insert(out[h.page], { date = date, health = health, pos = h.pos or #out[h.page] })
     end
   end
   for _, ups in pairs(out) do
@@ -2892,12 +3035,12 @@ local function timeEntries()
   local function add(o)
     if o.time and not seen[o.ref] then
       seen[o.ref] = true
-      local day = o.date and tostring(o.date) or string.match(o.page or "", "(%d%d%d%d%-%d%d%-%d%d)")
+      local day = tl.dateOf(o.date) or string.match(o.page, "(%d%d%d%d%-%d%d%-%d%d)")
       table.insert(out, { links = o.links or {}, minutes = minutesOf(o.time), day = day })
     end
   end
-  for _, o in ipairs(query[[from index.tag "item" where _.time]]) do add(o) end
-  for _, o in ipairs(query[[from index.tasks() where _.tag == "task" and _.time]]) do add(o) end
+  for _, o in ipairs(cleanTasks(query[[from index.tag "item" where _.time]])) do add(o) end
+  for _, o in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.time]])) do add(o) end
   return out
 end
 
@@ -3042,10 +3185,15 @@ local function stat(label, value, cls)
   return dom.div { class = "tl-stat " .. (cls or ""), dom.span { class = "tl-stat-label", dom.text(label) }, dom.span { class = "tl-stat-value", dom.text(value) } }
 end
 
--- The text under project `name`'s latest update, read from the page.
-local function updateText(name)
+-- The text under project `name`'s update `latest` (from indexedUpdates), read
+-- from the page: under the newest one with that date and health.
+local function updateText(name, latest)
   local ok, text = pcall(tl.read, name)
-  local u = tl.updatesOf(ok and text or "")[1]
+  local ups = tl.updatesOf(ok and text or "")
+  local u = ups[1]
+  for i = #ups, 1, -1 do
+    if ups[i].date == latest.date and ups[i].health == latest.health then u = ups[i] end
+  end
   local t = u and u.text or ""
   return dom.div { class = "tl-update-text", t ~= "" and t or "_No text._" }
 end
@@ -3064,7 +3212,7 @@ local function projectBody(d, now)
         dom.span { class = "tl-update-date", dom.text(shortDate(u.date) .. " · " .. ago(u.date, now)) },
         healthPill({ key = u.health, label = healthLabels[u.health] or u.health }),
       },
-      updateText(name),
+      updateText(name, u),
     }
   else
     latest = dom.div { class = "tl-update tl-update-empty", "No updates yet. Post one with “Post update”." }
@@ -3243,7 +3391,7 @@ end
 -- ${throughline.projects()}: every project as a card, in sections by status.
 -- opts.status limits it to some statuses, e.g. { status = { "active" } }.
 function tl.projects(opts)
-  opts = opts or {}
+  if type(opts) ~= "table" then opts = { status = opts } end
   local now = today()
   local cols = boardColumns()
   local data = projectData(now)
@@ -3268,11 +3416,17 @@ function tl.projects(opts)
     return byStatus[s.status]
   end
   for _, s in ipairs(tl.projectStatuses()) do section(s) end
-  local only = opts.status
-  if type(only) == "string" then only = { only } end
+  local only, unknown = {}, nil
+  for _, v in ipairs(type(opts.status) == "table" and opts.status or { opts.status }) do
+    if tl.option(v) then
+      local s = tl.statusOf({ status = v })
+      table.insert(only, s.status)
+      unknown = unknown or s.unknown
+    end
+  end
   local hiddenCount, shown = 0, 0
   for _, d in ipairs(data) do
-    if not only or contains(only, d.status.status) then
+    if #only == 0 or contains(only, d.status.status) then
       table.insert(section(d.status).cards, projectCard(d, now, cols))
       shown = shown + 1
     end
@@ -3303,6 +3457,16 @@ function tl.projects(opts)
       dom.div { class = "tl-pgrid", table.unpack(s.cards) },
     })
   end
+  -- an empty overview would not tell a status misspelt in the options
+  local none
+  if shown == 0 and #data > 0 then
+    none = "No project has the status " .. table.concat(only, " or ") .. "."
+    if unknown then
+      local names = {}
+      for _, s in ipairs(tl.projectStatuses()) do table.insert(names, s.status) end
+      none = none .. " The statuses are " .. table.concat(names, ", ") .. "."
+    end
+  end
   local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
   return widget.htmlBlock(dom.div { -- as for tl.board
     class = show and "tl-projects tl-show-closed" or "tl-projects",
@@ -3327,7 +3491,7 @@ function tl.projects(opts)
       class = "tl-focus-empty",
       "No projects yet. Press New project, or tag any page #project. ",
       dom.button { class = "tl-button", onclick = function() tl.createDemoProject() end, "Create demo project" },
-    } or dom.span {},
+    } or none and dom.div { class = "tl-focus-empty", dom.text(none) } or dom.span {},
     table.unpack(nodes),
   })
 end
@@ -3679,7 +3843,8 @@ local function focusTasks()
   for _, t in ipairs(all) do
     if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
       local own = sourceOf[t.page]
-      if not startsWith(t.page, folder) or (own and own.pos == t.pos) or t.due or t.scheduled then
+      local odd = t.written or {}
+      if not startsWith(t.page, folder) or (own and own.pos == t.pos) or t.due or t.scheduled or odd.due or odd.scheduled then
         table.insert(out, t)
       end
     end
@@ -4099,7 +4264,8 @@ end
 -- The dropdowns of the filter bar. Their choices are built from what the list
 -- actually contains (projects, tags and folders in use), plus the configured
 -- open states. `inUse` holds sets of projects, tags and folders. What the
--- filter is set to, or starts from, is a choice even with no task there.
+-- filter is set to, or starts from, is a choice even with no task there, and
+-- also when Focus does not know it: dropped, it would leave every task on show.
 local fillFilterBar
 local function focusFilters(list, inUse)
   local current = list.filter
@@ -4136,6 +4302,19 @@ local function focusFilters(list, inUse)
     { value = "month", label = "Next 30 days" },
     { value = "undated", label = "No date" },
   }
+
+  local function offer(opts, value, known, name)
+    for _, o in ipairs(opts) do
+      if o.value == value then return end
+    end
+    table.insert(opts, { value = value, label = known or name .. " (unknown)" })
+  end
+  for _, f in ipairs({ current, list.defaults }) do
+    local kind, name = string.match(f.state or "", "^([sc]):(.*)$")
+    if kind == "s" then offer(stateOpts, f.state, stateEntry(name) and tl.labelOf(name), name) end
+    if kind == "c" then offer(catOpts, f.state, categoryLabels[name], name) end
+    if f.when then offer(whenOpts, f.when, nil, f.when) end
+  end
 
   local tagOpts = {}
   for _, tag in ipairs(sortedKeys(used.tags)) do table.insert(tagOpts, { value = tag, label = "#" .. tag }) end
@@ -4258,6 +4437,14 @@ local function titleMarkdown(title, page)
     text = "\\" .. text
   end
   return { text = escapeTitle(text), sourcePage = page, maxChars = 2000 }
+end
+
+-- The title of the task on `page` as an element, for a board card and the task
+-- panel: drawn as SilverBullet draws a Focus row's.
+function tl.titleElement(title, page)
+  local md = titleMarkdown(title, page)
+  if not md then return dom.text(title) end
+  return markdown.renderToDom(widget.markdownSummary(md.text, md))
 end
 
 -- Every open task as rows for SilverBullet's tree: a folder row per
@@ -4586,7 +4773,9 @@ end
 -- list comes on screen. A plain element would not do, since SilverBullet
 -- keeps it when the list scrolls out of view but takes the tree in it down.
 function tl.focus(opts)
-  opts = opts or {}
+  local given = type(opts) == "table" and opts or { project = opts }
+  opts = {}
+  for _, k in ipairs({ "project", "state", "category", "when", "tag", "source", "id" }) do opts[k] = tl.option(given[k]) end
   -- asked now: when the function runs, only the open page is known
   local on, host = widgetPage(), editor.getCurrentPage()
   local this = opts.project == "this" and on
@@ -4622,7 +4811,7 @@ function tl.stateOf(page)
     local m, due, title = {}, {}, {}
     for _, t in ipairs(tl.sources(nil)) do
       m[t.page] = t.state
-      due[t.page] = t.due and tostring(t.due) or false
+      due[t.page] = t.due or t.written and t.written.due or false
       title[t.page] = tl.plainText(t.name)
     end
     -- task pages written moments ago, which the index does not know yet
@@ -4645,7 +4834,8 @@ function tl.titleOf(page)
   return (tl.titleMap and tl.titleMap[page]) or basename(page)
 end
 
--- The due date of task page `page`, or false; from the same cache.
+-- The due date of task page `page`, what is written there when that is no date,
+-- or false; from the same cache.
 function tl.dueOf(page)
   if not stateCacheFresh() then tl.stateOf(page) end
   return tl.dueMap and tl.dueMap[page]
@@ -4677,7 +4867,7 @@ function tl.markLinks()
       if a.getAttribute("data-tl-due") ~= label then
         if label then a.setAttribute("data-tl-due", label) else a.removeAttribute("data-tl-due") end
       end
-      local late = (due and not tl.isClosedState(st) and due < now) and "1" or nil
+      local late = (due and not tl.isClosedState(st) and due < now and tl.dateOf(due)) and "1" or nil
       if a.getAttribute("data-tl-late") ~= late then
         if late then a.setAttribute("data-tl-late", late) else a.removeAttribute("data-tl-late") end
       end
@@ -4880,7 +5070,7 @@ function tl.openTaskPopover(page, anchor, keyboard)
         class = "tl-pop-title",
         href = "/" .. page,
         onclick = function(e) e.preventDefault(); tl.closePopover(); editor.navigate(page) end,
-        tl.titleOf(page),
+        tl.titleElement(tl.titleOf(page), page),
       },
     },
     states,
@@ -5950,6 +6140,7 @@ tl._test = {
   facetClass = facetClass, titleMarkdown = titleMarkdown, focusData = focusData,
   cleanTasks = cleanTasks, projectData = projectData, isUnknownState = isUnknownState,
   subtasksByPage = subtasksByPage, listedOn = listedOn,
+  dateChips = dateChips, focusFilters = focusFilters, shortDate = shortDate,
 }
 ```
 
@@ -6274,6 +6465,8 @@ html[data-sb-scheme="dark"] {
 }
 .tl-overdue { color: var(--tl-red-text); background: color-mix(in srgb, var(--tl-red) 12%, transparent); padding: 0 7px; font-weight: 550; }
 .tl-today { color: var(--tl-amber-text); background: color-mix(in srgb, var(--tl-amber) 14%, transparent); padding: 0 7px; font-weight: 550; }
+/* a date or progress that cannot be read, as it is written; its tooltip says why */
+.tl-odd { text-decoration: underline wavy var(--tl-red-text); text-underline-offset: 2px; }
 /* the icons of the date and blocked-by chips, in the chip's own colour */
 :is(.tl-d-due, .tl-d-scheduled, .tl-blocked)::before {
   content: "";
