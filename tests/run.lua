@@ -20,7 +20,7 @@ local files = {
   "set_task_attr_test", "blocks_test", "focus_test", "settings_test",
   "delete_projection_test", "overview_test", "capture_test",
   "state_write_test", "reorder_test", "owner_answers_test",
-  "board_test",
+  "board_test", "pending_test",
   "ai_test",
 }
 
