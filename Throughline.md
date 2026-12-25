@@ -2411,6 +2411,7 @@ function tl.board(project)
   local board = dom.div {
     class = hideBacklog and "tl-board tl-hide-backlog" or "tl-board",
     ["data-project"] = project,
+    tabindex = "-1", -- clicks: see Shared widget chrome in the stylesheet
     table.unpack(cols),
   }
   tl.recountUnlisted(board)
@@ -3119,6 +3120,7 @@ function tl.projects(opts)
   local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
   return widget.htmlBlock(dom.div { -- as for tl.board
     class = show and "tl-projects tl-show-closed" or "tl-projects",
+    tabindex = "-1",
     dom.div {
       class = "tl-ptoolbar",
       dom.span { class = "tl-ptoolbar-title", dom.text("Projects") },
@@ -4344,6 +4346,7 @@ local function focusFrame(opts, this, heightKey)
   list.root = dom.div {
     -- sb-lua-view: SilverBullet's own styles for a tree on a page
     class = "tl-focus sb-lua-view",
+    tabindex = "-1",
     ["data-key"] = key,
     ["data-n"] = tostring(n),
     list.style,
@@ -5865,6 +5868,11 @@ html[data-sb-scheme="dark"] {
   color: var(--tl-ink);
   -webkit-font-smoothing: antialiased;
 }
+/* Clicks: the three carry tabindex="-1", so a click on an empty part gives them
+   the focus. Without it the editor takes the focus: its text cursor is drawn
+   on top of the widget, and what is typed next goes into the page. The keyboard
+   does not stop there, so there is no ring to show. */
+:is(.tl-board, .tl-projects, .tl-focus):focus { outline: none; }
 :is(.tl-board, .tl-projects, .tl-focus, .tl-pop, .tl-taskbar) p { margin: 0; display: inline; }
 :is(.tl-board, .tl-projects, .tl-focus) :is(button, select, option) { font-family: var(--tl-font) !important; }
 .tl-count {

@@ -2315,6 +2315,7 @@ function tl.board(project)
   local board = dom.div {
     class = hideBacklog and "tl-board tl-hide-backlog" or "tl-board",
     ["data-project"] = project,
+    tabindex = "-1", -- clicks: see Shared widget chrome in the stylesheet
     table.unpack(cols),
   }
   tl.recountUnlisted(board)
@@ -3023,6 +3024,7 @@ function tl.projects(opts)
   local show = showsClosed(storeGet("throughline.showClosed:" .. host), opts.showCompleted)
   return widget.htmlBlock(dom.div { -- as for tl.board
     class = show and "tl-projects tl-show-closed" or "tl-projects",
+    tabindex = "-1",
     dom.div {
       class = "tl-ptoolbar",
       dom.span { class = "tl-ptoolbar-title", dom.text("Projects") },
@@ -4248,6 +4250,7 @@ local function focusFrame(opts, this, heightKey)
   list.root = dom.div {
     -- sb-lua-view: SilverBullet's own styles for a tree on a page
     class = "tl-focus sb-lua-view",
+    tabindex = "-1",
     ["data-key"] = key,
     ["data-n"] = tostring(n),
     list.style,
