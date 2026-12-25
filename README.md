@@ -182,6 +182,19 @@ The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
 rewrites that list. Task pages the list leaves out follow, earliest due first.
 
+A task page made by hand, or by another program, can link to the project
+without being in its list. The board then says so underneath, "2 not in the
+list": press it to add them to the end of the list, in the order the board
+shows them, with an Undo button for a few seconds. Finished tasks are not
+counted, and a link in an update under `## Updates` does not make a task
+listed.
+
+A task in a state that is not in the [settings](#settings), such as `[doing]`
+or `[IN PROGRESS]`, shows in the column of the first planned state, To do, with
+the state as written on its card, and counts there in the projects overview.
+Nothing is changed on its page until you drag the card to another column or
+pick a state on it. Reordering it within its column keeps the state.
+
 A board can show another project, so it can sit on any page:
 
 ```markdown
@@ -385,7 +398,8 @@ Linear uses.
 States with the same `column` share a board column. A card dragged into that
 column takes the state marked `drop = true`, or the column's first. Done and
 cancelled states always share the Done column. Only the default states have
-icons; any other state shows as its name.
+icons; any other state shows as its name. A task whose state is not listed
+here stays on [the board](#the-board), in the first planned column.
 
 ## Known limits
 
