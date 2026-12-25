@@ -55,14 +55,20 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   task panel say it too, and nothing changes on the page until you set a value.
 - Fixed: a date with a time, `[due: 2026-12-25 14:00]`, or in quotes is filled in
   in the form, and counts as today or overdue on its day. `[progress: 60%]`
-  counts as 60.
+  counts as 60, and `[due: 2026-1-5]` is January 5 in every view.
+- Changed: `due`, `scheduled` and `progress` of the tasks `throughline.sources`
+  returns are an ISO date without its time, a number from 0 to 100, or `nil`. A
+  value written in another way is in the task's `written`, under the same key.
 - Fixed: a starting filter that Focus does not know, such as a state that is not
   in your settings, was dropped and every task showed. It stays set, marked
   "(unknown)". The overview says when no project has the status in its options,
   and a board when the page it is given does not exist.
 - Fixed: a state without a `label` broke the board and the overview. It shows by
   its name. An entry without a name, or with a category that does not exist, is
-  said in a notification, and the rest of the list is used.
+  said in a notification, and the rest of the list is used. A setting of the
+  wrong type, such as `"soon"` for the update cadence, counts as not set.
+- Changed: column titles and the labels of states and statuses are plain text;
+  Markdown in them shows as written.
 - Fixed: a card's title and the task panel's are drawn as in Focus. Before,
   `${...}` was run, HTML was applied, and `1.`, `#`, `>` or `-` at its start made
   a list, heading or quote.
