@@ -98,6 +98,10 @@ return function(t)
     local function title(text) return tl.titleText(text, "Tasks/the-page") end
     eq(title("Call [[People/Bob]] about invoice [[Projects/Lab]]"), "Call Bob about invoice")
     eq(title("read [[Notes/Plan#Costs]], [[top]]"), "read Plan, top")
+    eq(title("Ring [[People/Bob@12]], [[People/Ann@L3C4]], [[People/Eve$tel]]"), "Ring Bob, Ann, Eve")
+    eq(title("Fix ![[shot.png]] the ![[a/b.png|200]] header"), "Fix the header")
+    eq(title("![[shot.png]]"), "the-page")
+    eq(title("[[Projects/Lab|the lab]] visit"), "the lab visit")
     eq(title("[[Projects/Lab]]"), "the-page")
     eq(title("[[People/Bob]] [[Projects/Lab]] [due: 2026-12-31]"), "Bob")
     eq(title("[[People/Bob]] [[People/Ann]]"), "Bob Ann")
@@ -117,6 +121,20 @@ return function(t)
     fake.pages["Work/Relaunch"] = nil
     event.dispatch("file:deleted", "Work/Relaunch.md")
     eq(title(), "Call Bob Relaunch")
+  end)
+
+  test("a page indexed while the projects are asked for: the older set is not kept", function()
+    fake.pages["Work/Relaunch"] = "x"
+    local list = tl.projectList
+    tl.projectList = function()
+      local before = list()
+      fake.pages["Work/Relaunch"] = "---\ntags: project\n---\n"
+      event.dispatch("page:indexed", "Work/Relaunch")
+      return before
+    end
+    eq(tl.projectPages(), {})
+    tl.projectList = list
+    eq(tl.projectPages(), { ["Work/Relaunch"] = true })
   end)
 
   test("linkTo: brackets in a title do not end the link", function()

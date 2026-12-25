@@ -107,11 +107,13 @@ index.
 **A task page is a task with room.** When a task needs notes, data or
 subtasks, it gets a page in `Tasks/`. The first task on that page is the task;
 the rest of the page is its notebook. A task page belongs to the project its
-task links to. That first line is plain text: on the line with the cursor the
-state shows as `[BLOCKED]`, ready to edit. The **Edit task** button above the
-page opens the same editing panel as a projection's icon. In the task's title on
-boards and lists, a link to a project is left out, and any other link shows by its
-alias or the last part of its name.
+task links to. That first line is plain text, with an icon for its state. With the
+cursor at the start of the line, at the list marker, the state shows as
+`[BLOCKED]` instead; in a numbered list it always does. The **Edit task** button
+above the page opens the same editing panel as a projection's icon. In the task's
+title on boards and lists, a link shows by its alias or, without one, by the last
+part of its name. A link to a project without an alias is left out, and so is an
+embed such as `![[shot.png]]`.
 
 **A projection is a link to a task page.** On every other page the task
 appears as a plain link, `- [[Tasks/rerun-load-test|rerun the load test]]`, drawn
