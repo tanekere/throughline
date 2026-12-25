@@ -72,7 +72,7 @@ Use `edit` for the rest:
 | `[progress: 60%]` | `[progress: 60]`; leave it out to use the share of subtasks done |
 | `- [ ] Fix the footer` on the project page | a task page, with `newTask` |
 | `- [ ] [[Tasks/fix-the-footer]]` | a projection, without `[ ]` |
-| a second top-level task on a task page | a subtask, or a page of its own |
+| a second top-level task on a task page | a subtask, or a page of its own; with `[partOf: [[Tasks/fix-the-footer]]]` on its task line that page counts as a subtask of that task |
 | `type: project` | `tags: project` |
 | `status: in progress` on a project | a `status` from the settings |
 

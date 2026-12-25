@@ -1418,8 +1418,8 @@ end
 ---------------------------------------------------------------------------
 
 -- A task's progress in percent: its `[progress: n]` attribute if it has one,
--- else the share of its subtasks that are done (cancelled ones left out),
--- else nil.
+-- else the share of its subtasks (subtasksByPage) that are done, cancelled
+-- ones left out, else nil.
 local function taskProgress(progressAttr, subs)
   local n = tl.percentOf(progressAttr)
   if n then return n end
@@ -1813,7 +1813,13 @@ end
 -- Subtasks come from the index, not from the page text: markdown rendered in a
 -- widget is attributed to the page it is shown on, so a checkbox drawn from raw
 -- text would write into the project page instead of the task page.
-local function subtasksByPage()
+--
+-- What each task page's progress counts, page -> list: every task nested on
+-- it, however deep, and every task page whose `partOf` names it (a promoted
+-- subtask) with all that counts for that page in turn. So promoting a subtask
+-- leaves the progress as it was. `sources` is tl.sources(nil), when the caller
+-- has it already; it leaves out pages being deleted and has the newest states.
+local function subtasksByPage(sources)
   local by = {}
   for _, s in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.parent]])) do
     by[s.page] = by[s.page] or {}
@@ -1822,6 +1828,39 @@ local function subtasksByPage()
   for _, list in pairs(by) do
     table.sort(list, function(a, b) return a.pos < b.pos end)
   end
+  -- partOf is on a line of its own, which makes it the page's, or on the task's
+  local partOf, promoted = {}, {}
+  for _, p in ipairs(query[[from index.pages() where _.partOf]]) do partOf[p.name] = linkTarget(p.partOf) end
+  for _, t in ipairs(sources or tl.sources(nil)) do
+    local parent = linkTarget(t.partOf) or partOf[t.page]
+    if parent then
+      promoted[parent] = promoted[parent] or {}
+      table.insert(promoted[parent], t)
+    end
+  end
+  -- `seen` holds the pages in `list`: a page can be part of itself in the end
+  local function collect(page, list, seen)
+    seen[page] = true
+    for _, s in ipairs(by[page] or {}) do table.insert(list, s) end
+    for _, t in ipairs(promoted[page] or {}) do
+      if not seen[t.page] then
+        table.insert(list, t)
+        collect(t.page, list, seen)
+      end
+    end
+  end
+  local all = {}
+  for page in pairs(promoted) do
+    local list, seen = {}, {}
+    collect(page, list, seen)
+    -- "- [ ] [[Tasks/x]]" beside the page Tasks/x is the same subtask twice
+    all[page] = {}
+    for _, s in ipairs(list) do
+      local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|]+)[^%]]*%]%]%s*$")
+      if not (link and seen[link]) then table.insert(all[page], s) end
+    end
+  end
+  for page, list in pairs(all) do by[page] = list end
   return by
 end
 
@@ -2605,7 +2644,10 @@ function tl.board(project)
   project = given or widgetPage()
   tl.beforeRedraw(project)
   local now = today()
-  local tasks = tl.sources(project)
+  local sources, tasks = tl.sources(nil), {}
+  for _, t in ipairs(sources) do
+    if contains(t.links, project) then table.insert(tasks, t) end
+  end
   if given and #tasks == 0 and not pageExists(project) then
     return widget.htmlBlock(dom.div { class = "tl-focus-empty", dom.text(projectProblem(project)) })
   end
@@ -2616,7 +2658,7 @@ function tl.board(project)
     if ra or rb then return ra ~= nil end
     return (a.due or "9999") < (b.due or "9999")
   end)
-  local subs = subtasksByPage()
+  local subs = subtasksByPage(sources)
   local function cardOf(t)
     local el = card(t, now, subs[t.page])
     if listed and not listed[t.page] then el.setAttribute("data-unlisted", "1") end
@@ -6073,6 +6115,6 @@ tl._test = {
   encodeFilter = encodeFilter, decodeFilter = decodeFilter,
   facetClass = facetClass, titleMarkdown = titleMarkdown, focusData = focusData,
   cleanTasks = cleanTasks, projectData = projectData, isUnknownState = isUnknownState,
-  subtasksByPage = subtasksByPage, listedOn = listedOn,
+  subtasksByPage = subtasksByPage, taskProgress = taskProgress, listedOn = listedOn,
   dateChips = dateChips, focusFilters = focusFilters, shortDate = shortDate,
 }

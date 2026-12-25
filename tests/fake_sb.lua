@@ -14,7 +14,8 @@
 --               fake.pages, and so is index.relations("mention"), filtered by
 --               r.to == target, where target is the caller's local of that
 --               name (plain Lua cannot see it otherwise); index.pages("project") lists the fake.pages whose
---               frontmatter has "tags: project"; index.tasks() returns fake.tasks,
+--               frontmatter has "tags: project"; index.pages() where _.partOf
+--               lists fake.partOf: page name -> value; index.tasks() returns fake.tasks,
 --               without those of another `tag` when the query asks for
 --               tag == "task", and those with or without a parent as asked;
 --               index.headers() returns the fake.headers that have a health;
@@ -75,6 +76,7 @@ function fake.reset()
   fake.pages = {}
   fake.config = {}
   fake.tasks = {}
+  fake.partOf = {}
   fake.headers = {}
   fake.current = nil
   fake.confirm = true
@@ -201,6 +203,13 @@ function fake.install()
         if string.find(text, "^%-%-%-\n.-tags: project\n") then out[#out + 1] = { name = name } end
       end
       table.sort(out, function(a, b) return a.name < b.name end)
+      return out
+    end
+    if string.find(q, "index.pages() where _.partOf", 1, true) then
+      local out = {}
+      for name, v in pairs(fake.partOf) do
+        if v then out[#out + 1] = { tag = "page", name = name, partOf = v } end
+      end
       return out
     end
     if string.find(q, "index.headers() where h.health", 1, true) then
