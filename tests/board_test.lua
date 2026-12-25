@@ -74,6 +74,15 @@ return function(t)
     eq(d.open, 2)
   end)
 
+  test("the overview counts a task done by its attribute as Done, like the board", function()
+    fake.pages["Projects/P"] = "---\ntags: project\n---\n"
+    local function t(page, state, done) return task(page, 0, page, state, { links = { "Projects/P" }, done = done, due = "2026-12-01" }) end
+    fake.tasks = { t("Tasks/a", " ", "2026-12-20"), t("Tasks/b", " "), t("Tasks/c", "CANCELLED", true), t("Tasks/d", " ", false) }
+    local d = fn.projectData("2026-12-25")[1]
+    eq(d.counts, { ["To do"] = 2, closed = 2 })
+    eq({ d.open, d.done, d.total, d.progress, d.overdue }, { 2, 1, 3, 33, 2 })
+  end)
+
   test("listedOn: every list but the updates, with the line of each task", function()
     local function on(text) return fn.listedOn(fn.splitLines(text)) end
     eq(on("- [[Tasks/a]]\n\n## Tasks\n\n1. [[Tasks/b|B]]\n   - [[Tasks/c]]\n\nsee [[Tasks/d]]\n\n## Updates\n### 2026-12-25\n- [[Tasks/e]] is done\n\n## Later\n- [[Tasks/f]]\n"),

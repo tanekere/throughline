@@ -161,8 +161,10 @@ const focusSteps = [
     await focusRowIn(page, 'today');
   }],
 ];
+// SilverBullet says that tasks changed only once it has indexed every page that
+// waits for it: a second, but up to ten were seen while pages kept being written.
 const focusRowIn = (page, section) =>
-  page.locator(`.tl-task[data-path^="${section}"]`, { hasText: 'write the about page' }).waitFor({ timeout: 8000 });
+  page.locator(`.tl-task[data-path^="${section}"]`, { hasText: 'write the about page' }).waitFor({ timeout: 30000 });
 async function goTo(page, name, selector) {
   await page.evaluate(path => { void client.navigate({ path }); }, name + '.md');
   await page.locator(selector).first().waitFor({ timeout: 10000 });

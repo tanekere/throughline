@@ -974,28 +974,51 @@ local function withoutAttrs(text)
   return text
 end
 
--- task text without attributes and links, for titles, aliases and slugs
+-- The pages tagged #project, as a set. Kept until a page is indexed or deleted, a
+-- minute at most, as every title with a link asks. Through an event's listener,
+-- so that no widget is drawn again for it (see tl.partOf).
+function tl.projectPages()
+  if not tl.projectSet or clock() - tl.projectSet.at > 60 then
+    local set = event.dispatch("throughline:projects")[1] or {}
+    tl.projectSet = { at = clock(), has = set }
+    return set
+  end
+  return tl.projectSet.has
+end
+event.listen {
+  name = "throughline:projects",
+  run = function()
+    local set = {}
+    for _, p in ipairs(tl.projectList()) do set[p.name] = true end
+    return set
+  end,
+}
+
+-- Task text without attributes, for titles, aliases and slugs. A link shows by its
+-- alias or else by the last part of its name; one to a project without an alias
+-- says where the task belongs and is left out.
 function tl.plainText(text)
   text = text or ""
   -- most task text has no brackets at all; skip the patterns then
   if not string.find(text, "[", 1, true) then return trim(string.gsub(text, "%s+", " ")) end
   local s = withoutAttrs(text)
   s = string.gsub(s, "%[%[[^%]|]*|([^%]]*)%]%]", "%1")
-  s = string.gsub(s, "%[%[[^%]]*%]%]", "")
+  if string.find(s, "[[", 1, true) then
+    local folder, projects = tl.projectFolder(), tl.projectPages()
+    s = string.gsub(s, "%[%[([^%]]*)%]%]", function(link)
+      local name = string.match(link, "^[^#]*")
+      if startsWith(name, folder) or projects[name] then return "" end
+      return basename(name)
+    end)
+  end
   return trim(string.gsub(s, "%s+", " "))
 end
 
--- The title a task shows by: its text or, when that is only links, the last part
--- of their names. With no link but its project's, or no text at all, it is the
--- name of its page: a blank title is nothing to see or click.
+-- The title a task shows by: its text, or the name of its page when that is blank
+-- or only links to projects. A blank title is nothing to see or click.
 function tl.titleText(text, page)
   local title = tl.plainText(text)
-  if title ~= "" then return title end
-  local names = {}
-  for name in string.gmatch(withoutAttrs(text or ""), "%[%[([^%]|]+)") do
-    if not startsWith(name, tl.projectFolder()) then table.insert(names, basename(name)) end
-  end
-  return #names > 0 and table.concat(names, " ") or basename(page)
+  return title ~= "" and title or basename(page)
 end
 
 -- The link to task page `page` with its title, for a list item. "]]" in the
@@ -1017,7 +1040,7 @@ local function createTaskPage(name, body)
 end
 
 -- The text typed for a new task, trimmed, or nil: blank, or nothing left
--- once its links and attributes are taken out, which is said.
+-- once attributes and links to projects are taken out, which is said.
 local function newTaskText(text)
   if not text or trim(text) == "" then return nil end
   text = trim(text)
@@ -1691,19 +1714,31 @@ local function attrForm(page, attrs, subs, onChange)
   end
   local auto = taskProgress(nil, subs)
   local shown, range
+  -- Where the slider stands for what the page has, and the label for that. The
+  -- browser reports no change for a drag that ends where it began.
+  local at, label
   -- the slider and its label for the progress in attrs
   local function showProgress()
     local pct = taskProgress(attrs.progress, subs) or 0
     range.value = tostring(pct)
-    shown.textContent = tl.percentOf(attrs.progress) and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set")
+    at, label = range.value, tl.percentOf(attrs.progress) and (pct .. "%") or (auto and (pct .. "% · subtasks") or "not set")
+    shown.textContent = label
   end
-  shown = dom.span { class = "tl-attr-value" }
+  -- the stylesheet keeps room for the longest label, so that the slider does not
+  -- change its length under the pointer
+  shown = dom.span {
+    class = auto and "tl-attr-value tl-attr-auto" or "tl-attr-value",
+    ["data-longest"] = auto and "100% · subtasks" or "not set",
+  }
   range = dom.input {
     type = "range", min = "0", max = "100", step = "5",
     class = "tl-range",
     ["data-key"] = "progress",
-    oninput = function(e) shown.textContent = e.target.value .. "%" end,
-    onchange = function(e) write("progress", e.target.value, range, showProgress) end,
+    oninput = function() shown.textContent = range.value == at and label or range.value .. "%" end,
+    onchange = function()
+      at, label = range.value, range.value .. "%"
+      write("progress", at, range, showProgress)
+    end,
   }
   showProgress()
   markOdd("progress", range)
@@ -1790,7 +1825,8 @@ local function attrForm(page, attrs, subs, onChange)
         onclick = function(e)
           e.preventDefault()
           range.value = tostring(auto or 0)
-          shown.textContent = auto and (auto .. "% · subtasks") or "not set"
+          at, label = range.value, auto and (auto .. "% · subtasks") or "not set"
+          shown.textContent = label
           write("progress", nil, e.target, showProgress)
           if not attrs.progress then tl.clearFailed(range) end
         end,
@@ -3365,6 +3401,8 @@ local function projectData(now)
     for _, t in ipairs(d.tasks) do
       local cat = tl.categoryOf(t.state)
       local col = tl.columnOf(t.state)
+      -- done by a `done:` attribute: under Done, as on the board
+      if isClosed(t) and col ~= "closed" then cat, col = "done", "closed" end
       counts[col] = (counts[col] or 0) + 1
       if cat == "done" then done = done + 1
       elseif cat == "cancelled" then cancelled = cancelled + 1
@@ -5238,9 +5276,11 @@ end
 -- nowhere too.
 function tl.focusBack()
   local to, doc = tl.popoverBack, js.window.document
-  if not to or tl.popover or not doc.activeElement.matches("body, .cm-scroller") then return end
+  -- not one that is hidden: a deleted card, a row the filter now leaves out
+  local function shows(el) return el.isConnected and el.getClientRects().length > 0 end
+  if not to or tl.popover or (shows(doc.activeElement) and not doc.activeElement.matches("body, .cm-scroller")) then return end
   if not to.isConnected and to.closest(".tl-taskbar") then to = doc.querySelector(".tl-taskbar button") end
-  if not to or not to.isConnected or to == doc.body then
+  if not to or not shows(to) or to == doc.body then
     to = tl.popoverWidget
     if to and not to.isConnected then
       tl.clicked = to
@@ -5300,7 +5340,8 @@ end
 -- the window) and is as high as the room there at most, with a scroll bar: so
 -- the task stays in sight, also when a long blocker makes the panel higher. On
 -- a phone the stylesheet makes it a sheet at the bottom, or with tl-pop-over at
--- the top. When the task is gone, the panel stays where it is, inside the window.
+-- the top. When the task is gone, the panel stays where it is, inside the window,
+-- and may use all of its height.
 function tl.placePopover()
   local pop, w = tl.popover, js.window
   local css, scrolled = pop.style, pop.scrollTop
@@ -5330,12 +5371,12 @@ function tl.placePopover()
       end
     end
   else
-    local at = tl.popoverAt or { left = 8, top = 8, room = bottom }
+    local at = tl.popoverAt or { left = 8, top = 8 }
     left, low = at.left, at.low
-    local height = math.min(size.height, at.room)
+    local height = math.min(size.height, bottom - 8)
     if low then low = math.min(bottom, math.max(low, height + 8)) end
     top = math.max(8, math.min(at.top, bottom - height))
-    room = math.min(at.room, low and low - 8 or bottom - top)
+    room = low and low - 8 or bottom - top
   end
   left = math.max(8, math.min(left, right - size.width))
   tl.popoverAt = { left = left, top = top, low = low, room = room }
@@ -5470,6 +5511,21 @@ function tl.onLinkClick(e)
   tl.openTaskPopover(a.getAttribute("href"), a)
 end
 
+-- After a command, such as Undo with Ctrl+. z, and after a picker, SilverBullet
+-- gives the editor the focus, and keys would change the page behind an open panel.
+-- The panel takes it back, at the control that had it.
+function tl.onFocus(e)
+  local pop = tl.popover
+  if not pop or tl.picking then return end
+  if pop.contains(e.target) then
+    tl.popoverUsed = e.target
+  elseif e.target.matches("#sb-main .cm-content") then
+    local to = tl.popoverUsed
+    if not to or not pop.contains(to) then to = pop end
+    to.focus(js.tojs({ preventScroll = true }))
+  end
+end
+
 -- Every key press comes here first. Escape closes the panel.
 function tl.onKeyDown(e)
   tl.swallowClick = false
@@ -5496,6 +5552,10 @@ if root.getAttribute("data-tl-click") ~= "4" then
       if throughline.popover and not throughline.picking and not e.target.closest(".tl-pop") then throughline.closePopover(true) end
     end, js.tojs({ capture = true, passive = true }))
   end
+end
+if root.getAttribute("data-tl-focus") ~= "1" then
+  root.setAttribute("data-tl-focus", "1")
+  js.window.document.addEventListener("focusin", function(e) throughline.onFocus(e) end)
 end
 if root.getAttribute("data-tl-resize") ~= "1" then
   root.setAttribute("data-tl-resize", "1")
@@ -5585,6 +5645,7 @@ event.listen {
   name = "page:indexed",
   run = function(e)
     local page = tostring(e.data or "")
+    tl.projectSet = nil
     if startsWith(page, tl.taskFolder()) then
       tl.stateMap = nil
       -- Put back by someone before the index had Throughline's change, the
@@ -5600,7 +5661,7 @@ event.listen {
 }
 event.listen {
   name = "file:deleted",
-  run = function() tl.stateMap = nil end,
+  run = function() tl.stateMap, tl.projectSet = nil, nil end,
 }
 
 event.listen {
@@ -6064,6 +6125,7 @@ function tl.showDeleting(gone)
       .. string.gsub(attrSelector("data-path", "\t" .. page .. "@"), "=", "*=", 1) .. ") { display: none !important; }")
   end
   style.textContent = table.concat(css, "\n")
+  tl.focusBack() -- the Delete button pressed is hidden with its card
   local boards = doc.querySelectorAll(".tl-board")
   for i = 0, boards.length - 1 do tl.recountUnlisted(boards.item(i)) end
   if not gone then event.dispatch("index:tag:task") end

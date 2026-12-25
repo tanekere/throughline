@@ -1,7 +1,7 @@
 -- Small text helpers: plain task text, project updates, link targets,
 -- patterns and CSS selectors.
 return function(t)
-  local tl, fn, eq, test = t.tl, t.fn, t.eq, t.test
+  local tl, fn, eq, test, fake = t.tl, t.fn, t.eq, t.test, t.fake
 
   test("plainText collapses whitespace", function()
     eq(tl.plainText("  Write  launch\tpost "), "Write launch post")
@@ -96,13 +96,27 @@ return function(t)
 
   test("titleText: a task that is only links goes by them, one without text by its page (E23)", function()
     local function title(text) return tl.titleText(text, "Tasks/the-page") end
-    eq(title("Call [[People/Bob]] [[Projects/Lab]]"), "Call")
+    eq(title("Call [[People/Bob]] about invoice [[Projects/Lab]]"), "Call Bob about invoice")
+    eq(title("read [[Notes/Plan#Costs]], [[top]]"), "read Plan, top")
     eq(title("[[Projects/Lab]]"), "the-page")
     eq(title("[[People/Bob]] [[Projects/Lab]] [due: 2026-12-31]"), "Bob")
     eq(title("[[People/Bob]] [[People/Ann]]"), "Bob Ann")
     eq(title("[[People/Bob|the boss]] [[Projects/Lab]]"), "the boss")
     eq(title("[blockedBy: [[Tasks/x]]]"), "the-page")
     eq({ title(""), title(nil), tl.titleText("", "index") }, { "the-page", "the-page", "index" })
+  end)
+
+  test("a link to a project outside the project folder is left out of titles too (E23)", function()
+    local function title() return tl.titleText("Call [[People/Bob]] [[Work/Relaunch]]", "Tasks/x") end
+    eq(title(), "Call Bob Relaunch")
+    fake.pages["Work/Relaunch"] = "---\ntags: project\n---\n"
+    eq(title(), "Call Bob Relaunch") -- kept until a page is indexed
+    event.dispatch("page:indexed", "Work/Relaunch")
+    eq(title(), "Call Bob")
+    eq(tl.titleText("[[Work/Relaunch#Goals]]", "Tasks/x"), "x")
+    fake.pages["Work/Relaunch"] = nil
+    event.dispatch("file:deleted", "Work/Relaunch.md")
+    eq(title(), "Call Bob Relaunch")
   end)
 
   test("linkTo: brackets in a title do not end the link", function()

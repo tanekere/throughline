@@ -94,7 +94,7 @@ function fake.reset()
   fake.time = 1800000000
   local tl = rawget(_G, "throughline")
   if tl then
-    tl.stateMap, tl.dueMap, tl.titleMap, tl.stateCache = nil, nil, nil, nil
+    tl.stateMap, tl.dueMap, tl.titleMap, tl.stateCache, tl.projectSet = nil, nil, nil, nil, nil
     tl.pending, tl.pendingDue = {}, {}
     tl.deleting = {}
     tl.lastUndo = nil
@@ -296,7 +296,9 @@ function fake.install()
     dispatch = function(name, data)
       local out = {}
       for _, l in ipairs(listeners) do
-        if l.name == name then table.insert(out, l.run({ name = name, data = data })) end
+        local v = nil
+        if l.name == name then v = l.run({ name = name, data = data }) end
+        if v ~= nil then table.insert(out, v) end
       end
       return out
     end,
