@@ -14,8 +14,11 @@
 --               fake.pages, and so is index.relations("mention"), filtered by
 --               r.to == target, where target is the caller's local of that
 --               name (plain Lua cannot see it otherwise); index.pages("project") lists the fake.pages whose
---               frontmatter has "tags: project"; index.tasks() returns fake.tasks;
---               index.headers() returns the fake.headers that have a health
+--               frontmatter has "tags: project"; index.tasks() returns fake.tasks,
+--               without those of another `tag` when the query asks for
+--               tag == "task", and those with or without a parent as asked;
+--               index.headers() returns the fake.headers that have a health;
+--               index.tag "item" returns nothing
 --   object      update() changes a task's state only, for an object
 --               { page, ref = "page@pos", state } whose line at pos (0-based)
 --               must be a task in that state, else "object moved"; through the
@@ -178,7 +181,20 @@ function fake.install()
     if string.find(q, 'index.relations("mention") where r.to == target', 1, true) then
       return mentions(callerLocal("target"))
     end
-    if string.find(q, "index.tasks()", 1, true) then return fake.tasks end
+    if string.find(q, "index.tasks()", 1, true) then
+      local only = string.find(q, 'tag == "task"', 1, true)
+      local top = string.find(q, "not _.parent", 1, true)
+      local nested = not top and string.find(q, "_.parent", 1, true)
+      local timed = string.find(q, "_.time", 1, true)
+      local out = {}
+      for _, o in ipairs(fake.tasks) do
+        if not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
+          and not (nested and not o.parent) and not (timed and not o.time) then
+          out[#out + 1] = o
+        end
+      end
+      return out
+    end
     if string.find(q, 'index.pages("project")', 1, true) then
       local out = {}
       for name, text in pairs(fake.pages) do
@@ -194,6 +210,7 @@ function fake.install()
       end
       return out
     end
+    if string.find(q, 'index.tag "item"', 1, true) then return {} end
     error("fake query does not know: " .. q)
   end
 
@@ -201,6 +218,8 @@ function fake.install()
     window = setmetatable({
       CSS = { escape = cssEscape },
       performance = { now = function() return os.clock() * 1000 end },
+      -- nothing is on screen
+      document = setmetatable({ querySelectorAll = function() return { length = 0 } end }, { __index = sink }),
       setTimeout = function(fn, ms) table.insert(fake.timers, { fn = fn, ms = ms }) end,
     }, { __index = sink }),
     new = sink,

@@ -609,13 +609,32 @@ function tl.labelOf(state)
   return state
 end
 
+-- Whether an open task's state is missing from the configuration: a typo, one
+-- made up by hand, or one taken out of the settings while tasks were in it.
+local function isUnknownState(state)
+  return not stateEntry(state) and not tl.isClosedState(state)
+end
+
+-- The column of the first planned state, where tasks in unknown states show;
+-- without a planned state, the first open one's. nil with no open state.
+local function plannedColumn()
+  local first
+  for _, st in ipairs(tl.states()) do
+    local cat = tl.categoryOf(st.state)
+    if cat == "planned" then return st.column or st.label end
+    if not first and not tl.isClosedState(st.state) then first = st.column or st.label end
+  end
+  return first
+end
+
 -- The board column a state belongs to: "closed" for closed states, else its
--- `column`, else its own label.
+-- `column`, else its own label. An unknown state has no column, and a card
+-- that is on no column is a lost task: it goes with the planned ones.
 function tl.columnOf(state)
   if tl.isClosedState(state) then return "closed" end
   local st = stateEntry(state)
   if st then return st.column or st.label end
-  return state
+  return plannedColumn() or state
 end
 
 -- the state a card takes when dropped into a column from another one: the
@@ -999,17 +1018,41 @@ local function pendingState(page, indexed)
   return p.state
 end
 
+-- `list`, tasks from the index, made safe to use. An attribute in a task's
+-- text takes the place of the index's own field of that name: [name: 7] is
+-- the task's name, a number, and [tags: home] its tags, no longer a list.
+-- A task whose page or position cannot be told any more is left out.
+--
+-- index.tasks() also returns whatever else is tagged #task: pages,
+-- paragraphs, list items, headings, table rows. Those have no state and some
+-- no page, so every query on it asks for `_.tag == "task"`, the kind of object.
+local function cleanTasks(list)
+  local out = {}
+  for _, t in ipairs(list) do
+    if type(t.page) ~= "string" then t.page = string.match(tostring(t.ref), "^(.+)@%d+$") end
+    if type(t.pos) ~= "number" then t.pos = t.range and t.range[1] end
+    if t.page and t.pos then
+      if type(t.state) ~= "string" then t.state = tostring(t.state or " ") end
+      if type(t.name) ~= "string" then t.name = tostring(t.name or "") end
+      if t.links and type(t.links) ~= "table" then t.links = nil end
+      if t.tags and type(t.tags) ~= "table" then t.tags = { tostring(t.tags) } end
+      table.insert(out, t)
+    end
+  end
+  return out
+end
+
 -- The source task of every task page, optionally only those linking to
 -- `project`, with states just written by Throughline already applied. Inside
 -- query[[...]] a bare name resolves to the object's own field first, so
 -- filtering by folder and project happens in Lua instead.
--- `all` is the result of index.tasks(), when the caller has it already.
+-- `all` is every task, from cleanTasks, when the caller has it already.
 function tl.sources(project, all)
   local folder = tl.taskFolder()
   local first = {}
   -- task pages being deleted (see tl.deleteTaskPage); usually none
   local gone = next(tl.deleting) and tl.deleting or {}
-  for _, t in ipairs(all or query[[from index.tasks() where not _.parent]]) do
+  for _, t in ipairs(all or cleanTasks(query[[from index.tasks() where _.tag == "task" and not _.parent]])) do
     if startsWith(t.page, folder) and not t.parent and not gone[t.page] then
       local seen = first[t.page]
       if not seen or t.pos < seen.pos then first[t.page] = t end
@@ -1631,7 +1674,7 @@ end
 -- text would write into the project page instead of the task page.
 local function subtasksByPage()
   local by = {}
-  for _, s in ipairs(query[[from index.tasks() where _.parent]]) do
+  for _, s in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.parent]])) do
     by[s.page] = by[s.page] or {}
     table.insert(by[s.page], s)
   end
@@ -1641,10 +1684,25 @@ local function subtasksByPage()
   return by
 end
 
--- The chips under a card's title: dates, progress, blocked by. The project
--- is not among them: every card on a board belongs to the board's project.
+-- The chip naming a card's state when that is not a configured one, as
+-- written on the page; nil for any other state. The column the card is in
+-- does not tell it, and it has no icon of its own.
+local function unknownChip(state)
+  if not isUnknownState(state) then return nil end
+  return chipElement({
+    cssClass = "tl-chip tl-unknown",
+    title = "[" .. state .. "] is not one of the configured states. Drag the card to another column or pick a state to change it.",
+    text = state,
+  })
+end
+
+-- The chips under a card's title: an unknown state, dates, progress, blocked
+-- by. The project is not among them: every card on a board belongs to the
+-- board's project.
 local function cardChips(t, now, subs)
   local chips = {}
+  local unknown = unknownChip(t.state)
+  if unknown then table.insert(chips, unknown) end
   for _, c in ipairs(dateChips(t, now)) do table.insert(chips, chipElement(c)) end
   local pct = taskProgress(t.progress, subs)
   if pct then table.insert(chips, progressChip(pct)) end
@@ -1735,8 +1793,21 @@ local function card(t, now, subs)
   }
 end
 
--- Update a column's count after cards moved in or out of it, and the number
--- of backlog cards its Show backlog button reports.
+-- Show on `board` how many of its open cards the project page does not list
+-- (data-unlisted, see tl.board), on the button that adds them. Finished
+-- tasks do not count: a list of what there is to do can do without them.
+local UNLISTED = '.tl-card[data-unlisted]:not([data-cat="done"], [data-cat="cancelled"])'
+function tl.recountUnlisted(board)
+  local b = board and board.querySelector(".tl-unlisted")
+  if not b then return end
+  local n = board.querySelectorAll(UNLISTED).length
+  b.querySelector(".tl-unlisted-n").textContent = tostring(n)
+  if n == 0 then b.setAttribute("hidden", "") else b.removeAttribute("hidden") end
+end
+
+-- Update a column's count after cards moved in or out of it, the number of
+-- backlog cards its Show backlog button reports, and the board's number of
+-- cards that are not in the list.
 function tl.recount(col)
   if not col then return end
   local n = col.querySelectorAll(".tl-card").length
@@ -1747,11 +1818,12 @@ function tl.recount(col)
   if toggle then
     toggle.setAttribute("data-n", tostring(col.querySelectorAll('.tl-card[data-cat="backlog"]').length))
   end
+  tl.recountUnlisted(col.closest(".tl-board"))
 end
 
 -- Show card `el` in `state`: move it to that state's column on its board if
--- the column changes, and redraw its icon and counts. The page is not
--- written.
+-- the column changes, and redraw its icon, the chip of an unknown state and
+-- the counts. The page is not written.
 local function placeCard(el, state)
   local board = el.closest(".tl-board")
   local key = tl.columnOf(state)
@@ -1762,6 +1834,9 @@ local function placeCard(el, state)
   el.querySelector(".tl-icon").setAttribute("data-tl-state", shownState(state))
   el.setAttribute("data-state", state)
   el.setAttribute("data-cat", tl.categoryOf(state))
+  local chip, now = el.querySelector(".tl-unknown"), unknownChip(state)
+  if chip then chip.remove() end
+  if now then el.querySelector(".tl-chips").prepend(now) end
   tl.markStateButtons(el, state)
   tl.recount(fromCol)
   tl.recount(target.closest(".tl-col"))
@@ -1836,40 +1911,60 @@ local function projectionOn(line)
   return page and startsWith(page, tl.taskFolder()) and page or nil
 end
 
--- the order in which the project page lists its task projections
-local function listOrder(project)
-  local rank, n = {}, 0
-  local ok, text = pcall(tl.read, project)
-  if not ok or not text then return rank end
-  for _, line in ipairs(splitLines(text)) do
-    local p = projectionOn(line)
-    if p and not rank[p] then n = n + 1; rank[p] = n end
-  end
-  return rank
-end
-
--- The lines under the page's Tasks heading, up to the next heading of its
--- level or above: the heading's line and the last one, or nil without one.
-local function tasksSection(ls)
+-- The lines under the page's Tasks heading (or the heading `title`), up to the
+-- next heading of its level or above: the heading's line and the last one, or
+-- nil without one.
+local function tasksSection(ls, title)
+  local pattern = "^#+%s+" .. (title or "Tasks") .. "%s*$"
   local head, level
   for i, l in ipairs(ls) do
     local marks = string.match(l, "^(#+)%s")
     if head and marks and #marks <= level then return head, i - 1 end
-    if not head and marks and string.match(l, "^#+%s+Tasks%s*$") then head, level = i, #marks end
+    if not head and marks and string.match(l, pattern) then head, level = i, #marks end
   end
   if head then return head, #ls end
 end
 
+-- The task pages in the project page's lists, as a set. An update that starts
+-- with a link to a task, `- [[Tasks/x]] is done`, is no list of tasks: under
+-- Updates nothing counts, unless the Tasks heading is there too.
+local function listedOn(ls)
+  local out = {}
+  local head, stop = tasksSection(ls)
+  local from, to = tasksSection(ls, "Updates")
+  for i, l in ipairs(ls) do
+    local p = projectionOn(l)
+    if p and (not from or i < from or i > to or (head and i > head and i <= stop)) then out[p] = true end
+  end
+  return out
+end
+
+-- The order in which the project page lists its task projections, and the set
+-- of those in its lists of tasks (listedOn), nil when the page cannot be read.
+local function listOrder(project)
+  local rank, n = {}, 0
+  local ok, text = pcall(tl.read, project)
+  if not ok or not text then return rank end
+  local ls = splitLines(text)
+  for _, line in ipairs(ls) do
+    local p = projectionOn(line)
+    if p and not rank[p] then n = n + 1; rank[p] = n end
+  end
+  return rank, listedOn(ls)
+end
+
 -- Add the lines of a projection to the end of the project page's task list:
--- the one under its Tasks heading, else the last list with a projection,
--- else under a new `## Tasks`. They go after what is nested under the item
--- before them.
+-- the one under its Tasks heading, else the last list with a projection
+-- outside its updates, else under a new `## Tasks`. They go after what is
+-- nested under the item before them.
 local function appendToList(ls, item)
   if type(item) == "string" then item = { item } end
   local head, stop = tasksSection(ls)
+  local from, to
+  if not head then from, to = tasksSection(ls, "Updates") end
   local last
   for i = head or 1, stop or #ls do
-    if projectionOn(ls[i]) then last = i end
+    if projectionOn(ls[i]) and not (from and i > from and i <= to) then last = i end
   end
   local at
   if last then
@@ -1947,6 +2042,70 @@ local function restorePage(page, before, after)
   end)
 end
 
+-- Note on every board of `project` on screen which cards its page lists now:
+-- after Throughline changed the list, and when the page is indexed after an
+-- edit, which does not draw the board again.
+function tl.relist(project)
+  local boards = js.window.document.querySelectorAll(".tl-board" .. attrSelector("data-project", project))
+  if boards.length == 0 then return end
+  local _, listed = listOrder(project)
+  if not listed then return end
+  for i = 0, boards.length - 1 do
+    local cards = boards.item(i).querySelectorAll(".tl-card")
+    for j = 0, cards.length - 1 do
+      local c = cards.item(j)
+      if listed[c.getAttribute("data-page")] then c.removeAttribute("data-unlisted")
+      else c.setAttribute("data-unlisted", "1") end
+    end
+    tl.recountUnlisted(boards.item(i))
+  end
+end
+
+-- The "2 not in the list" button `el` under a board: add the open cards that
+-- the project page does not list to its list of tasks, in the order the board
+-- shows them. The page is read again first, so one listed meanwhile is not
+-- added twice. Undo is offered on the open page as well: Ctrl+Z needs the
+-- cursor in the text, and the list may be out of sight.
+function tl.addToList(project, el)
+  local cards = el.closest(".tl-board").querySelectorAll(UNLISTED)
+  local shown = {}
+  for i = 0, cards.length - 1 do
+    local page, title = cards.item(i).getAttribute("data-page"), cards.item(i).getAttribute("data-title")
+    if not tl.deleting[page] then
+      table.insert(shown, { page = page, title = title ~= "" and title or basename(page) })
+    end
+  end
+  local added
+  local ok, before, after = pcall(editLines, project, function(ls)
+    added = {}
+    local listed = listedOn(ls)
+    for _, t in ipairs(shown) do
+      if not listed[t.page] then
+        appendToList(ls, "- [[" .. t.page .. "|" .. t.title .. "]]")
+        table.insert(added, t)
+      end
+    end
+    return #added > 0
+  end)
+  if not ok then return tl.failed(el, "Could not change the list on " .. project .. ": " .. tostring(before)) end
+  tl.clearFailed(el)
+  tl.relist(project)
+  if not before then
+    editor.flashNotification("Already in the list")
+    return
+  end
+  local what = #added == 1 and named(added[1].title) or (#added .. " tasks")
+  changed(what .. " added to the list", function()
+    local done, back = pcall(restorePage, project, before, after)
+    if not (done and back) then
+      return tl.failed(nil, "Could not undo the list on " .. project .. ": " ..
+        (done and "the page has changed since" or tostring(back)))
+    end
+    tl.relist(project)
+    return true
+  end)
+end
+
 -- Drag and drop. While a card is dragged over a column, a marker line shows
 -- where it will land; the drop puts the card there, changes its state if the
 -- column changed, and moves its projection on the project page to match.
@@ -2020,6 +2179,7 @@ function tl.dropCard(page, columnKey, project, col)
     if not old then home.insertBefore(el, homeNext) end
     return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(before))
   end
+  if before then tl.relist(project) end
   local here = editor.getCurrentPage()
   local stateChanged = old and old ~= state and page ~= here
   local orderChanged = before ~= nil and project ~= here
@@ -2032,6 +2192,7 @@ function tl.dropCard(page, columnKey, project, col)
         return tl.failed(nil, "Could not undo the order on " .. project .. ": " ..
           (done and "the page has changed since" or tostring(back)))
       end
+      tl.relist(project)
     end
     return true
   end)
@@ -2140,12 +2301,14 @@ local function column(title, columnKey, cards, project, opts)
 end
 
 -- ${throughline.board()}: the board of the page it is on, or of `project`.
--- Cards follow the page's list of projections; unlisted ones go last, by due.
+-- Cards follow the page's list of projections; unlisted ones go last, by due,
+-- and a button under the board adds them to the list. A card that is not in
+-- the page's lists has data-unlisted.
 function tl.board(project)
   project = project or editor.getCurrentPage()
   local now = today()
   local tasks = tl.sources(project)
-  local rank = listOrder(project)
+  local rank, listed = listOrder(project)
   table.sort(tasks, function(a, b)
     local ra, rb = rank[a.page], rank[b.page]
     if ra and rb then return ra < rb end
@@ -2153,6 +2316,11 @@ function tl.board(project)
     return (a.due or "9999") < (b.due or "9999")
   end)
   local subs = subtasksByPage()
+  local function cardOf(t)
+    local el = card(t, now, subs[t.page])
+    if listed and not listed[t.page] then el.setAttribute("data-unlisted", "1") end
+    return el
+  end
   -- columns holding a backlog state get the Hide backlog button; the column
   -- of the first planned state gets New task
   local backlogCols, newTaskCol = {}, nil
@@ -2170,24 +2338,39 @@ function tl.board(project)
       local cards, backlog = {}, 0
       for _, t in ipairs(tasks) do
         if not isClosed(t) and tl.columnOf(t.state) == key then
-          table.insert(cards, card(t, now, subs[t.page]))
+          table.insert(cards, cardOf(t))
           if tl.categoryOf(t.state) == "backlog" then backlog = backlog + 1 end
         end
       end
       table.insert(cols, column(key, key, cards, project, {
         iconState = st.state,
-        backlog = backlogCols[key] and backlog or nil,
+        -- or an unknown state that counts as backlog, so it can be shown again
+        backlog = (backlogCols[key] or backlog > 0) and backlog or nil,
         newTask = key == newTaskCol,
       }))
     end
   end
   local closed = {}
   for _, t in ipairs(tasks) do
-    if isClosed(t) then table.insert(closed, card(t, now, subs[t.page])) end
+    if isClosed(t) then table.insert(closed, cardOf(t)) end
   end
   table.insert(cols, column("Done", "closed", closed, project, { closed = true, iconState = "x" }))
   local hideBacklog = storeGet(HIDE_BACKLOG_KEY) == "1"
-  return widget.html(dom.div { class = hideBacklog and "tl-board tl-hide-backlog" or "tl-board", table.unpack(cols) })
+  table.insert(cols, dom.button {
+    class = "tl-unlisted",
+    title = "Add these tasks to the list on " .. project,
+    onclick = function(e) tl.addToList(project, e.target.closest(".tl-unlisted")) end,
+    dom.span { class = "tl-unlisted-n", "0" },
+    dom.text(" not in the list "),
+    dom.span { class = "tl-unlisted-add", "Add" },
+  })
+  local board = dom.div {
+    class = hideBacklog and "tl-board tl-hide-backlog" or "tl-board",
+    ["data-project"] = project,
+    table.unpack(cols),
+  }
+  tl.recountUnlisted(board)
+  return widget.html(board)
 end
 
 ---------------------------------------------------------------------------
@@ -2481,7 +2664,7 @@ local function timeEntries()
     end
   end
   for _, o in ipairs(query[[from index.tag "item" where _.time]]) do add(o) end
-  for _, o in ipairs(query[[from index.tasks() where _.time]]) do add(o) end
+  for _, o in ipairs(query[[from index.tasks() where _.tag == "task" and _.time]]) do add(o) end
   return out
 end
 
@@ -3180,7 +3363,7 @@ end
 -- have the states Throughline just wrote (tl.sources).
 local function focusTasks()
   local folder = tl.taskFolder()
-  local all = query[[from index.tasks()]]
+  local all = cleanTasks(query[[from index.tasks() where _.tag == "task"]])
   local sourceOf = {}
   for _, t in ipairs(tl.sources(nil, all)) do sourceOf[t.page] = t end
   local out = {}
@@ -4345,7 +4528,7 @@ local function isTaskPage(page)
   local seen = tl.taskPageSeen[page]
   if seen and clock() - seen <= 20 then return true end
   local current = page
-  if #query[[from t = index.tasks() where t.page == current and not t.parent limit 1]] > 0 then
+  if #query[[from t = index.tasks() where t.tag == "task" and t.page == current and not t.parent limit 1]] > 0 then
     tl.taskPageSeen[page] = clock()
     return true
   end
@@ -4378,11 +4561,14 @@ view.define {
 
 -- The state cache goes stale when SilverBullet indexes a task page: after a
 -- write from Throughline, an edit, or a change synced from elsewhere. The
--- next markLinks, on the tick, rebuilds it once.
+-- next markLinks, on the tick, rebuilds it once. A project page's lists may
+-- have changed: its boards on screen count again what they leave out.
 event.listen {
   name = "page:indexed",
   run = function(e)
-    if startsWith(tostring(e.data or ""), tl.taskFolder()) then tl.stateMap = nil end
+    local page = tostring(e.data or "")
+    if startsWith(page, tl.taskFolder()) then tl.stateMap = nil end
+    pcall(tl.relist, page)
   end,
 }
 event.listen {
@@ -5185,6 +5371,8 @@ tl._test = {
   facetsOf = facetsOf, facetIndex = facetIndex, filterCounts = filterCounts, filterCss = filterCss,
   encodeFilter = encodeFilter, decodeFilter = decodeFilter,
   facetClass = facetClass, titleMarkdown = titleMarkdown, focusData = focusData,
+  cleanTasks = cleanTasks, projectData = projectData, isUnknownState = isUnknownState,
+  subtasksByPage = subtasksByPage, listedOn = listedOn,
 }
 ```
 
@@ -5673,6 +5861,24 @@ html[data-sb-scheme="dark"] {
 }
 .tl-newtask::before { content: "+ "; }
 .tl-newtask:hover { color: var(--tl-ink); border-color: var(--tl-muted); }
+/* Tasks the project page does not list: a line of text under the board */
+.tl-board > .tl-col { grid-row: 1; }
+.tl-unlisted {
+  grid-row: 2;
+  grid-column: 1;
+  justify-self: start;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--tl-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.tl-unlisted[hidden] { display: none; }
+.tl-unlisted-add { margin-left: 0.25em; text-decoration: underline; text-underline-offset: 2px; }
+.tl-unlisted:hover { color: var(--tl-ink); }
 /* a column with no cards says so, and shows where a card can be dropped */
 .tl-col:not(.tl-col-closed) .tl-cards:empty::after {
   content: "No tasks";
@@ -6268,7 +6474,7 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
 
 /* fingers need more room than a pointer */
 @media (pointer: coarse) {
-  :is(.tl-button, .tl-filter, .tl-pop-state, .tl-toggle-closed, .tl-newtask, .tl-date) { min-height: 36px; }
+  :is(.tl-button, .tl-filter, .tl-pop-state, .tl-toggle-closed, .tl-newtask, .tl-unlisted, .tl-date) { min-height: 36px; }
   .tl-attr-clear { min-width: 32px; min-height: 32px; }
   #sb-main .tl-focus .sb-inline-view-body .sb-nav-row { min-height: 44px; }
   .tl-bl-toggle { min-height: 32px; }
