@@ -1,6 +1,7 @@
 // Browser smoke test: open the test space in a real SilverBullet and check
 // that the widgets render, with the counts test-space/ should give, and no
-// Lua errors. Then change a task from its row in Focus and put it back.
+// Lua errors. Then open a project card, a board card and a task panel, and
+// change a task from its row in Focus and put it back.
 //
 //   node dev/smoke.mjs <base-url> [--load]
 //
@@ -105,21 +106,49 @@ async function check(page, name, expect, ms) {
   return { ok: false, snap };
 }
 
+// Opens what is folded: a card builds its body only then, so a Lua error in
+// there shows in no count above. A failed card takes its whole widget along.
+const openSteps = [
+  ['Overview: a project card opens with its latest update', async page => {
+    const card = page.locator('.tl-pcard[data-project="Projects/Website"]');
+    await card.locator('.tl-pcard-line').click();
+    await card.locator('.tl-update-text', { hasText: 'critical path' }).waitFor({ timeout: 5000 });
+    await page.waitForTimeout(1000);
+    if (await page.locator('.tl-pcard').count() !== 6) throw new Error('the overview is gone');
+    await card.locator('.tl-pcard-line').click();
+  }],
+  ['Board: a card opens with its form', async page => {
+    await goTo(page, 'Projects/Website', '.tl-card');
+    const card = page.locator('.tl-card[data-page="Tasks/about-page"]');
+    await card.locator('summary').click();
+    await card.locator('.tl-card-body .tl-date').first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(1000);
+    if (await page.locator('.tl-card').count() !== 8) throw new Error('the board is gone');
+    await card.locator('summary').click();
+  }],
+  ['Task list: a click on a link\'s icon opens the task panel', async page => {
+    await page.locator('.cm-line .sb-wiki-link[data-tl-state][href="Tasks/about-page"]').click({ position: { x: 6, y: 8 } });
+    await page.locator('.tl-pop .tl-pop-title', { hasText: 'write the about page' }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await goTo(page, 'index', '.tl-focus .tl-task');
+  }],
+];
+
 // Changes "write the about page" from its row in Focus and puts it back, on
 // the index page as the checks above left it. Focus gets its rows and its one
 // click handler through SilverBullet's list, which no unit test reaches.
 const focusSteps = [
-  ['a click on a row\'s icon opens the task panel', async page => {
+  ['Focus: a click on a row\'s icon opens the task panel', async page => {
     await page.locator('.tl-task', { hasText: 'write the about page' }).locator('.sb-nav-icon').click();
     await page.locator('.tl-pop').waitFor({ timeout: 5000 });
   }],
-  ['the row moves to Doing after a state change', async page => {
+  ['Focus: the row moves to Doing after a state change', async page => {
     await page.locator('.tl-pop-state[data-state="DOING"]').click();
     await focusRowIn(page, 'doing');
   }],
   // changed while no Focus list is on the page: the list first shows the rows
   // it had, then has to load them again
-  ['a list that comes back shows a change made elsewhere', async page => {
+  ['Focus: a list that comes back shows a change made elsewhere', async page => {
     await goTo(page, 'Projects/Website', '.tl-board');
     await page.evaluate(async () => {
       const call = (name, ...a) => client.clientSystem.localSyscall(name, a);
@@ -139,6 +168,8 @@ async function goTo(page, name, selector) {
   await page.locator(selector).first().waitFor({ timeout: 10000 });
 }
 
+const steps = [...openSteps, ...focusSteps];
+
 if (args.includes('--load')) await loadSpace();
 
 const { chromium } = await playwright();
@@ -151,6 +182,11 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(String(e).slice(0, 300)));
+  // an error in an event handler shows in the console only
+  let luaErrors = [];
+  page.on('console', m => {
+    if (m.type() === 'error' && /lua|attempt to/i.test(m.text())) luaErrors.push(m.text().slice(0, 300));
+  });
   for (const [i, c] of checks.entries()) {
     // the first page also waits out the warm-up
     const { ok, snap } = await check(page, c.page, c.expect, i === 0 ? 50000 : 20000);
@@ -163,13 +199,16 @@ try {
     }
   }
   const index = await check(page, 'index', checks[0].expect, 20000);
-  for (const [name, run] of index.ok ? focusSteps : []) {
+  luaErrors = []; // those of the warm-up
+  for (const [name, run] of index.ok ? steps : []) {
     try {
       await run(page);
-      console.log(`ok   Focus: ${name}`);
+      if (luaErrors.length) throw new Error('Lua error in the console');
+      console.log(`ok   ${name}`);
     } catch (e) {
       failed++;
-      console.log(`FAIL Focus: ${name}\n  ${String(e).split('\n')[0]}`);
+      console.log(`FAIL ${name}\n  ${String(e).split('\n')[0]}`);
+      for (const l of luaErrors) console.log(`  ${l}`);
       break;
     }
   }
@@ -177,5 +216,5 @@ try {
 } finally {
   await browser.close();
 }
-console.log(failed ? `${failed} checks failed` : `${checks.length} pages and ${focusSteps.length} Focus steps ok`);
+console.log(failed ? `${failed} checks failed` : `${checks.length} pages and ${steps.length} steps ok`);
 process.exit(failed ? 1 : 0);

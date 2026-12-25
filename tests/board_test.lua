@@ -86,8 +86,14 @@ return function(t)
     local more = "- [[Tasks/a]] waits\n- [[Tasks/b|B [1] x]] [due: 2026-12-30] [[Projects/P]] [[Projects/Q|Q]]\n- [[Tasks/c]]\n  and more\n- [[Tasks/d]] [[People/Bob]]\n"
     eq(on("## Notes\n" .. more), { ["Tasks/b"] = 3 })
     eq(on("# Tasks\n## Group\n" .. more), { ["Tasks/a"] = 3, ["Tasks/b"] = 4, ["Tasks/c"] = 5, ["Tasks/d"] = 7 })
-    -- one with only the link goes first, and what is under a note is the note's
-    eq(on("## Tasks\n- [[Tasks/a]] waits\n## Later\n- [[Tasks/a]]\n- [[Tasks/b]] waits\n  - [[Tasks/c]]\n"), { ["Tasks/a"] = 4 })
+    -- one with only the link goes first, but not from another part, and what is
+    -- under a note is the note's
+    eq(on("## Tasks\n- [[Tasks/a]] waits\n- [[Tasks/a]]\n"), { ["Tasks/a"] = 3 })
+    eq(on("## Tasks\n- [[Tasks/a]] waits\n## Later\n- [[Tasks/a]]\n- [[Tasks/b]] waits\n  - [[Tasks/c]]\n"), { ["Tasks/a"] = 2 })
+    eq(on("- [[Tasks/a]]\n## Tasks\n- [[Tasks/a]]\n"), { ["Tasks/a"] = 3 })
+    -- what does not make it more text
+    eq(on("- [[Tasks/a]]\na paragraph\n- [[Tasks/b]]\n${x()}\n- [[Tasks/c]] $c-1 <!-- why -->\n- [[Tasks/d|D]].\n<!-- x -->\n- [[Tasks/e]] $5\n"),
+      { ["Tasks/a"] = 1, ["Tasks/b"] = 3, ["Tasks/c"] = 5, ["Tasks/d"] = 6 })
   end)
 
   test("without a Tasks heading a list of updates is not the task list", function()

@@ -209,10 +209,12 @@ moves it.
 
 The same goes for a note that starts with a link to a task and says more, such as
 `- [[Tasks/rerun-load-test]] waits for Bob`, and for what is nested under it. Only
-under a `## Tasks` heading does such a line list the task, unless another line has
-only the link. A project link and attributes after the link are no text. A task
-with two lines that hold only the link has its place at the first, and dragging
-moves only that one.
+under a `## Tasks` heading does such a line list the task. A project link, attributes,
+an anchor (`$name`), a comment or a full stop after the link are no text. When several
+lines name a task, its place is the first one under `## Tasks` with only the link, else
+the first one there that says more, else the first one elsewhere with only the link.
+Dragging moves only that line. Moved out of `## Tasks`, a line that says more goes
+under a new line with only the link.
 
 A task in a state that is not in the [settings](#settings), such as `[doing]`
 or `[IN PROGRESS]`, shows in the column of the first planned state, To do, with
@@ -504,7 +506,8 @@ merging there.
 
 A browser smoke test opens `test-space/` in a real SilverBullet and checks
 that the projects overview, Focus, a board and a task page's bar render with
-the expected counts and no Lua errors. It needs Node and Playwright
+the expected counts and no Lua errors, and that a project card, a board card and
+the task panel open. It needs Node and Playwright
 (`npm i playwright && npx playwright install chromium`), and takes the
 SilverBullet's URL:
 

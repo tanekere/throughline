@@ -97,10 +97,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   `- [[Tasks/x]] waits for Bob`, is a note, which dragging a card neither moves nor
   adds to. Only under a `## Tasks` heading does it still list the task. A task that
   has no other line on the project page now shows after the listed ones and counts
-  as "not in the list": press Add, or put your list under `## Tasks`. A line with
-  only the link gives a card its place before one that says more.
+  as "not in the list": press Add, or put your list under `## Tasks`. A line under
+  `## Tasks` gives a card its place before one elsewhere.
 - Fixed: a task added after a group in a numbered list could turn the next group
-  into text.
+  into text, and so could moving the first item of a numbered list right under
+  text. The item that comes first there gets the number 1.
 - Fixed: Undo after a drag to another column on the project's own page put the
   state back but left the lines added to the list.
 - Fixed: a card moved between a bullet list and a numbered list could become part
