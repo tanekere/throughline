@@ -110,4 +110,29 @@ return function(t)
     eq(tl.setProjectStatus("Projects/W", "done"), nil)
     eq(fake.pages["Projects/W"], "---\n{tags: project, status: active}\n---\n")
   end)
+
+  test("Undo of a status puts its lines back as they were", function()
+    for _, was in ipairs({ "status: 'it''s' # c\n", "status: \"a \\\"b\\\" \\\\ c\"\n", "status:\n- a\n- b\n", "status: >\n  a\n\n  b\n", "status:\n" }) do
+      local before = "---\ntags: project\n" .. was .. "---\nbody\n"
+      fake.pages["Projects/W"] = before
+      local old, edit = tl.setProjectStatus("Projects/W", "paused")
+      eq(tl.undoProjectStatus("Projects/W", old, "paused", edit), true)
+      eq(fake.pages["Projects/W"], before)
+    end
+    fake.pages["Projects/W"] = "---\ntags: project\n---\n"
+    local old, edit = tl.setProjectStatus("Projects/W", "paused")
+    eq(tl.undoProjectStatus("Projects/W", old, "paused", edit), true)
+    eq(fake.pages["Projects/W"], "---\ntags: project\n---\n")
+  end)
+
+  test("quotes in a quoted status are read, and odd numbers are quoted", function()
+    fake.pages["Projects/W"] = "---\nstatus: 'it''s'\n---\n"
+    eq((tl.setProjectStatus("Projects/W", "a\"b\\c")), "it's")
+    eq((tl.setProjectStatus("Projects/W", "0x1F")), "a\"b\\c")
+    eq(fake.pages["Projects/W"], "---\nstatus: \"0x1F\"\n---\n")
+    tl.setProjectStatus("Projects/W", "1e3")
+    eq(fake.pages["Projects/W"], "---\nstatus: \"1e3\"\n---\n")
+    tl.setProjectStatus("Projects/W", "42")
+    eq(fake.pages["Projects/W"], "---\nstatus: 42\n---\n")
+  end)
 end
