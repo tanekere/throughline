@@ -3052,9 +3052,9 @@ local function projectCard(d, now, cols)
         class = "tl-pcard-line",
         healthPill(d.health),
         progressRing(d.progress),
-        d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", dom.text(d.overdue .. " overdue") } or dom.span {},
+        d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", dom.text(d.overdue .. " overdue") } or nil,
       },
-      #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or dom.span {},
+      #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or nil,
     },
     open and projectBody(d, now) or nil,
   }
@@ -3215,15 +3215,17 @@ function tl.projects(opts)
       class = "tl-ptoolbar",
       dom.span { class = "tl-ptoolbar-title", dom.text("Projects") },
       dom.span { class = "tl-ptoolbar-count", dom.text(tostring(shown)) },
-      dom.span { class = "tl-spacer" },
-      dom.button {
-        class = "tl-toggle-closed",
-        ["data-n"] = tostring(hiddenCount),
-        onclick = function(e) tl.toggleClosed(e.target) end,
-        dom.span { class = "tl-when-hidden", "Show completed" },
-        dom.span { class = "tl-when-shown", "Hide completed" },
+      dom.div {
+        class = "tl-ptoolbar-buttons",
+        dom.button {
+          class = "tl-toggle-closed",
+          ["data-n"] = tostring(hiddenCount),
+          onclick = function(e) tl.toggleClosed(e.target) end,
+          dom.span { class = "tl-when-hidden", "Show completed" },
+          dom.span { class = "tl-when-shown", "Hide completed" },
+        },
+        dom.button { class = "tl-button", onclick = function() tl.newProject() end, "New project" },
       },
-      dom.button { class = "tl-button", onclick = function() tl.newProject() end, "New project" },
     },
     #data == 0 and dom.div {
       class = "tl-focus-empty",
@@ -3364,9 +3366,11 @@ function tl.newProject(name, status)
   if err then return refuse(err) end
   local page = tl.projectFolder() .. name
   if pageExists(page) then return refuse(page .. " already exists") end
+  -- The empty line is for the text cursor, which SilverBullet puts on the first
+  -- line after the frontmatter: on the board's line it shows the board's source.
   -- object.createPage, so a page made meanwhile is not written over
   local ok, err = pcall(object.createPage, page, {}, "---\ntags: project\nstatus: " .. yamlWrite(status)
-    .. "\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
+    .. "\n---\n\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
   if not ok then
     -- the only thing a Windows server says then is "Offline"
     local hint = not asks and string.find(name, "[:*?\"]")
@@ -3489,7 +3493,7 @@ local function demoPages(now)
       table.insert(ups, "### " .. addDays(now, u[1]) .. " [health: " .. u[2] .. "]\n" .. u[3] .. "\n")
     end
     table.insert(projectPages, { name = project, text = "---\ntags: project\nstatus: " .. pr.status .. "\n---\n"
-      .. (pr.intro and (pr.intro .. "\n") or "")
+      .. (pr.intro or "") .. "\n" -- the empty line as in tl.newProject
       .. "${throughline.board()}\n\n## Tasks\n\n" .. table.concat(list, "\n") .. "\n\n"
       .. "## Updates\n\n" .. table.concat(ups, "\n") })
   end
@@ -4706,18 +4710,40 @@ function tl.openTaskPopover(page, anchor, keyboard)
       dom.button { class = "tl-button tl-pop-done", onclick = function() tl.closePopover(true) end, "Done" },
     },
   }
-  -- under the anchor, else above it, kept inside the window; measured while
-  -- hidden, as its height depends on the states and the theme
+  -- Under the task, else above it, else beside it, else where there is most
+  -- room, as high as that and with a scroll bar: the task stays in sight.
+  -- Measured while hidden, as its height depends on the states and the theme.
+  -- On a phone the stylesheet makes it a sheet at the bottom, or with
+  -- tl-pop-over at the top.
   local w = js.window
   pop.style.visibility = "hidden"
   w.document.body.appendChild(pop)
   local size = pop.getBoundingClientRect()
-  local r = anchor.getBoundingClientRect()
-  local left = math.max(8, math.min(r.left, w.innerWidth - size.width - 8))
-  local top = r.bottom + 6
-  if top + size.height > w.innerHeight - 8 then top = math.max(8, r.top - size.height - 6) end
+  local r = (anchor.closest(".tl-task") or anchor).getBoundingClientRect()
+  local right, bottom = w.innerWidth - 8, w.innerHeight - 8
+  local left = math.max(8, math.min(anchor.getBoundingClientRect().left, right - size.width))
+  local under, over = math.max(8, r.bottom + 6), math.min(bottom, r.top - 6)
+  local beside = r.right + 6
+  if beside + size.width > right then beside = r.left - 6 - size.width end
+  local top, room = under, bottom - under
+  if size.height > room then
+    if size.height <= over - 8 then
+      top, room = over - size.height, bottom - over + size.height
+      pop.classList.add("tl-pop-over")
+    elseif beside >= 8 then
+      left, top = beside, math.max(8, math.min(r.top, bottom - size.height))
+      room = bottom - top
+    elseif math.max(room, over - 8) < 120 then -- the task fills the window
+      top = math.max(8, bottom - size.height)
+      room = bottom - top
+    elseif over - 8 > room then
+      top, room = 8, over - 8
+      pop.classList.add("tl-pop-over")
+    end
+  end
   pop.style.left = left .. "px"
   pop.style.top = top .. "px"
+  pop.style.setProperty("--tl-pop-room", room .. "px")
   pop.style.visibility = ""
   tl.popover = pop
   tl.popoverPage = page

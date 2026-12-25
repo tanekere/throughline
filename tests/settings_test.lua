@@ -58,7 +58,7 @@ return function(t)
     fake.prompt = "  Garden "
     tl.newProject()
     eq(fake.pages["Areas/Garden"],
-      "---\ntags: project\nstatus: active\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
+      "---\ntags: project\nstatus: active\n---\n\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
     eq(fake.current, "Areas/Garden")
   end)
 

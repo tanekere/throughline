@@ -5,7 +5,7 @@ return function(t)
   local tl, fake, eq, test = t.tl, t.fake, t.eq, t.test
 
   local FM = "---\npageDecoration:\n  tree:\n    hide: true\n---\n"
-  local GARDEN = "---\ntags: project\nstatus: active\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n"
+  local GARDEN = "---\ntags: project\nstatus: active\n---\n\n${throughline.board()}\n\n## Tasks\n\n## Updates\n"
 
   -- run `fn` with every question and every move to another page an error
   local function silently(fn)
