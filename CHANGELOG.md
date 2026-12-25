@@ -85,11 +85,16 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   Only those nested under the page's own task count, so the percentage of some
   tasks changes.
 - Fixed: a card dropped among cards that the project page does not list jumped
-  above them. The ones above it are added to the list with it. Cards that are
+  above them. The ones above it are added to the list with it, each after the
+  card above it, also when the page has several lists. In the Done column only
+  the dropped card is added, so there it still goes above them. Cards that are
   not listed and have the same or no due date are in the order of their names.
 - Fixed: dragging a card whose task is named in an update moved the update's
   line. Nothing is moved from or added to an update, and a link there no longer
-  gives a card its place.
+  gives a card its place. A `# comment` in a code block or a `#tag` at the start of
+  a line no longer ends an update.
+- Fixed: Undo after a drag to another column on the project's own page put the
+  state back but left the lines added to the list.
 - Fixed: a card moved between a bullet list and a numbered list could become part
   of the text above it. Its line takes the kind of marker of its neighbour, also
   when it is added to the end of a list.

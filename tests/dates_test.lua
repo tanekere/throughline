@@ -66,10 +66,11 @@ return function(t)
 
   test("minutesOf reads what people write, whole or not at all (E18)", function()
     for text, want in pairs({ ["1h30"] = 90, ["1h 30"] = 90, ["1,5h"] = 90, ["1,5"] = 90, ["90 min"] = 90, ["2 hours"] = 120,
-      ["1h, 30m"] = 90, ["1 hour and 30 minutes"] = 90, [" 2h  5 mins "] = 125, ["30m 1h"] = 90, ["0"] = 0 }) do
+      ["1h, 30m"] = 90, ["1 hour and 30 minutes"] = 90, [" 2h  5 mins "] = 125, ["30m 1h"] = 90, ["0"] = 0,
+      [".5h"] = 30, [",5h"] = 30, ["1h 30m."] = 90, ["2h."] = 120, ["0,125h"] = 7.5 }) do
       eq(fn.minutesOf(text), want, text)
     end
-    for _, text in ipairs({ "1:30", "about 2h", "2h?", "2h meeting", "1h30:15", "1h1.5", "30m5", "h", "1.2.3h", "2d", "-2h" }) do
+    for _, text in ipairs({ "1:30", "about 2h", "2h?", "2h meeting", "1h30:15", "1h1.5", "30m5", "h", "1.2.3h", "2d", "-2h", "1,000m", "1h 1,000m", ".", "1h.." }) do
       eq(fn.minutesOf(text), nil, text)
     end
   end)

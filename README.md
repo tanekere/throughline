@@ -196,7 +196,8 @@ The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
 rewrites that list (an open card by its top part). Task pages the list leaves out follow, earliest due first. A
 card dropped among those is added to the list with the ones above it, so that it
-stays there. In a numbered list the added line gets a number.
+stays there. Not so in the Done column: finished tasks need no place in the list,
+so only the dropped card is added, and it goes before those the list leaves out. In a numbered list the added line gets a number.
 
 A task page made by hand, or by another program, can link to the project
 without being in its list. The board then says so underneath, "2 not in the
@@ -282,9 +283,9 @@ Any list item or task that links to a project can carry a duration:
 - about page [[Projects/Website]] [time: 2h30m]
 ```
 
-`2h30m`, `1h30`, `1.5h`, `1,5h`, `45m`, and a bare number of hours all work.
-Anything else, such as `1:30`, is not counted, and the expanded card shows it
-under "Time not counted". A journal page is
+Write hours and minutes, such as `2h30m`, `1h30`, `1.5h`, `1,5h`, `45 min` or
+`2 hours`, or a bare number of hours. What cannot be read that way, such as `1:30`
+or `1,000m`, is not counted, and the expanded card shows it under "Time not counted". A journal page is
 the natural place for these. The day counted is the item's `[date: …]`, else
 the date in its page's name. The expanded card adds them up for this week and the
 last four weeks, both up to today, and in total.

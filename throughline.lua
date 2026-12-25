@@ -511,10 +511,14 @@ local function ago(iso, now)
 end
 
 -- "2h30m", "1h30", "1.5h", "1,5h", "45 min", "2" (hours) -> minutes; 0 for no
--- text. nil when any of it cannot be read, as in "1:30" or "about 2h".
+-- text. nil when any of it cannot be read, as in "1:30" or "about 2h", or can be
+-- read in two ways: "1,000m".
 tl.timeUnits = { h = 60, hr = 60, hrs = 60, hour = 60, hours = 60, m = 1, min = 1, mins = 1, minute = 1, minutes = 1 }
 local function minutesOf(s)
-  s = string.gsub(trim(string.lower(tl.textOf(s) or "")), "(%d),(%d)", "%1.%2")
+  s = string.gsub(trim(string.lower(tl.textOf(s) or "")), "(%w)%.$", "%1")
+  if string.find(s, "^[.,]%d") then s = "0" .. s end -- .5h
+  if string.find(s .. " ", "[1-9]%d*,%d%d%d%D") then return nil end
+  s = string.gsub(s, "(%d),(%d)", "%1.%2")
   local n = tonumber(s)
   local total, last = n and n * 60 or 0, nil
   if n then s = "" end
@@ -2297,16 +2301,51 @@ local function projectionOn(line)
   return page and startsWith(page, tl.taskFolder()) and page or nil
 end
 
+-- The headings among the lines `ls`: line number -> level. A "# comment" in a
+-- code block is none, nor is a #tag.
+function tl.headingsIn(ls)
+  local out, fence = {}, nil
+  -- the column where the text of a list item starts, from its itemMark
+  local function textCol(mark) return indentOf(mark) + #string.match(mark, "^[ \t]*(.*)$") end
+  for i, l in ipairs(ls) do
+    -- the code block of a list item ends with the item, closed or not
+    if fence and fence.col > 0 and string.find(l, "%S") and indentOf(l) < fence.col then fence = nil end
+    if startsWith(l, "#") then
+      local marks = string.match(l, "^(#+)%s")
+      if marks and #marks <= 6 and not fence then out[i] = #marks end
+    elseif fence then
+      local tick = string.match(l, "^%s*(```+)%s*$") or string.match(l, "^%s*(~~~+)%s*$")
+      if tick and startsWith(tick, fence.tick) then fence = nil end
+    elseif string.find(l, "```", 1, true) or string.find(l, "~~~", 1, true) then
+      local mark = itemMark(l)
+      local rest = string.sub(l, #(mark or "") + 1)
+      local tick = string.match(rest, "^%s*(```+)[^`]*$") or string.match(rest, "^%s*(~~~+)")
+      if tick then
+        fence = { tick = tick, col = mark and textCol(mark) or 0 }
+        -- which item it is in
+        for j = i - 1, mark and i or 1, -1 do
+          local above = itemMark(ls[j])
+          if above and textCol(above) <= indentOf(l) then fence.col = textCol(above); break end
+          if not above and string.find(ls[j], "^%S") then break end
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- The lines under the page's Tasks heading (or the heading `title`), up to the
 -- next heading of its level or above: the heading's line and the last one, or
--- nil without one.
-local function tasksSection(ls, title)
+-- nil without one. `heads` is tl.headingsIn(ls), when the caller has it already.
+local function tasksSection(ls, title, heads)
   local pattern = "^#+%s+" .. (title or "Tasks") .. "%s*$"
   local head, level
+  heads = heads or tl.headingsIn(ls)
   for i, l in ipairs(ls) do
-    local marks = string.match(l, "^(#+)%s")
-    if head and marks and #marks <= level then return head, i - 1 end
-    if not head and marks and string.match(l, pattern) then head, level = i, #marks end
+    if heads[i] then
+      if head and heads[i] <= level then return head, i - 1 end
+      if not head and string.match(l, pattern) then head, level = i, heads[i] end
+    end
   end
   if head then return head, #ls end
 end
@@ -2316,12 +2355,12 @@ end
 -- health anywhere. An update that starts with a link to a task,
 -- `- [[Tasks/x]] is done`, is no list of tasks, and nothing moves its lines.
 function tl.updateLines(ls)
-  local out = {}
-  local head, stop = tasksSection(ls)
-  local from, to = tasksSection(ls, "Updates")
+  local out, heads = {}, tl.headingsIn(ls)
+  local head, stop = tasksSection(ls, nil, heads)
+  local from, to = tasksSection(ls, "Updates", heads)
   local dated = false
   for i, l in ipairs(ls) do
-    if startsWith(l, "#") then dated = tl.updateOn(l) ~= nil end
+    if heads[i] then dated = tl.updateOn(l) ~= nil end
     local tasks = head and from and head > from and i >= head and i <= stop
     if dated or (from and i >= from and i <= to and not tasks) then out[i] = true end
   end
@@ -2410,12 +2449,26 @@ local function appendToList(ls, item)
   for j, l in ipairs(item) do table.insert(ls, at + j, l) end
 end
 
+-- Put list item `item`, its lines, into `ls` next to the item at line `beside`:
+-- `below` all that is nested under it, or right above it. It takes that one's
+-- indentation and kind of marker.
+function tl.placeBeside(ls, item, beside, below)
+  local at = below and itemEnd(ls, beside) + 1 or beside
+  local from, lead = indentOf(item[1]), string.match(ls[beside], "^[ \t]*")
+  for j, l in ipairs(item) do
+    if string.find(l, "%S") then item[j] = lead .. outdent(l, from) end
+  end
+  tl.matchMarker(item, ls[beside], below)
+  for j, l in ipairs(item) do table.insert(ls, at + j - 1, l) end
+end
+
 -- Move a projection in the project page's list, with everything nested under
 -- it, to just before `beforePage`, else just after `afterPage`, else to the
--- end of the list. It takes the indentation and the kind of marker of the item
--- it lands next to. When the list has neither neighbour, the cards `above` it,
--- { { page =, title = } }, are added first: a listed card shows before all that
--- are not, so it would not stay where it was dropped.
+-- end of the list. `above` are the cards above it, { { page =, title = } }, for
+-- when the page lists neither neighbour. A listed card shows before all that are
+-- not listed, so to stay where it was dropped it needs those above it listed too:
+-- each goes after the one above it, where its place among the listed ones is, or
+-- with none to the end of the list. One without a title is not added.
 -- Returns the page's text before and after; nil when nothing changed.
 function tl.reorder(project, page, alias, beforePage, afterPage, above)
   return editLines(project, function(ls)
@@ -2423,43 +2476,55 @@ function tl.reorder(project, page, alias, beforePage, afterPage, above)
     local listed = listedOn(ls)
     if not beforePage and not afterPage and listed[page] then return false end
     if not listed[beforePage or ""] and not listed[afterPage or ""] then
+      local last
       for _, c in ipairs(above or {}) do
-        if not listed[c.page] then appendToList(ls, "- " .. tl.linkTo(c.page, c.title)) end
-        afterPage = c.page
+        if listed[c.page] then
+          last = c.page
+        elseif c.title then
+          local item = { "- " .. tl.linkTo(c.page, c.title) }
+          local now = listedOn(ls)
+          local at, own = now[last or ""], now[page]
+          -- not under the moved card, which would take it along
+          if at and own and at > own and at <= itemEnd(ls, own) then at = own end
+          if at then tl.placeBeside(ls, item, at, true) else appendToList(ls, item) end
+          last = c.page
+        end
       end
+      afterPage = last
     end
     local at = find(page)
-    local item = {}
-    if at then
+    if not at then
+      local item = { "- " .. tl.linkTo(page, alias or page) }
+      local before, after = find(beforePage), find(afterPage)
+      if before or after then tl.placeBeside(ls, item, before or after, not before) else appendToList(ls, item) end
+      return
+    end
+    -- Every line that lists it above its new place moves: the first one that is
+    -- left gives the card its place.
+    local items = {}
+    local before, after
+    repeat
+      local item = {}
       for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
-    else
-      item[1] = "- " .. tl.linkTo(page, alias or page)
+      table.insert(items, item)
+      before, after = find(beforePage), find(afterPage)
+      -- the neighbours are nested under the item itself, or not listed: leave it
+      if not before and not after then return false end
+      at = find(page)
+    until not at or at > (before or after)
+    for i = #items, 1, -1 do
+      tl.placeBeside(ls, items[i], before or after, not before)
+      before = before and find(page)
     end
-    local from = indentOf(item[1])
-    local i = find(beforePage)
-    local beside = i
-    if not i then
-      beside = find(afterPage)
-      if beside then i = itemEnd(ls, beside) + 1 end
-    end
-    if not i and at then
-      -- the neighbours are nested under the item itself: leave it
-      return false
-    end
-    local lead = beside and string.match(ls[beside], "^[ \t]*") or ""
-    for j, l in ipairs(item) do
-      if string.find(l, "%S") then item[j] = lead .. outdent(l, from) end
-    end
-    if not i then return appendToList(ls, item) end
-    tl.matchMarker(item, ls[beside], i ~= beside)
-    for j, l in ipairs(item) do table.insert(ls, i + j - 1, l) end
   end)
 end
 
 -- Put `page` back to `before`, while it still is `after`.
 local function restorePage(page, before, after)
   return withPage(page, function()
-    if tl.read(page) ~= after then return false end
+    local now = tl.read(page)
+    if now == before then return true end -- with Ctrl+Z
+    if now ~= after then return false end
     tl.write(page, before)
     return true
   end)
@@ -2561,7 +2626,7 @@ end
 -- boards, and the same card on more than one. A card from another board is
 -- not taken. When a write fails the card goes back to where it was; when it
 -- changed another page than the open one, a notification offers to undo
--- the move.
+-- the move, with what it changed on the open one.
 function tl.dropCard(page, columnKey, project, col)
   local board = col.closest(".tl-board")
   local el = board.querySelector(".tl-card" .. attrSelector("data-page", page))
@@ -2583,12 +2648,15 @@ function tl.dropCard(page, columnKey, project, col)
     afterPage = p and p.getAttribute("data-page")
     m.parentNode.insertBefore(el, m)
     m.remove()
-    -- finished tasks need no place in the list
-    local cards = columnKey == "closed" and { length = 0 } or el.parentNode.querySelectorAll(".tl-card")
+    local cards = el.parentNode.querySelectorAll(".tl-card")
     for i = 0, cards.length - 1 do
-      local p = cards.item(i).getAttribute("data-page")
+      local c = cards.item(i)
+      local p = c.getAttribute("data-page")
       if p == page then break end
-      if not tl.deleting[p] then table.insert(above, { page = p, title = cards.item(i).getAttribute("data-title") }) end
+      -- without a title, not to be added: the list can do without finished tasks
+      if not tl.deleting[p] then
+        table.insert(above, { page = p, title = columnKey ~= "closed" and c.getAttribute("data-title") or nil })
+      end
     end
   end
   local old
@@ -2609,9 +2677,10 @@ function tl.dropCard(page, columnKey, project, col)
   end
   if before then tl.relist(project) end
   local here = editor.getCurrentPage()
-  local stateChanged = old and old ~= state and page ~= here
-  local orderChanged = before ~= nil and project ~= here
-  if not stateChanged and not orderChanged then return end
+  local stateChanged = old and old ~= state
+  local orderChanged = before ~= nil
+  -- Undo takes back all of it, also what is on the open page
+  if not (stateChanged and page ~= here) and not (orderChanged and project ~= here) then return end
   changed(named(title) .. (stateChanged and (" moved to " .. tl.labelOf(state)) or " reordered"), function()
     if stateChanged and not tl.moveCard(page, old, nil, state) then return end
     if orderChanged then
@@ -2912,12 +2981,15 @@ end
 -- when a card opens; dates and health come from the index (indexedUpdates).
 function tl.updatesOf(text)
   local ups, cur = {}, nil
-  for _, line in ipairs(splitLines(text)) do
-    local date, health = tl.updateOn(line)
+  local ls = splitLines(text)
+  local heads = tl.headingsIn(ls)
+  for i, line in ipairs(ls) do
+    local date, health
+    if heads[i] then date, health = tl.updateOn(line) end
     if date then
       cur = { date = date, health = health, lines = {}, pos = #ups }
       table.insert(ups, cur)
-    elseif string.match(line, "^#") then
+    elseif heads[i] then
       cur = nil
     elseif cur then
       table.insert(cur.lines, line)
@@ -3670,8 +3742,9 @@ function tl.postUpdate(project, health, text)
   local block = "### " .. today() .. " [health: " .. h.value .. "]\n" .. trim(text) .. "\n"
   local ok, err = pcall(editLines, project, function(ls)
     local at
+    local heads = tl.headingsIn(ls)
     for i, l in ipairs(ls) do
-      if string.match(l, "^##%s+Updates%s*$") then at = i; break end
+      if heads[i] and string.match(l, "^##%s+Updates%s*$") then at = i; break end
     end
     if not at then
       while #ls > 0 and string.match(ls[#ls], "^%s*$") do table.remove(ls) end
