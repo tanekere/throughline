@@ -137,6 +137,26 @@ return function(t)
     eq(tl.projectPages(), { ["Work/Relaunch"] = true })
   end)
 
+  test("wordsOf blanks code and comments, and nothing else", function()
+    local L = "[[Projects/X]]"
+    local function links(text)
+      local words = tl.wordsOf(text)
+      eq({ #words, select(2, string.gsub(words, "\n", "")) }, { #text, select(2, string.gsub(text, "\n", "")) }, text)
+      return select(2, string.gsub(words, "%[%[Projects/X%]%]", ""))
+    end
+    for _, text in ipairs({
+      "a `L` b", "a ``x ` L`` b", "a `x\n  L y` b", "a `x\\` L" .. " `", "- [ ] t\n  see `L` x",
+      "a <!-- L --> b", "- [ ] t\n  <!-- L -->", "- [ ] t\n<!--\nold: L\n-->", "- [ ] t\n  <!--\n\n  - L\n  -->\n", "<!-- ` -->x<!-- L ` -->",
+      "```\nL\n```", "~~~ lua\nL\n```\nL\n~~~", "````\n```\nL\n````", "- [ ] t\n  ```\n  L\n  ```", "- ~~~\n  L", "```\nL", "> ```\n> L\n> ```",
+      "text\n\n    L", "- [ ] t\n\n      L", "-      L", "\tL", "a `L`\r\nb\r\n",
+    }) do eq(links((string.gsub(text, "L", L))), text == "a `x\\` L `" and 1 or 0, text) end
+    for _, text in ipairs({
+      "L", "a ` L", "a `` L ` b", "a \\`L\\` b", "a ` b\n\nL ` c", "- a ` b\n- L ` c", "a <!-- L", "a <!-- L\n\nb -->", "  <!-- L", "a `<!--` L `-->`",
+      "<!-- ` --> L `", "- [ ] t\n      L", "```\nx\n```\nL", "- ```\n  x\n\nL", "> ```\n> x\n\nL", "- <!-- x\n\nL\n\n<!-- y -->", "<!--\nx\n--> L",
+      "---\na:\n    - L\n---\n", "- a\n    - L", "\t- a\n\n1. b\n\n   L", "a \\\\ L",
+    }) do eq(links((string.gsub(text, "L", L))), 1, text) end
+  end)
+
   test("linkTo: brackets in a title do not end the link", function()
     local function alias(title) return tl.linkTo("Tasks/x", title) end
     eq(alias("a | b"), "[[Tasks/x|a | b]]")

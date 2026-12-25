@@ -212,6 +212,49 @@ return function(t)
     rule("Projects/Website", "TASK\n  - [ ] under " .. OF .. "\n", { { "x", "Website", "Website", "kid-x" } })
   end)
 
+  test("a link in a comment or in code does not decide the project, nor stands for a link", function()
+    local W = "[[Projects/Website]]"
+    for _, more in ipairs({ "see `LINK` x", "<!-- was LINK -->", "<!--\n  was LINK\n  -->", "<!--\n\n  was LINK\n  -->", "`LINK`\n  <!-- [project: LINK] -->",
+      "```\n  LINK\n  ```", "~~~\n  [project: LINK]\n  ~~~", "\n      LINK" }) do
+      for _, link in ipairs({ OF, W }) do
+        local text = string.gsub(more, "LINK", link)
+        local want = { { "x", "Website", "Website", "kid-x" } }
+        -- under the task, and under its parent
+        rule("Projects/Website", "TASK\n  " .. text .. "\n", want)
+        rule("Tasks/par", "- [ ] par " .. W .. "\n  TASK\n" .. string.gsub("  " .. text, "%f[^\n%z]", "  ") .. "\n", want)
+        rule("Notes/n", "- [ ] par\n  " .. text .. "\n  TASK\n", { { "x", nil, nil, "kid-x" } })
+      end
+    end
+    rule("Projects/Website", "TASK\n<!--\nold: " .. OF .. "\n-->\n", { { "x", "Website", "Website", "kid-x" } })
+    fake.pages = { ["Projects/Website"] = PROJECT, ["Projects/Office move"] = PROJECT }
+    tl.newTask("a `" .. OF .. "`")
+    tl.newTask("b `" .. W .. "`", "Projects/Website")
+    eq(string.match(fake.pages["Tasks/a"], "%- %[.*"), "- [ ] a `" .. OF .. "`\n")
+    eq(string.match(fake.pages["Tasks/b"], "%- %[.*"), "- [ ] b `" .. W .. "` " .. W .. "\n")
+  end)
+
+  test("Delete keeping subtasks: code, comments and the notes on the page do not count", function()
+    fake.pages = { ["Projects/Website"] = PROJECT, ["Projects/Office move"] = PROJECT,
+      ["Tasks/p"] = "- [ ] p\n  - [ ] a\n    `" .. OF .. "`\n  - [ ] b\n    <!--\n\n    " .. OF .. "\n    -->\n  - [ ] c\n    " .. OF
+        .. "\n\n## Notes\nsee [[Projects/Website]]\n" }
+    tl.deleteTaskPage("Tasks/p", "keep")
+    eq(string.match(fake.pages["Tasks/a"], "%- %[ %][^\n]*"), "- [ ] a")
+    eq(string.match(fake.pages["Tasks/b"], "%- %[ %][^\n]*"), "- [ ] b")
+    eq(string.match(fake.pages["Tasks/c"], "%- %[ %][^\n]*"), "- [ ] c")
+    eq(fake.pages["Projects/Website"], PROJECT)
+    eq(fake.pages["Projects/Office move"], PROJECT .. "\n## Tasks\n\n- [[Tasks/c|c]]\n")
+  end)
+
+  test("Promote reads the notes on the page, but not the other subtasks", function()
+    local third = { { "x", "Third", "Third", "kid-x" } }
+    rule("Tasks/par", "- [ ] par\n  TASK\n\n## Notes\nsee [[Projects/Third]]\n", third)
+    rule("Tasks/par", "- [ ] par\n  - [ ] sib " .. OF .. "\n    more " .. OF .. "\nand " .. OF .. "\n    - under " .. OF
+      .. "\n\n      far " .. OF .. "\n  TASK\n  - [ ] last " .. OF .. "\n\n- [ ] other\n  " .. OF .. "\n\nsee [[Projects/Third]]\n", third)
+    rule("Tasks/par", "- [ ] par\n  - note [[Projects/Third]]\n  TASK\n", third)
+    rule("Notes/n", "## H " .. OF .. "\ntext\n  TASK\n", { { "x", nil, nil, "kid-x" } })
+    rule("Tasks/par", "- [ ] par\n  TASK\n\n<!-- " .. OF .. " -->\n\n```\n" .. OF .. "\n```\n", { { "x", nil, nil, "kid-x" } })
+  end)
+
   test("a task that links a heading of a project is one of the project's", function()
     fake.pages["Projects/Website"] = WEBSITE
     for i, link in ipairs({ "Projects/Website#Goals", "Projects/Website@12", "Projects/Website", "Projects/Websites#Goals" }) do
