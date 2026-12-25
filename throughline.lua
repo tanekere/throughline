@@ -579,6 +579,20 @@ local function pickState(title, extra)
   return pick(title, rows)
 end
 
+-- Whether this is SilverBullet's own hidden browser, where the Lua an AI
+-- sends over MCP runs. SilverBullet marks it.
+local function hiddenBrowser()
+  local runtime = js.window.sbRuntime
+  return runtime ~= nil and runtime.headless == true
+end
+
+-- The reason a function that asks something gives for not asking there, where
+-- the question would wait until the call times out: it names the call `use`,
+-- which asks nothing. nil in a user's browser.
+local function unattended(use)
+  if hiddenBrowser() then return "Nobody can answer a question here. Use " .. use end
+end
+
 ---------------------------------------------------------------------------
 -- Pages
 ---------------------------------------------------------------------------
@@ -597,6 +611,13 @@ function tl.write(page, text)
   else
     space.writePage(page, text)
   end
+end
+
+-- The page the running widget is written on. In a page embedded in another,
+-- or read rendered over MCP, that is not the page that is open.
+local function widgetPage()
+  local on = _CTX and (_CTX.sourcePage or _CTX.currentPage)
+  return on and on.name or editor.getCurrentPage()
 end
 
 -- Run `fn` once every earlier withPage on `page` is done. Reading a page,
@@ -625,6 +646,8 @@ local function withPage(page, fn)
   end
   q.since = clock()
   local ok, a, b = pcall(fn)
+  -- the editor saves an open page only after a moment; an AI reads it at once
+  if hiddenBrowser() and page == editor.getCurrentPage() then pcall(editor.save) end
   if q.done < mine then q.done, q.since = mine, clock() end
   if q.done >= q.last and turns[page] == q then turns[page] = nil end
   if not ok then error(tostring(a), 0) end
@@ -882,6 +905,15 @@ local function isProject(page)
     if p.name == page then return true end
   end
   return false
+end
+
+-- Why `project`, given as an argument, cannot be written to, or nil. Not
+-- asked of the index alone: a project made a moment ago may not be in it yet.
+local function projectProblem(project)
+  if not project or not pageExists(project) then
+    return "No page " .. tostring(project) .. ". Give the project's full page name"
+  end
+  if not isProject(project) then return project .. " is not a project" end
 end
 
 -- the first project linked in `text`, or nil
@@ -2212,7 +2244,7 @@ end
 -- and a button under the board adds them to the list. A card that is not in
 -- the page's lists has data-unlisted.
 function tl.board(project)
-  project = project or editor.getCurrentPage()
+  project = project or widgetPage()
   local now = today()
   local tasks = tl.sources(project)
   local rank, listed = listOrder(project)
@@ -3022,19 +3054,33 @@ end
 
 -- Throughline: Post update. Asks for a health and a line of text, and puts
 -- the update first under `## Updates`, adding the heading if needed.
-function tl.postUpdate(project)
-  project = chooseProject(project, "Post an update for which project?")
-  if not project then return end
-  local h = pick("How is " .. basename(project) .. " going?", {
-    { name = "On track", value = "on-track" },
-    { name = "At risk", value = "at-risk" },
-    { name = "Off track", value = "off-track" },
-  })
-  if not h then return end
-  local text = editor.prompt("Update for " .. basename(project) .. " (" .. h.name .. ")", "")
-  if text == nil then return end
+-- With `health` and `text` it asks and says nothing: it returns the project's
+-- page name, or nil and why nothing was written.
+function tl.postUpdate(project, health, text)
+  local asks = health == nil and text == nil
+  local h
+  if asks then
+    local nobody = unattended("throughline.postUpdate(project, health, text)")
+    if nobody then return nil, nobody end
+    project = chooseProject(project, "Post an update for which project?")
+    if not project then return end
+    h = pick("How is " .. basename(project) .. " going?", {
+      { name = "On track", value = "on-track" },
+      { name = "At risk", value = "at-risk" },
+      { name = "Off track", value = "off-track" },
+    })
+    if not h then return end
+    text = editor.prompt("Update for " .. basename(project) .. " (" .. h.name .. ")", "")
+    if text == nil then return end
+  else
+    local why = projectProblem(project)
+    if why then return nil, why end
+    h = { value = normHealth(health) }
+    if not healthLabels[h.value] then return nil, "The health is on-track, at-risk or off-track" end
+    if trim(tostring(text or "")) == "" then return nil, "Give the update some text" end
+  end
   local block = "### " .. today() .. " [health: " .. h.value .. "]\n" .. trim(text) .. "\n"
-  editLines(project, function(ls)
+  local ok, err = pcall(editLines, project, function(ls)
     local at
     for i, l in ipairs(ls) do
       if string.match(l, "^##%s+Updates%s*$") then at = i; break end
@@ -3052,11 +3098,18 @@ function tl.postUpdate(project)
     if ls[at + 1] then table.insert(ins, "") end
     for j, l in ipairs(ins) do table.insert(ls, at + j, l) end
   end)
-  editor.flashNotification("Update posted to " .. basename(project))
+  if not ok then
+    if asks then error(err, 0) end
+    return nil, tostring(err)
+  end
+  if asks then editor.flashNotification("Update posted to " .. basename(project)) end
+  return project
 end
 
 -- Throughline: Set project status
 function tl.pickProjectStatus(project)
+  local nobody = unattended("throughline.setProjectStatus(project, status)")
+  if nobody then return nil, nobody end
   project = chooseProject(project, "Set the status of which project?")
   if not project then return end
   local rows = {}
@@ -3080,37 +3133,76 @@ local function projectNameError(name)
   end
 end
 
--- Throughline: New project, and the overview's New project button
-function tl.newProject()
-  local name = editor.prompt("New project name", "")
-  if not name then return end
+-- Throughline: New project, and the overview's New project button. With
+-- `name` it asks and says nothing and opens no page: it returns the new page's
+-- name, or nil and why there is none. `status` is a configured one, by default
+-- the first started one.
+function tl.newProject(name, status)
+  local asks = name == nil
+  local function refuse(why)
+    if asks then editor.flashNotification(why, "error") end
+    return nil, why
+  end
+  if asks then
+    local nobody = unattended("throughline.newProject(name, status)")
+    if nobody then return nil, nobody end
+    name = editor.prompt("New project name", "")
+    if not name then return end
+    status = "active"
+  elseif type(name) ~= "string" then
+    return nil, "Use throughline.newProject(name, status)"
+  else
+    local s = tl.statusOf({ status = status })
+    if s.unknown then return nil, "No project status " .. tostring(status) .. ": see throughline.projectStatuses()" end
+    status = s.status
+  end
   name = trim(name)
   local err = projectNameError(name)
-  if err then
-    editor.flashNotification(err, "error")
-    return
-  end
+  if err then return refuse(err) end
   local page = tl.projectFolder() .. name
-  if pageExists(page) then
-    editor.flashNotification(page .. " already exists", "error")
-    return
-  end
+  if pageExists(page) then return refuse(page .. " already exists") end
   -- object.createPage, so a page made meanwhile is not written over
-  local ok, err = pcall(object.createPage, page, {},
-    "---\ntags: project\nstatus: active\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
-  if not ok then
-    editor.flashNotification("Could not create " .. page .. ": " .. tostring(err), "error")
-    return
+  local ok, err = pcall(object.createPage, page, {}, "---\ntags: project\nstatus: " .. yamlWrite(status)
+    .. "\n---\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
+  if not ok then return refuse("Could not create " .. page .. ": " .. tostring(err)) end
+  if asks then editor.navigate(page) end
+  return page
+end
+
+-- tl.newTask with its text given: writes the task page in `state` (by
+-- default the first planned one) without asking or saying anything. Returns
+-- the page's name, or nil and why there is none.
+local function newTaskFrom(text, project, state)
+  if type(text) ~= "string" then return nil, "Use throughline.newTask(text, project, state)" end
+  text = trim(text)
+  if tl.plainText(text) == "" then return nil, "Give the task some text first" end
+  if string.find(text, "\n", 1, true) then return nil, "The task's text is one line" end
+  project = project or projectIn(text)
+  local why = project and projectProblem(project)
+  if why then return nil, why end
+  local names = {}
+  for _, st in ipairs(tl.states()) do
+    if not state and tl.categoryOf(st.state) == "planned" then state = st.state end
+    table.insert(names, "\"" .. st.state .. "\"")
   end
-  editor.navigate(page)
+  state = state or " "
+  if not stateEntry(state) then
+    return nil, "No state \"" .. tostring(state) .. "\". The states are " .. table.concat(names, ", ")
+  end
+  local ok, target = pcall(createTask, text, state, project)
+  if not ok then return nil, "Could not create the task: " .. tostring(target) end
+  return target
 end
 
 -- Throughline: New task, from any page: asks for the text and the project,
 -- and writes the task page without leaving the page you are on. The
 -- picker lists the open page first when it is a project, then No project,
--- then the other projects.
-function tl.newTask()
-  local text = newTaskText(editor.prompt("New task", ""))
+-- then the other projects. With `text` it asks nothing; see newTaskFrom.
+function tl.newTask(text, project, state)
+  if text ~= nil then return newTaskFrom(text, project, state) end
+  local nobody = unattended("throughline.newTask(text, project, state)")
+  if nobody then return nil, nobody end
+  text = newTaskText(editor.prompt("New task", ""))
   if not text then return end
   local here = editor.getCurrentPage()
   local projects, first = {}, nil
@@ -4006,7 +4098,7 @@ local function focusFrame(opts)
 
   -- the starting filter, in the filter bar's own encoding
   local defaults = {}
-  if opts.project then defaults.project = opts.project == "this" and host or opts.project end
+  if opts.project then defaults.project = opts.project == "this" and widgetPage() or opts.project end
   if opts.state then defaults.state = "s:" .. opts.state end
   if opts.category then defaults.state = "c:" .. opts.category end
   if opts.when then defaults.when = opts.when end
@@ -4621,6 +4713,8 @@ end
 -- promotion: the new page records `partOf` its parent. With `suggested`
 -- the page takes the suggested name without asking.
 function tl.makeTaskPage(suggested)
+  local nobody = unattended("throughline.newTask(text, project, state)")
+  if nobody then return nil, nobody end
   local page = editor.getCurrentPage()
   local before = editor.getText()
   local b = blockAt(before, editor.getCursor())
@@ -4934,9 +5028,22 @@ end
 -- projection here is a list item that starts with a link to the page; other
 -- links to it stay, as links to a missing page. When the task has subtasks,
 -- the user chooses whether they become tasks of their own or go too.
-function tl.deleteTaskPage(target)
-  target = target or taskPageAtCursor()
+-- With `subtasks`, that choice ("keep" or "delete"), it asks and says nothing
+-- and deletes the page at once, without an Undo: it returns the page's name,
+-- or nil and why the page is still there.
+function tl.deleteTaskPage(target, subtasks)
+  local asks = subtasks == nil
+  if asks then
+    local nobody = unattended("throughline.deleteTaskPage(page, \"keep\" or \"delete\"), which is for the subtasks")
+    if nobody then return nil, nobody end
+    target = target or taskPageAtCursor()
+  elseif subtasks ~= "keep" and subtasks ~= "delete" then
+    return nil, "Say what happens to the subtasks: \"keep\" or \"delete\""
+  elseif not startsWith(target, tl.taskFolder()) then
+    return nil, tostring(target) .. " is not a task page"
+  end
   if not target or not pageExists(target) then
+    if not asks then return nil, "No page " .. target end
     editor.flashNotification("No task page to delete here", "error")
     return
   end
@@ -4956,10 +5063,10 @@ function tl.deleteTaskPage(target)
   if #blocks > 0 then
     local s, e = taskLineIn(pageText)
     project = s and projectIn(string.sub(pageText, s, e)) or nil
-    local what = askAboutSubtasks(target, blocks, project, projections, other)
+    local what = subtasks or askAboutSubtasks(target, blocks, project, projections, other)
     if not what then return end
     keep = what == "keep"
-  else
+  elseif asks then
     local msg = "Delete \"" .. tl.titleOf(target) .. "\"?"
     if projections ~= "" then msg = msg .. "\n\nThis also removes " .. projections end
     if not editor.confirm(msg, { destructive = true }) then return end
@@ -4975,7 +5082,8 @@ function tl.deleteTaskPage(target)
     if keep and #done > 0 then
       msg = msg .. " The new task pages stay; remove them before deleting again, or it makes -2 copies."
     end
-    editor.flashNotification(msg, "error")
+    if asks then editor.flashNotification(msg, "error") end
+    return nil, msg
   end
   if keep then
     local ok, err = pcall(promoteSubtasks, blocks, project, done)
@@ -4990,18 +5098,18 @@ function tl.deleteTaskPage(target)
     if not ok then return stopped(err) end
     table.insert(done, "removed its projection(s) on " .. p.page)
   end
-  local here = editor.getCurrentPage() == target
+  local here = asks and editor.getCurrentPage() == target
   if here then editor.navigate("index") end
   tl.noteState(target, nil)
-  if keep then
+  if keep or not asks then
     -- the deletion reaches the server with the next sync, not instantly
     local ok, err = pcall(space.deletePage, target)
     if not ok then
       if here then editor.navigate(target) end
       return stopped(err)
     end
-    editor.flashNotification(named(title) .. " deleted, " .. #blocks .. " subtask(s) kept as tasks")
-    return
+    if asks then editor.flashNotification(named(title) .. " deleted, " .. #blocks .. " subtask(s) kept as tasks") end
+    return target
   end
   delayDelete(target, title, pages, here, named(title) .. " deleted", pageText)
 end
@@ -5274,7 +5382,7 @@ tl._test = {
   frontmatterSet = frontmatterSet, focusSection = focusSection,
   blockAt = blockAt, subtaskBlocks = subtaskBlocks, appendToList = appendToList,
   byLinkedPage = byLinkedPage, indexedUpdates = indexedUpdates,
-  showsClosed = showsClosed,
+  showsClosed = showsClosed, widgetPage = widgetPage,
   facetsOf = facetsOf, facetIndex = facetIndex, filterCounts = filterCounts, filterCss = filterCss,
   encodeFilter = encodeFilter, decodeFilter = decodeFilter,
   facetClass = facetClass, titleMarkdown = titleMarkdown, focusData = focusData,

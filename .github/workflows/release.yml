@@ -5,8 +5,9 @@
 #   v0.0.4-rc1    pre-release; ghr: skips it
 #
 # Release notes come from the matching "## X.Y.Z" section of CHANGELOG.md on
-# main, so a version can be tagged after the fact. The asset is Throughline.md
-# as it was at the tag.
+# main, so a version can be tagged after the fact. The assets are Throughline.md
+# and the pages in its files: list, as they were at the tag; an install fails
+# when one of them is missing.
 
 name: Release
 
@@ -30,6 +31,9 @@ jobs:
 
       - name: Check that the tag matches tl.version
         run: python3 scripts/check-version.py "$GITHUB_REF_NAME"
+
+      - name: Check the pages the release is made of
+        run: python3 scripts/check-files.py
 
       - name: Check the tag and read its changelog section
         id: version
@@ -77,4 +81,4 @@ jobs:
           args=(--verify-tag --title "Throughline ${{ steps.version.outputs.version }}" --notes-file /tmp/notes.md)
           [ "${{ steps.version.outputs.prerelease }}" = "true" ] && args+=(--prerelease)
           args+=("--latest=${{ steps.version.outputs.latest }}")
-          gh release create "$GITHUB_REF_NAME" Throughline.md "${args[@]}"
+          gh release create "$GITHUB_REF_NAME" Throughline.md Throughline-Skill.md "${args[@]}"

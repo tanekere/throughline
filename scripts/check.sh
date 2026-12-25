@@ -18,6 +18,7 @@ step() {
 
 step "throughline.lua matches Throughline.md" python3 scripts/extract-lua.py --check
 step "tl.version matches the Version line" python3 scripts/check-version.py
+step "the pages of a release" python3 scripts/check-files.py
 
 luac=$(command -v luac5.4 || command -v luac || true)
 if [ -n "$luac" ]; then
