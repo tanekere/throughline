@@ -161,7 +161,7 @@ function tl.about()
   end
 end
 
-command.define { name = "Throughline: About", run = function() throughline.about() end }
+command.define { name = "Throughline: About", icon = "info", run = function() throughline.about() end }
 
 config.define("throughline.taskFolder", {
   description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",
@@ -318,6 +318,11 @@ tl.states = tl.listSetting("throughline.states", "state", "backlog, planned, act
   { state = " ", label = "Planned", category = "planned", column = "To do" })
 tl.projectStatuses = tl.listSetting("throughline.projectStatuses", "status",
   "backlog, planned, started, paused, completed, canceled", { status = "active", label = "Active", category = "started" })
+-- the pickers' icon of a status, by category
+tl.statusIcons = {
+  backlog = "circle-dashed", planned = "circle", started = "circle-dot", paused = "circle-pause",
+  completed = "circle-check", canceled = "circle-x",
+}
 -- A setting that is a number of days, at most 100 years; 7 when it is no number.
 function tl.daySetting(key)
   local n = tonumber(config.get(key, 7))
@@ -511,12 +516,19 @@ local function noteOpen(key, open, default)
   if open == (default or false) then tl.openUI[key] = nil else tl.openUI[key] = open end
 end
 
--- SilverBullet's picker over a list of { name = ..., description = ... }
--- rows (description optional); returns the chosen row, or nil when dismissed.
+-- SilverBullet's picker over a list of { name =, description =, icon =, project = }
+-- rows, all but the name optional: a Lucide icon's name, and a project's page for a
+-- chip. Returns the chosen row, or nil when dismissed.
 local function pick(title, rows)
   local row = { primary = "name" }
   for _, r in ipairs(rows) do
-    if r.description then row.description = "description"; break end
+    if r.description then row.description = "description" end
+    if r.icon then row.icon = function(o) return o.icon end end
+    if r.project then
+      row.decorations = function(o)
+        return o.project and { { cssClass = "tl-chip", title = o.project, text = basename(o.project) } } or {}
+      end
+    end
   end
   return view.pick {
     title = title,
@@ -790,11 +802,15 @@ tl.stateIcons = {
 }
 function tl.stateIcon(state) return tl.stateIcons[state] or "square-dot" end
 
--- SilverBullet's picker over the configured states. `extra` rows go last.
-local function pickState(title, extra)
+-- SilverBullet's picker over the configured states; `current` is the one the task has.
+local function pickState(title, current)
   local rows = {}
-  for _, st in ipairs(tl.states()) do table.insert(rows, { name = st.label, state = st.state }) end
-  for _, r in ipairs(extra or {}) do table.insert(rows, r) end
+  for _, st in ipairs(tl.states()) do
+    table.insert(rows, {
+      name = st.label, state = st.state, icon = tl.stateIcon(st.state),
+      description = st.state == current and "current" or nil,
+    })
+  end
   return pick(title, rows)
 end
 
@@ -2378,10 +2394,18 @@ end
 -- The open tasks other than page `except`, by title, for a "Blocked by" picker:
 -- the panel's Choose… and /blocked use the same list.
 local function openTaskRows(except)
-  local rows = {}
+  local rows, projects = {}, {}
+  for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
   for _, t in ipairs(tl.sources(nil)) do
     if t.page ~= except and not isClosed(t) then
-      table.insert(rows, { name = tl.titleText(t.name, t.page), description = t.page, page = t.page })
+      local project
+      for _, l in ipairs(t.links or {}) do
+        if projects[l] then project = l; break end
+      end
+      table.insert(rows, {
+        name = tl.titleText(t.name, t.page), description = t.page, page = t.page,
+        icon = tl.stateIcon(t.state), project = project,
+      })
     end
   end
   table.sort(rows, function(a, b) return a.name < b.name end)
@@ -4887,7 +4911,7 @@ local function chooseProject(project, question)
   local rows = {}
   for _, p in ipairs(tl.projectList()) do
     if p.name == project then return project end
-    table.insert(rows, { name = p.name })
+    table.insert(rows, { name = p.name, icon = "folder" })
   end
   if #rows == 0 then
     editor.flashNotification("No projects yet: tag a page #project, or run Throughline: New project", "error")
@@ -4963,7 +4987,7 @@ function tl.pickProjectStatus(project)
   project = chooseProject(project, "Set the status of which project?")
   if not project then return end
   local rows = {}
-  for _, s in ipairs(tl.projectStatuses()) do table.insert(rows, { name = s.label, status = s.status }) end
+  for _, s in ipairs(tl.projectStatuses()) do table.insert(rows, { name = s.label, status = s.status, icon = tl.statusIcons[s.category] }) end
   local choice = pick("Status of " .. basename(project), rows)
   if choice then tl.changeProjectStatus(project, choice.status) end
 end
@@ -5069,14 +5093,14 @@ function tl.newTask(text, project, state)
   local here = editor.getCurrentPage()
   local projects, first = {}, nil
   for _, p in ipairs(tl.projectList()) do
-    if p.name == here then first = p.name else table.insert(projects, { name = p.name, project = p.name }) end
+    if p.name == here then first = p.name else table.insert(projects, { name = p.name, page = p.name, icon = "folder" }) end
   end
   table.sort(projects, function(a, b) return a.name < b.name end)
-  table.insert(projects, 1, { name = "No project" })
-  if first then table.insert(projects, 1, { name = first, project = first }) end
+  table.insert(projects, 1, { name = "No project", icon = "folder-x" })
+  if first then table.insert(projects, 1, { name = first, page = first, icon = "folder" }) end
   local choice = pick("Project for " .. text, projects)
   if not choice then return end
-  local ok, target = pcall(createTask, text, " ", choice.project)
+  local ok, target = pcall(createTask, text, " ", choice.page)
   if not ok then return tl.failed(nil, "Could not create the task: " .. tostring(target)) end
   editor.flashNotification(named(tl.plainText(text)) .. " created")
 end
@@ -5164,13 +5188,13 @@ function tl.createDemoProject()
   editor.navigate(project)
 end
 
-command.define { name = "Throughline: New task", key = "Mod-. n", opensInput = true, run = function() throughline.newTask() end }
+command.define { name = "Throughline: New task", key = "Mod-. n", icon = "square-pen", requireMode = "rw", priority = 10, opensInput = true, run = function() throughline.newTask() end }
 -- the same from the top bar, which phones show too
 actionButton.define { icon = "square-pen", description = "New task", command = "Throughline: New task" }
-command.define { name = "Throughline: New project", run = function() throughline.newProject() end }
-command.define { name = "Throughline: Create demo project", run = function() throughline.createDemoProject() end }
-command.define { name = "Throughline: Post update", run = function() throughline.postUpdate() end }
-command.define { name = "Throughline: Set project status", run = function() throughline.pickProjectStatus() end }
+command.define { name = "Throughline: New project", icon = "folder-plus", requireMode = "rw", opensInput = true, run = function() throughline.newProject() end }
+command.define { name = "Throughline: Create demo project", icon = "flask-conical", requireMode = "rw", run = function() throughline.createDemoProject() end }
+command.define { name = "Throughline: Post update", icon = "message-square", requireMode = "rw", opensInput = true, run = function() throughline.postUpdate() end }
+command.define { name = "Throughline: Set project status", icon = "circle-dot", requireMode = "rw", opensInput = true, run = function() throughline.pickProjectStatus() end }
 
 ---------------------------------------------------------------------------
 -- Focus
@@ -5390,7 +5414,7 @@ function tl.pickRowState(o, row, anchor, keyboard)
     tl.openTaskPopover(page, anchor, keyboard)
     return
   end
-  local choice = pickState("State: " .. title)
+  local choice = pickState("State: " .. title, o.state)
   if not choice then return end
   local state = choice.state
   local old, why = tl.setTaskStateAt(page, pos, text, state)
@@ -5608,7 +5632,7 @@ function tl.filterFocus()
   end
 end
 
-command.define { name = "Throughline: Filter Focus", run = function() throughline.filterFocus() end }
+command.define { name = "Throughline: Filter Focus", icon = "list-filter", opensInput = true, run = function() throughline.filterFocus() end }
 
 -- One filter dropdown of Focus list `list`. `options` holds { value, label }
 -- entries or { group, options } groups; `value` is the current choice.
@@ -6159,7 +6183,7 @@ function tl.findTask()
   }
   if choice then editor.navigate(choice.at) end
 end
-command.define { name = "Throughline: Find task", key = "Mod-. f", opensInput = true, run = function() throughline.findTask() end }
+command.define { name = "Throughline: Find task", key = "Mod-. f", icon = "search", opensInput = true, run = function() throughline.findTask() end }
 
 -- The frame of a Focus list: title, filter bar, and the tree. Only the tree
 -- reads the index, so when tasks change SilverBullet updates its rows and
@@ -7573,13 +7597,13 @@ if not tl.deletesResumed then
   js.window.setTimeout(function() pcall(tl.resumeDeletes) end, 10000)
 end
 
-command.define { name = "Throughline: Make task page", run = function() throughline.makeTaskPage() end }
-command.define { name = "Throughline: Promote subtask", run = function() throughline.makeTaskPage() end }
-command.define { name = "Throughline: Delete task page", run = function() throughline.deleteTaskPage() end }
+command.define { name = "Throughline: Make task page", icon = "file-plus", requireMode = "rw", opensInput = true, run = function() throughline.makeTaskPage() end }
+command.define { name = "Throughline: Promote subtask", icon = "arrow-up-from-line", requireMode = "rw", opensInput = true, run = function() throughline.makeTaskPage() end }
+command.define { name = "Throughline: Delete task page", icon = "trash-2", requireMode = "rw", run = function() throughline.deleteTaskPage() end }
 -- Ctrl+Z stays the editor's own undo
-command.define { name = "Throughline: Undo", key = "Mod-. z", run = function() throughline.undoLast() end }
+command.define { name = "Throughline: Undo", key = "Mod-. z", icon = "undo-2", requireMode = "rw", run = function() throughline.undoLast() end }
 
-command.define { name = "Throughline: Open task", key = "Mod-. o", run = function() throughline.openTaskAtCursor() end }
+command.define { name = "Throughline: Open task", key = "Mod-. o", icon = "square-arrow-out-up-right", run = function() throughline.openTaskAtCursor() end }
 
 -- /task, on any line: an empty line, "- ", "- [ ] text", "- [DOING] text",
 -- a heading or plain text. SilverBullet's own /task is merged under this one
@@ -7590,6 +7614,11 @@ command.define { name = "Throughline: Open task", key = "Mod-. o", run = functio
 -- page and leave an empty task line (#43).
 slashCommand.define {
   name = "task",
+  displayName = "task", -- not the one of SilverBullet's own
+  icon = "square-check",
+  aliases = { "todo", "checkbox" },
+  group = "Throughline",
+  priority = 70,
   description = "Make a task page from this line",
   exceptContexts = { "FencedCode", "FrontMatter", "LuaDirective" },
   run = function()
@@ -7640,6 +7669,10 @@ slashCommand.define {
 -- lines of a main page, where the slash command ran.
 slashCommand.define {
   name = "throughline-overview",
+  icon = "layout-dashboard",
+  aliases = { "overview" },
+  group = "Throughline",
+  priority = 10,
   description = "Add the projects overview and the Focus list here",
   run = function()
     slashCommand.insertBlock("${throughline.projects()}\n\n${throughline.focus()}")
@@ -7696,26 +7729,45 @@ end
 
 slashCommand.define {
   name = "due",
+  icon = "calendar",
+  aliases = { "deadline" },
+  group = "Throughline",
+  priority = 60,
   description = "Due date on this task: [due: today]",
   run = function() attrSnippet("due", today(), true) end,
 }
 slashCommand.define {
   name = "scheduled",
+  icon = "calendar-clock",
+  aliases = { "start" },
+  group = "Throughline",
+  priority = 50,
   description = "Scheduled date on this task: [scheduled: today]",
   run = function() attrSnippet("scheduled", today(), true) end,
 }
 slashCommand.define {
   name = "repeat",
+  icon = "repeat",
+  aliases = { "recurring" },
+  group = "Throughline",
+  priority = 40,
   description = "Repeat this task when it is done: [repeat: weekly]",
   run = function() attrSnippet("repeat", "weekly", true) end,
 }
 slashCommand.define {
   name = "progress",
+  icon = "percent",
+  group = "Throughline",
+  priority = 20,
   description = "Progress on this task, 0 to 100: [progress: ]",
   run = function() attrSnippet("progress", "", true) end,
 }
 slashCommand.define {
   name = "blocked",
+  icon = "octagon-pause",
+  aliases = { "waiting-on" },
+  group = "Throughline",
+  priority = 30,
   description = "Blocked by another task, chosen by its title",
   run = function()
     if not taskLineAtCursor() then return end

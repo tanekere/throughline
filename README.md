@@ -415,6 +415,11 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: Set project status | Sets the open project's `status:`, or one you pick |
 | Throughline: About | Shows the version you have loaded and offers to open the changelog. The version is also in the Throughline section of Configuration: Open |
 
+In the `/` menu these are under "Throughline", and other names find them too:
+`/todo` for `/task`, `/deadline` for `/due`, `/start` for `/scheduled`,
+`/recurring` for `/repeat`, `/waiting-on` for `/blocked` and `/overview` for
+`/throughline-overview`.
+
 Delete task page is also on every board card and in a projection's editing
 panel.
 

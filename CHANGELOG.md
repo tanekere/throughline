@@ -41,6 +41,11 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - New: Throughline: Find task (`Ctrl+.` `f`) finds any task by its title or project,
   open or closed, and opens it. Focus has a find box beside its title, which leaves
   the tasks with your words in the title. (#26)
+- Throughline's commands have icons in the palette, and its slash commands a group
+  of their own with icons and other names that find them: `/todo` for `/task`,
+  `/deadline` for `/due`, `/start`, `/recurring`, `/waiting-on` and `/overview`. The
+  pickers show the icon of a state or project status, the state a task has, and the
+  project of a task. (#39)
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call
