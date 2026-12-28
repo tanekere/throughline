@@ -32,6 +32,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Move a task up or down | `Alt+Up`, `Alt+Down`, or `Ctrl+.` then `k` / `j` | any |
 | Indent or outdent a subtask | `Tab`, `Shift+Tab`, or `Ctrl+.` then `l` / `h` | insert |
 | Find a task by title or project | `Ctrl+.` then `f` (Throughline: Find task) | normal |
+| Focus panel: open, go to it, or close it from inside | `Ctrl+.` then `m` (Throughline: Toggle Focus) | normal |
 | Filter the Focus list | palette: Throughline: Filter Focus | |
 | Post an update | palette: Throughline: Post update | |
 | Set a project's status | palette: Throughline: Set project status | |

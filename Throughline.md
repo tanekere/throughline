@@ -5560,6 +5560,11 @@ local function applyFilter(list, remember)
   local shown, by = filterCounts(list.index, f)
   list.style.textContent = filterCss(list.scope, f, by)
   list.count.textContent = tostring(shown)
+  if list.filterButton then
+    local set = 0
+    for _ in pairs(f) do set = set + 1 end
+    list.filterButton.textContent = set > 0 and "Filter · " .. set or "Filter"
+  end
   list.empty.textContent = list.total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
     or "Nothing matches. Clear a filter, or enjoy the quiet."
   if shown == 0 then list.empty.classList.remove("tl-hide") else list.empty.classList.add("tl-hide") end
@@ -5589,7 +5594,7 @@ function tl.filterFocus()
     local rows = {}
     for i = 0, roots.length - 1 do
       local k = roots.item(i).getAttribute("data-key")
-      table.insert(rows, { name = "Focus list " .. (i + 1), description = k, key = k })
+      table.insert(rows, k == tl.focusPanelKey and { name = "Focus panel", key = k } or { name = "Focus list " .. (i + 1), description = k, key = k })
     end
     local c = pick("Which Focus list?", rows)
     if not c then return end
@@ -5987,6 +5992,7 @@ end
 
 -- no rows, no tree: the list is as short as it looks
 function heights.forget(list)
+  if not list.heightKey or not list.tree then return end -- the panel, or not drawn yet
   list.tree.style.removeProperty("--tl-tree-height")
   local box = list.root.closest(".tl-focus-box")
   if box then box.classList.remove("tl-focus-box") end
@@ -6065,7 +6071,8 @@ local function focusRows(list, phrase)
   local data
   if not list.index and tl.focusLast then
     data = tl.focusLast
-    event.dispatch(list.refresh)
+    if list.phrase then phrase = list.phrase end -- see tl.mountPanel, which has the rows loaded again
+    if phrase == "" then event.dispatch(list.refresh) end
   elseif list.data and phrase ~= "" and phrase ~= list.phrase then
     data = list.data
     -- SilverBullet asks again only when something changes that was read the last time
@@ -6188,9 +6195,9 @@ command.define { name = "Throughline: Find task", key = "Mod-. f", icon = "searc
 -- The frame of a Focus list: title, filter bar, and the tree. Only the tree
 -- reads the index, so when tasks change SilverBullet updates its rows and
 -- leaves the rest alone. `opts` as for tl.focus; `this` is the page that
--- project = "this" stands for, else false.
+-- project = "this" stands for, else false. `heightKey` is nil in the Focus panel.
 local function focusFrame(opts, this, heightKey)
-  local host = editor.getCurrentPage()
+  local host, panel = editor.getCurrentPage(), heightKey == nil
 
   -- the starting filter, in the filter bar's own encoding
   local defaults = {}
@@ -6201,7 +6208,7 @@ local function focusFrame(opts, this, heightKey)
   if opts.tag then defaults.tag = opts.tag end
   if opts.source then defaults.source = opts.source end
   -- the lists of two projects embedded in one page each keep their own filter
-  local key = (this or host) .. "#" .. (opts.id or "")
+  local key = panel and tl.focusPanelKey or (this or host) .. "#" .. (opts.id or "")
   local remembered = storeGet("throughline.focus:" .. key)
 
   -- a number of its own; kept, as another list can be built while this one waits
@@ -6217,12 +6224,28 @@ local function focusFrame(opts, this, heightKey)
     count = dom.span { class = "tl-ptoolbar-count" },
     bar = dom.div { class = "tl-filterbar" },
     empty = dom.div { class = "tl-focus-empty tl-hide" },
+    filterButton = panel and tl.panelFilterButton() or nil,
     style = dom.style {},
+  }
+
+  -- before the tree, which can ask for its rows, that fill the rest, at once
+  list.root = dom.div {
+    -- sb-lua-view: SilverBullet's own styles for a tree on a page
+    class = panel and "tl-focus tl-focus-panel sb-lua-view" .. (storeGet(tl.panelStore .. "filters") and " tl-filters-open" or "")
+      or "tl-focus sb-lua-view",
+    tabindex = "-1",
+    ["data-key"] = key,
+    ["data-n"] = tostring(n),
+    list.style,
+    dom.div { class = "tl-ftoolbar", dom.span { class = "tl-ptoolbar-title", dom.text(panel and "Open tasks" or "Focus") }, list.count, list.filterButton },
+    list.bar,
+    list.empty,
   }
 
   -- the element of the row for `o`, one of focusRows' rows
   local function rowOf(o) return list.root.querySelector(".tl-task" .. attrSelector("data-path", o.name)) end
-  local stateKey = "throughline.focus" .. (opts.id and ":" .. opts.id or "")
+  local stateKey = panel and "throughline.focus-panel" or "throughline.focus" .. (opts.id and ":" .. opts.id or "")
+  if panel then tl.keepPanelFolds(host, stateKey) end
   foldByDefault(host, stateKey)
   list.tree = markdown.renderToDom(widget.new {
     stateKey = stateKey,
@@ -6245,7 +6268,9 @@ local function focusFrame(opts, this, heightKey)
       if o.isFolder then
         list.root.querySelector(".tl-sec-" .. string.gsub(o.name, "^find:", "") .. " .sb-nav-chevron").click()
       else
+        if panel then list.scroll = tl.panelScroll(list) end
         editor.navigate(o.source and o.page or o.ref)
+        if panel then tl.leavePanel(list) end
       end
     end,
     actions = {
@@ -6261,27 +6286,22 @@ local function focusFrame(opts, this, heightKey)
       {
         label = "Open",
         when = function(o) return not o.isFolder end,
-        run = function(o) editor.navigate(o.source and o.page or o.ref) end,
+        run = function(o)
+          editor.navigate(o.source and o.page or o.ref)
+          if panel then tl.leavePanel(list) end
+        end,
       },
     },
   })
 
-  local height = tl.focusHeights[heightKey]
-  if height then list.tree.style.setProperty("--tl-tree-height", height.tree .. "px") end
-  js.new(js.window.ResizeObserver, function() heights.remember(list) end).observe(list.tree)
+  if not panel then
+    local height = tl.focusHeights[heightKey]
+    if height then list.tree.style.setProperty("--tl-tree-height", height.tree .. "px") end
+    js.new(js.window.ResizeObserver, function() heights.remember(list) end).observe(list.tree)
+  end
 
-  list.root = dom.div {
-    -- sb-lua-view: SilverBullet's own styles for a tree on a page
-    class = "tl-focus sb-lua-view",
-    tabindex = "-1",
-    ["data-key"] = key,
-    ["data-n"] = tostring(n),
-    list.style,
-    dom.div { class = "tl-ftoolbar", dom.span { class = "tl-ptoolbar-title", dom.text("Focus") }, list.count },
-    list.bar,
-    list.empty,
-    list.tree,
-  }
+  list.root.appendChild(list.tree)
+  if panel then tl.panelList = list end
   -- A press on a row's icon changes the state instead of opening the task.
   -- The tree has one click for the whole row, so this looks first.
   list.root.addEventListener("click", function(e)
@@ -6334,6 +6354,118 @@ function tl.focus(opts)
   tl.focusHeights[heightKey] = tl.focusHeights[heightKey] or storeGet(heights.store .. heightKey)
   return widget.new { content = function() return focusFrame(opts, this, heightKey) end }
 end
+
+-- The Focus panel: the same list beside the page, whichever page is open, in a panel of
+-- SilverBullet's, which keeps where it is docked, how wide it is and whether it is open.
+-- Its filter, folds and open filter bar are the same on every page. A panel that covers
+-- the page, as on a phone, closes when a row is opened.
+--
+-- SilverBullet takes the tree down when another page opens, so the panel is built again
+-- then, with what was in the find box and where it was scrolled to.
+tl.focusPanelKey = "#panel" -- no page has a # in its name
+tl.panelStore = "throughline.focusPanel:"
+
+function tl.panelFilterButton()
+  return dom.button {
+    class = "tl-button tl-ghost tl-filter-button",
+    ["aria-expanded"] = storeGet(tl.panelStore .. "filters") and "true" or "false",
+    onclick = function(e)
+      local button = e.target.closest("button")
+      local open = button.closest(".tl-focus").classList.toggle("tl-filters-open")
+      button.setAttribute("aria-expanded", open and "true" or "false")
+      storeSet(tl.panelStore .. "filters", open and true or nil)
+    end,
+    "Filter",
+  }
+end
+
+-- The tree keeps the folded sections by page; the panel's go along to page `host`.
+function tl.keepPanelFolds(host, stateKey)
+  local last = storeGet(tl.panelStore .. "page")
+  if last == host then return end
+  pcall(function()
+    local function where(page) return { "navigator", "inline", page, stateKey, "collapsed" } end
+    local folded = last and datastore.get(where(last))
+    if folded then
+      datastore.set(where(host), folded)
+      datastore.del(where(last))
+    end
+    storeSet(tl.panelStore .. "page", host)
+  end)
+end
+
+-- a row of `list` in the panel was opened: when the panel covers the page, close it
+function tl.leavePanel(list)
+  local nav = list.root.closest(".sb-nav-root")
+  local close = nav and nav.querySelector(".sb-nav-close")
+  if not close then return end
+  local box, w = nav.getBoundingClientRect(), js.window
+  if box.width > w.innerWidth * 0.8 and box.height > w.innerHeight * 0.6 then close.click() end
+end
+
+-- The scroll of the panel, and the focus: SilverBullet gives it to a hidden field in the
+-- panel's title bar, where arrows and Tab go nowhere useful. It goes to the find box,
+-- except on a touch screen, where that opens the keyboard.
+function tl.mountPanel(list, scroll)
+  local nav = list.root.closest(".sb-nav-root")
+  local input = list.root.querySelector(".sb-nav-input")
+  if not input or not list.root.querySelector(".sb-tree") then return false end
+  if list.phrase ~= "" and input.value == "" then
+    input.value = list.phrase
+    input.dispatchEvent(js.new(js.window.Event, "input", js.tojs({ bubbles = true })))
+  end
+  if not nav then return true end -- at the top of the page
+  if scroll > 0 then tl.panelScroll(list, scroll) end
+  local function toFind(el)
+    local box = nav.querySelector(".tl-focus-panel .sb-nav-input")
+    if box and el.matches("input") and not el.closest(".tl-focus") and not js.window.matchMedia("(pointer: coarse)").matches then
+      box.focus()
+    end
+  end
+  if nav.getAttribute("data-tl-panel") ~= "1" then
+    nav.setAttribute("data-tl-panel", "1")
+    nav.addEventListener("focusin", function(e)
+      if not (e.relatedTarget and nav.contains(e.relatedTarget)) then toFind(e.target) end -- not on Shift+Tab
+    end)
+  end
+  local at = js.window.document.activeElement
+  if at and nav.contains(at) then toFind(at) end
+  return true
+end
+
+-- how far the panel of `list` is scrolled, after scrolling it to `to`; at the top of the
+-- page it does not scroll
+function tl.panelScroll(list, to)
+  local body = list.root.closest(".sb-nav-body")
+  if body and to then body.scrollTop = to end
+  return body and body.scrollTop or 0
+end
+
+view.define {
+  name = "throughline.focus",
+  title = "Focus",
+  command = "Throughline: Toggle Focus",
+  key = "Mod-. m",
+  dock = "rhs",
+  -- not "bhs": the bottom panel is outside #sb-main, where no list style reaches
+  supportedDocks = { "rhs", "lhs", "page-top" },
+  refreshOn = { "navigate" },
+  content = function()
+    local was = tl.panelList
+    local open = was and was.root.isConnected
+    local root = focusFrame({}, false)
+    local list = tl.panelList
+    if open then list.phrase = was.phrase end
+    local function mount(tries)
+      if not tl.mountPanel(list, open and was.scroll or 0) and tries > 0 then
+        js.window.setTimeout(function() mount(tries - 1) end, 50)
+      end
+    end
+    js.window.setTimeout(function() mount(40) end, 0)
+    return widget.html(root)
+  end,
+}
+command.define { name = "Throughline: Toggle Focus", icon = "panel-right" }
 
 ---------------------------------------------------------------------------
 -- Projections
@@ -8588,7 +8720,7 @@ html[data-sb-scheme="dark"] {
 }
 
 /* ---- Focus list --------------------------------------------------------- */
-.tl-focus { margin: 4px 0 12px; }
+.tl-focus { margin: 4px 0 12px; container: tl-focus / inline-size; }
 .tl-filterbar {
   min-height: 24px; /* it is filled when the tasks are there */
   display: flex;
@@ -8740,6 +8872,15 @@ html[data-sb-scheme="dark"] {
   border-radius: 2px;
   background: var(--tl-accent);
 }
+
+/* the same list in a panel beside the page: narrow */
+.tl-focus-panel { margin: 0; white-space: normal; font-family: var(--tl-font); }
+.tl-focus-panel .tl-filter-button { margin-left: auto; }
+/* at the top of the page SilverBullet gives rows a bullet, and the colour of links */
+.tl-focus-panel .sb-treeitem::before { content: none !important; }
+.sb-page-widget-body .tl-focus-panel :is(.tl-sec:not(.tl-sec-overdue), .tl-task) > .sb-nav-primary { color: inherit; }
+.tl-focus-panel:not(.tl-filters-open) .tl-filterbar { display: none; }
+#sb-main .tl-focus-panel .sb-inline-view-header { position: static; width: auto; margin-bottom: 8px; }
 
 /* Throughline: Find task */
 .tl-find-closed .sb-nav-primary { text-decoration: line-through; color: var(--tl-muted); }
@@ -9014,11 +9155,8 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   .tl-bl-toggle { min-height: 32px; }
 }
 
-@media (max-width: 640px) {
-  /* the board scrolls sideways one readable column at a time */
-  .tl-board { grid-auto-columns: minmax(min(78vw, 18em), 1fr); scroll-snap-type: x proximity; }
-  .tl-col { scroll-snap-align: start; }
-
+/* a narrow list, on a phone or in the panel */
+@container tl-focus (max-width: 600px) {
   /* a Focus row: the title wraps, and what is known about the task follows
      on one line under it; the ⋯ menu keeps the right edge */
   #sb-main .tl-focus .sb-inline-view-body .tl-task {
@@ -9033,6 +9171,12 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   #sb-main .tl-focus .sb-inline-view-body .tl-task > .sb-nav-primary { white-space: normal; }
   .tl-focus .tl-task > .sb-nav-trailing { grid-area: 2 / 2; max-width: none; overflow: visible; flex-wrap: wrap; gap: 2px 12px; }
   #sb-main .tl-focus .tl-task > .sb-row-actions { grid-area: 1 / 3 / 3 / 4; align-self: center; margin: 0; }
+}
+
+@media (max-width: 640px) {
+  /* the board scrolls sideways one readable column at a time */
+  .tl-board { grid-auto-columns: minmax(min(78vw, 18em), 1fr); scroll-snap-type: x proximity; }
+  .tl-col { scroll-snap-align: start; }
 
   /* the filters stay on one line and scroll */
   .tl-filterbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }

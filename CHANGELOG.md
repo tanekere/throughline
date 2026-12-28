@@ -46,6 +46,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   `/deadline` for `/due`, `/start`, `/recurring`, `/waiting-on` and `/overview`. The
   pickers show the icon of a state or project status, the state a task has, and the
   project of a task. (#39)
+- New: Throughline: Toggle Focus (`Ctrl+.` `m`) shows the Focus list in a panel
+  beside whichever page is open. It can also sit on the left or at the top of the
+  page. (#40)
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

@@ -392,6 +392,16 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | `source` | a top-level folder, `"/"` for the top level, `"task-pages"` or `"other-pages"` |
 | `id` | any text; two lists on one page need different ids to keep separate filters |
 
+### The Focus panel
+
+Throughline: Toggle Focus (`Ctrl+.` `m`) opens the same list in a sidebar, which
+stays while you go from page to page. Opening a row shows the task in the page
+beside it; on a phone, where the panel covers the page, it closes then. The
+Filter button shows the filters. They, the folded sections and the find box are the
+same on every page. The button in the panel's title bar moves it to the left or to
+the top of the page. With the text cursor in the page and the panel open, the
+shortcut goes to the panel; from the panel it closes it.
+
 ## Commands
 
 | Command | What it does |
@@ -401,6 +411,7 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: Undo (`Ctrl+.` `z`) | Undoes the last change that offered Undo, if it was made in the last 30 seconds, also after its notification is gone. `Ctrl+Z` stays the editor's own undo |
 | Throughline: Open task (`Ctrl+.` `o`) | Opens the task linked from the cursor line (a projection, a `blockedBy`) with the cursor inside its state brackets |
 | Throughline: Find task (`Ctrl+.` `f`) | Finds a task by its title or its project's name, among every task in the space, also closed ones, which come last. The tabs show all, open or closed tasks. Enter opens the task's page, or the page the task is on at its line |
+| Throughline: Toggle Focus (`Ctrl+.` `m`) | Opens [the Focus panel](#the-focus-panel), or closes it when you are in it |
 | `/due`, `/scheduled` | Writes `[due: <today>]` or `[scheduled: <today>]` at the end of the task's text (after its indented lines when it wraps) with the date selected, so typing replaces it. A date already there stays and is selected |
 | `/repeat` | Writes `[repeat: weekly]` with the value selected; see [Recurring tasks](#recurring-tasks) |
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |
