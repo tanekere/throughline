@@ -1432,7 +1432,7 @@ end
 -- they were written. What was written in another way, [due: next week],
 -- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key.
 tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf,
-  completed = tl.dateOf, cancelled = tl.dateOf }
+  completed = tl.dateOf, cancelled = tl.dateOf, lastCompleted = tl.dateOf }
 -- The index reads an unquoted date as YAML does, which turns a day that does not
 -- exist into another: [due: 2026-13-45] comes as 2027-02-14. `v` is the index's
 -- value of `key`; returns what the task's `text` says where that differs.
@@ -1451,7 +1451,7 @@ tl.plainDates = {}
 function tl.cleanAttrs(t)
   local written
   if t.due == nil and t.scheduled == nil and t.progress == nil
-    and t.completed == nil and t.cancelled == nil then -- most tasks
+    and t.completed == nil and t.cancelled == nil and t.lastCompleted == nil then -- most tasks
     t.written = nil
     return t
   end
@@ -1478,7 +1478,7 @@ end
 -- What to say of a value from t.written that could not be read.
 function tl.oddNote(key, text)
   return "[" .. key .. ": " .. text .. "] is not " ..
-    (key == "progress" and "a number from 0 to 100" or "a date such as " .. today())
+    (key == "repeat" and "an interval such as weekly, 3d or 2w" or key == "progress" and "a number from 0 to 100" or "a date such as " .. today())
 end
 
 -- `list`, tasks from the index, made safe to use. An attribute in a task's
@@ -2008,6 +2008,16 @@ local function noteDue(page, value)
   if tl.dueMap then tl.dueMap[page] = due end
 end
 
+-- The chip of a task that repeats: "Weekly", or what is written when that is no
+-- interval. Nil for any other task.
+function tl.repeatChip(t)
+  local v = t["repeat"]
+  if v == nil or v == "" then return nil end
+  local iv = tl.intervalOf(v)
+  if not iv then return tl.oddChip("tl-repeat", "repeat", tl.textOf(v)) end
+  return { cssClass = "tl-chip tl-repeat", title = "Repeats: finishing it opens it again for the next date", text = tl.intervalLabel(iv) }
+end
+
 -- The day a task (from cleanAttrs) was finished or cancelled, or nil: a `done:` date
 -- written by hand counts when Throughline wrote none.
 function tl.closedOn(t)
@@ -2065,19 +2075,126 @@ function tl.putAttr(text, s, key, value)
   return string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1)
 end
 
+-- How often a task repeats, from its [repeat: ...]: daily, weekly, monthly or yearly,
+-- or a number of days, weeks, months or years, as 3d, 2w, 6m, 1y. Returns { n =, unit = },
+-- or nil when `v` is no interval.
+tl.intervalWords = { daily = "1d", weekly = "1w", monthly = "1m", yearly = "1y" }
+function tl.intervalOf(v)
+  local s = string.lower(trim(tl.textOf(v) or ""))
+  local n, unit = string.match(tl.intervalWords[s] or s, "^(%d+)%s*([dwmy])$")
+  n = tonumber(n)
+  return n and n >= 1 and n <= 999 and { n = n, unit = unit } or nil
+end
+
+-- "Weekly", "Every 2 weeks"
+function tl.intervalLabel(iv)
+  local words = { d = { "Daily", "days" }, w = { "Weekly", "weeks" }, m = { "Monthly", "months" }, y = { "Yearly", "years" } }
+  local w = words[iv.unit]
+  return iv.n == 1 and w[1] or "Every " .. iv.n .. " " .. w[2]
+end
+
+-- The first date after both `base` and `now` that is a whole number of intervals `iv`
+-- after `base`. In a month without that day it is the month's last one.
+function tl.nextDate(base, iv, now)
+  local from, today = dayNumber(base), dayNumber(now)
+  if iv.unit == "d" or iv.unit == "w" then
+    local step = iv.unit == "w" and iv.n * 7 or iv.n
+    return isoOf(from + step * math.max(1, math.floor((today - from) / step) + 1))
+  end
+  local function month(iso) return tonumber(string.sub(iso, 1, 4)) * 12 + tonumber(string.sub(iso, 6, 7)) - 1 end
+  local function first(m) return dayNumber(string.format("%04d-%02d-01", math.floor(m / 12), m % 12 + 1)) end
+  local step, day = iv.unit == "y" and iv.n * 12 or iv.n, tonumber(string.sub(base, 9, 10))
+  local at = month(base) + step * math.max(1, math.floor((month(now) - month(base)) / step))
+  while true do
+    local n = math.min(first(at) + day - 1, first(at + 1) - 1)
+    if n > today then return isoOf(n) end
+    at = at + step
+  end
+end
+
+-- Finishing a task that repeats opens it again for the next time, all in one edit: the
+-- first planned state, `due` and `scheduled` moved on by the same number of days, to
+-- after today (with neither, `due` is added), [lastCompleted: <today>], no progress,
+-- and the finished subtasks under it open again. The dates keep what is written with
+-- them, such as a time. Returns the edit, as tl.stateEdit, with `repeated`, the
+-- `state` it has now, `next` (the message's date) and its `due` as written, before
+-- (`dueWas`) and after; or nil when the task does not repeat.
+function tl.repeatEdit(text, s, iv)
+  local state = " "
+  for _, st in ipairs(tl.states()) do
+    if tl.categoryOf(st.state) == "planned" then state = st.state; break end
+  end
+  local new = text
+  local function open(at)
+    local from = string.find(new, "[", at, true)
+    local to = string.find(new, "]", from, true)
+    new = string.sub(new, 1, from) .. state .. string.sub(new, to)
+    for _, key in ipairs({ "completed", "cancelled" }) do
+      if tl.attrAt(new, at, key) then new = tl.putAttr(new, at, key, false) end
+    end
+  end
+  -- from the last subtask up, so that those above stay where they are
+  local pg, line = tl.readPage(text), tl.lineAt(text, s)
+  local stop = tl.taskItemEnd(pg.ls, line, pg.kinds)
+  for i = stop, line + 1, -1 do
+    local l = pg.ls[i]
+    if pg.kinds[i] == "block" and taskMark(l, "[ \t]*") and tl.categoryOf(stateIn(l)) == "done" then
+      open(pg.starts[i] + #string.match(l, "^[ \t]*"))
+    end
+  end
+  open(s)
+  local now, dates, base = today(), {}, nil
+  for _, key in ipairs({ "due", "scheduled" }) do
+    local raw = tl.attrAt(text, s, key)
+    local day = raw and tl.dateOf(string.gsub(raw, "[%[%]\"']", ""))
+    if day then dates[key] = { raw = raw, day = day }; base = base or day end
+  end
+  local moved = tl.nextDate(base or now, iv, now)
+  local by = dayNumber(moved) - dayNumber(base or now)
+  local due = tl.attrAt(text, s, "due")
+  local edit = { repeated = true, state = state, dueWas = due, due = due }
+  for _, key in ipairs({ "due", "scheduled" }) do
+    local d = dates[key]
+    local value = d and string.gsub(d.raw, "%d%d%d%d%-%d%d?%-%d%d?", addDays(d.day, by), 1)
+      or not base and key == "due" and moved
+    if value then
+      new = tl.putAttr(new, s, key, value)
+      if key == "due" then edit.due = value end
+      edit.next = edit.next or "Next " .. key .. " " .. shortDate(d and addDays(d.day, by) or moved)
+    end
+  end
+  new = tl.putAttr(new, s, "lastCompleted", now)
+  if tl.attrAt(new, s, "progress") then new = tl.putAttr(new, s, "progress", false) end
+  local e = pg.starts[stop + 1] - 2
+  if string.sub(text, e, e) == "\r" then e = e - 1 end
+  e = math.max(e, tl.taskSpanEnd(text, s))
+  edit.was, edit.now = string.sub(text, s, e), string.sub(new, s, #new - (#text - e))
+  return edit
+end
+
 -- What giving the task that starts at character `s` of `text` the state `state` writes
 -- besides that state: [completed: <today>] when it is finished, [cancelled: <today>]
 -- when it is cancelled, neither when it is open again. Between two states of one
 -- category the date stays, and a `done:` date written by hand is one already.
 -- `dates`, { completed =, cancelled = } as written or false, says what to write
 -- instead. Returns { was =, now =, the task's text before and after, dates = what it
--- had }, or nil when the task stays open or stays closed in the same way.
+-- had }, or nil when the task stays open or stays closed in the same way. An open task
+-- that repeats and is finished gets tl.repeatEdit instead; when its interval cannot be
+-- read it is closed, and that is in the edit's `unread`.
 function tl.stateEdit(text, s, state, dates)
   local open = string.find(text, "[", s, true)
   local old = stateIn(string.sub(text, open))
   local function kind(st) return tl.isClosedState(st) and tl.categoryOf(st) or "open" end
   local to = kind(state)
   if not dates and kind(old) == to then return nil end
+  local unread
+  if not dates and to == "done" and kind(old) == "open" then
+    local raw = tl.attrAt(text, s, "repeat")
+    local every = raw and unquote(raw)
+    local iv = every and tl.intervalOf(every)
+    if iv then return tl.repeatEdit(text, s, iv) end
+    unread = every ~= "" and every or nil
+  end
   local had = { completed = tl.attrAt(text, s, "completed"), cancelled = tl.attrAt(text, s, "cancelled") }
   if not dates then
     dates = { completed = false, cancelled = false }
@@ -2092,7 +2209,7 @@ function tl.stateEdit(text, s, state, dates)
     if dates[key] ~= had[key] then new = tl.putAttr(new, s, key, dates[key]) end
   end
   local e = tl.taskSpanEnd(text, s)
-  return { was = string.sub(text, s, e), now = string.sub(new, s, #new - (#text - e)), dates = had }
+  return { was = string.sub(text, s, e), now = string.sub(new, s, #new - (#text - e)), dates = had, unread = unread }
 end
 
 -- `text` with edit `undo` (from tl.stateEdit) of the task at character `s` taken back,
@@ -2108,7 +2225,7 @@ end
 -- `expect`, it writes only while the task is still in that state (an Undo).
 -- When it wrote more than the state (tl.stateEdit) that edit is the second result;
 -- an Undo gives it as `undo`, to get the task's text back as it was, or when that was
--- edited since, its state and dates.
+-- edited since, its state and dates. A task that repeats is then left as it is.
 function tl.setTaskPageState(page, state, expect, undo)
   local old, why = attempt(page, function()
     local text = tl.read(page)
@@ -2121,9 +2238,15 @@ function tl.setTaskPageState(page, state, expect, undo)
       tl.write(page, back)
       return cur
     end
+    if undo and undo.repeated then return nil, page .. " has changed since. Nothing was changed." end
     return cur, cur ~= state and writeState(page, s - 1, cur, state, text, undo and undo.dates) or nil
   end)
-  if old then tl.noteState(page, state) end
+  if old then
+    local rep = why and why.repeated and why
+    tl.noteState(page, rep and rep.state or state)
+    if rep then noteDue(page, unquote(rep.due or "")) end
+    if undo and undo.repeated then noteDue(page, unquote(undo.dueWas or "")) end
+  end
   return old, why
 end
 
@@ -2135,12 +2258,13 @@ end
 -- and why nothing was written. With `expect` (a value, or false for none), it
 -- writes only while the attribute still has that value (an Undo).
 -- Written twice, the last one counts for the index: that one is replaced and
--- the others go.
+-- the others go. `also`, { key, value }, is written with it when the task has no date;
+-- then it is in the second result as well.
 --
 -- Not object.update: it writes a date as [due: "2026-12-31"], a link as an
 -- escaped string that is no longer a link, and collapses double spaces in
 -- the rest of the task's text.
-function tl.setTaskAttr(page, key, value, expect)
+function tl.setTaskAttr(page, key, value, expect, also)
   local old, why = attempt(page, function()
     local text = tl.read(page)
     local s, first = taskLineIn(text)
@@ -2167,10 +2291,17 @@ function tl.setTaskAttr(page, key, value, expect)
       new = string.sub(new, 1, line) .. " " .. piece .. string.sub(new, line + 1)
     end
     for i = #found - 1, 1, -1 do new = cutOut(new, found[i].from, found[i].to) end
-    tl.write(page, string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1))
-    return cur, { was = was, now = new }
+    local all = string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1)
+    if also and (tl.attrAt(all, s, "due") or tl.attrAt(all, s, "scheduled")) then also = nil end
+    if also then
+      all = tl.putAttr(all, s, also[1], also[2])
+      new = string.sub(all, s, #all - (#text - e))
+    end
+    tl.write(page, all)
+    return cur, { was = was, now = new, also = also }
   end)
   if old ~= nil and key == "due" then noteDue(page, value) end
+  if old ~= nil and why and why.also and why.also[1] == "due" then noteDue(page, why.also[2]) end
   return old, why
 end
 
@@ -2287,16 +2418,19 @@ end
 
 -- What a notification says after an attribute change from the form, on
 -- the task titled `title`.
-local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocker" }
+local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocker", ["repeat"] = "Repeat" }
 local function attrMessage(title, key, value)
   local name = (attrNames[key] or key) .. " of " .. named(title)
   if value == nil or value == "" then
     if key == "blockedBy" then return named(title) .. " no longer blocked" end
+    if key == "repeat" then return named(title) .. " no longer repeats" end
     return name .. " cleared"
   end
   if key == "due" or key == "scheduled" then return name .. " set to " .. shortDate(value) end
   if key == "progress" then return name .. " set to " .. value .. "%" end
   if key == "blockedBy" then return named(title) .. " blocked by " .. named(tl.titleOf(linkTarget(value))) end
+  local iv = key == "repeat" and tl.intervalOf(value)
+  if iv then return named(title) .. " repeats " .. string.lower(tl.intervalLabel(iv)) end
   return name .. " set to " .. value
 end
 
@@ -2318,7 +2452,11 @@ function tl.undoAttr(page, key, old, now, edit)
     end)
     if back and key == "due" then noteDue(page, old and unquote(old) or nil) end
   end
-  if back == false or not edit then back, why = tl.setTaskAttr(page, key, old or nil, now) end
+  if back and edit.also then noteDue(page, nil) end
+  if back == false or not edit then
+    back, why = tl.setTaskAttr(page, key, old or nil, now)
+    if back ~= nil and edit and edit.also then tl.setTaskAttr(page, edit.also[1], nil, edit.also[2]) end
+  end
   if back == nil then return tl.failed(nil, "Could not undo: " .. why) end
   -- an open panel on this task would show the undone value
   if tl.popoverPage == page then tl.closePopover() end
@@ -2331,8 +2469,9 @@ local function attrForm(page, attrs, subs, onChange)
   -- Write one attribute from control `el`. When the write fails, `revert`
   -- puts the field back and the control says why; when it works on another
   -- page than the open one, a notification offers to undo it.
-  local function write(key, value, el, revert)
-    local old, why = tl.setTaskAttr(page, key, value)
+  local fills = {} -- the date fields' fill, by key
+  local function write(key, value, el, revert, also)
+    local old, why = tl.setTaskAttr(page, key, value, nil, also)
     if old == nil then
       if revert then revert() end
       tl.failed(el, why)
@@ -2341,6 +2480,10 @@ local function attrForm(page, attrs, subs, onChange)
     tl.clearFailed(el)
     local now = (value ~= nil and value ~= "") and value or false
     attrs[key] = now and (key == "blockedBy" and linkTarget(now) or now) or nil
+    if why and why.also then
+      attrs[why.also[1]] = why.also[2]
+      fills[why.also[1]](why.also[2])
+    end
     if onChange then onChange(key, value) end
     if old ~= now and page ~= editor.getCurrentPage() then
       changed(attrMessage(tl.titleOf(page), key, value), function() return tl.undoAttr(page, key, old, now, why) end)
@@ -2358,6 +2501,7 @@ local function attrForm(page, attrs, subs, onChange)
     -- is no date, "next week", which stays until a date is chosen.
     local filled
     local function fill(v) input.value = tl.dateOf(v) or ""; filled = input.value end
+    fills[key] = fill
     local function revert() fill(attrs[key]) end
     -- Write the field's date. A date being typed changes with every key
     -- (2026-12-02, 2026-12-24, ...) and nothing tells which one is the last, so
@@ -2414,6 +2558,35 @@ local function attrForm(page, attrs, subs, onChange)
       },
     }
   end
+  -- Repeat: the usual intervals, and the one the task has when it is another
+  local every
+  local function showRepeat()
+    local v = attrs["repeat"]
+    local iv, value = tl.intervalOf(v), ""
+    local opts = { dom.option { value = "", dom.text("Does not repeat") } }
+    for _, c in ipairs({ "daily", "weekly", "2w", "monthly", "yearly" }) do
+      local known = tl.intervalOf(c)
+      if iv and iv.n == known.n and iv.unit == known.unit then value = c end
+      table.insert(opts, dom.option { value = c, dom.text(tl.intervalLabel(known)) })
+    end
+    if v and v ~= "" and value == "" then
+      value = v
+      table.insert(opts, dom.option { value = v, dom.text(iv and tl.intervalLabel(iv) or v) })
+    end
+    every.replaceChildren(table.unpack(opts))
+    every.value = value
+    if v and v ~= "" and not iv then tl.failed(every, tl.oddNote("repeat", v), true) end
+  end
+  every = dom.select {
+    class = "tl-date tl-repeat-select", -- looks like the date fields
+    ["data-key"] = "repeat",
+    onchange = function()
+      local v = every.value
+      -- it needs a first date to count from
+      write("repeat", v ~= "" and v or nil, every, showRepeat, v ~= "" and { "due", today() } or nil)
+    end,
+  }
+  showRepeat()
   local auto = taskProgress(nil, subs)
   local shown, range
   -- Where the slider stands for what the page has, and the label for that. The
@@ -2515,6 +2688,7 @@ local function attrForm(page, attrs, subs, onChange)
     class = "tl-attrs",
     dateRow("due", "Due"),
     dateRow("scheduled", "Scheduled"),
+    dom.label { class = "tl-attr", dom.span { class = "tl-attr-label", "Repeat" }, every },
     blockedRow,
     dom.label {
       class = "tl-attr",
@@ -2705,6 +2879,8 @@ local function cardChips(t, now, subs)
   local closed = tl.closedChip(t)
   if closed then table.insert(chips, chipElement(closed)) end
   for _, c in ipairs(dateChips(t, now)) do table.insert(chips, chipElement(c)) end
+  local again = tl.repeatChip(t)
+  if again then table.insert(chips, chipElement(again)) end
   local pct = taskProgress(t.progress, subs)
   if pct then table.insert(chips, progressChip(pct)) end
   local odd = t.written and t.written.progress
@@ -2826,7 +3002,7 @@ end
 -- The control last used in an open card, so that the card's next rebuild
 -- can give it keyboard focus back: { page, sel, at }. `sel` is a selector, or
 -- the control's place among the card's controls.
-tl.cardControls = "summary, button, input, a"
+tl.cardControls = "summary, button, input, select, a"
 local function noteUsed(page, sel)
   tl.lastUsed = { page = page, sel = sel, at = clock() }
 end
@@ -2919,7 +3095,8 @@ local function card(t, now, subs, project)
       -- the state, for changing it without a drag: the card moves at once
       slot.appendChild(stateButtons(e.target.getAttribute("data-state"), function(state, button)
         noteUsed(page, ".tl-pop-state" .. attrSelector("data-state", state))
-        return tl.changeState(page, state, button)
+        local ok, edit = tl.changeState(page, state, button)
+        return ok and not (edit and edit.repeated)
       end))
       -- after a date or progress change, redraw the card's chips in place
       slot.appendChild(attrForm(page, tl.taskAttrs(page), subs, function(key)
@@ -3049,7 +3226,7 @@ function tl.refreshCard(page)
       state = el.getAttribute("data-state"),
       done = attrs.done or el.getAttribute("data-cat") == "done",
       due = attrs.due, scheduled = attrs.scheduled,
-      completed = attrs.completed, cancelled = attrs.cancelled,
+      completed = attrs.completed, cancelled = attrs.cancelled, ["repeat"] = attrs["repeat"],
       progress = attrs.progress, blockedBy = attrs.blockedBy,
     })
     t.progress = t.progress or auto
@@ -3067,8 +3244,12 @@ function tl.moveCard(page, state, el, expect, undo)
   local cards = js.window.document.querySelectorAll(".tl-card" .. attrSelector("data-page", page))
   local was = {}
   for i = 0, cards.length - 1 do
-    was[i] = cards.item(i).getAttribute("data-state")
-    placeCard(cards.item(i), state)
+    local c = cards.item(i)
+    was[i] = c.getAttribute("data-state")
+    -- one that repeats does not go to Done, but to do again
+    if undo or not (tl.categoryOf(state) == "done" and c.querySelector(".tl-chips .tl-repeat:not(.tl-odd)")) then
+      placeCard(c, state)
+    end
   end
   local old, why = tl.setTaskPageState(page, state, expect, undo)
   if not old then
@@ -3077,28 +3258,47 @@ function tl.moveCard(page, state, el, expect, undo)
     return nil
   end
   tl.clearFailed(el)
-  if why or undo then tl.refreshCard(page) end -- its date
+  local now = why and why.repeated and why.state or state
+  for i = 0, cards.length - 1 do
+    if cards.item(i).getAttribute("data-state") ~= now then placeCard(cards.item(i), now) end
+  end
+  if why or undo then tl.refreshCard(page) end -- its dates
   tl.refreshStates()
   return old, why
 end
 
 -- Give task page `page` the state `state` from widget control `el`: the
 -- cards move at once, and when the page is not the open one a notification
--- offers to undo it. Returns true when it was written.
+-- offers to undo it. Returns true when it was written, and the edit.
 function tl.changeState(page, state, el)
   local old, edit = tl.moveCard(page, state, el)
   if not old then return false end
-  if old ~= state and page ~= editor.getCurrentPage() then
-    changed(named(tl.titleOf(page)) .. " moved to " .. tl.labelOf(state), function() return tl.undoState(page, old, state, edit) end)
+  if old ~= state then
+    tl.sayMoved(page, tl.titleOf(page), state, edit, function() return tl.undoState(page, old, state, edit) end)
   end
-  return true
+  return true, edit
+end
+
+-- Say that the task on `page` titled `title` was given `state`, and offer `undo`. On the
+-- open page that shows, except for a task that repeats: it does not close. `edit` is
+-- what the change wrote.
+function tl.sayMoved(page, title, state, edit, undo, always)
+  local rep = edit and edit.repeated
+  if edit and edit.unread then
+    editor.flashNotification("Could not repeat: \"" .. edit.unread .. "\" is not an interval", "error")
+  end
+  if not rep and not always and page == editor.getCurrentPage() then return end
+  changed(rep and named(title) .. " done. " .. edit.next or named(title) .. " moved to " .. tl.labelOf(state), undo)
 end
 
 -- Undo a state change (`edit` is what it wrote): `old` back, while the task is still
 -- in `state`.
 function tl.undoState(page, old, state, edit)
-  if not tl.moveCard(page, old, nil, state, edit) then return end
-  if tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
+  local rep = edit and edit.repeated
+  if not tl.moveCard(page, old, nil, rep and edit.state or state, edit) then return end
+  if rep and tl.popoverPage == page then
+    tl.reopenPopover()
+  elseif tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
   return true
 end
 
@@ -3587,9 +3787,8 @@ function tl.dropCard(page, columnKey, project, col)
   local stateChanged = old and old ~= state
   local orderChanged = before ~= nil
   -- Undo takes back all of it, also what is on the open page
-  if not (stateChanged and page ~= here) and not (orderChanged and project ~= here) then return end
-  changed(named(title) .. (stateChanged and (" moved to " .. tl.labelOf(state)) or " reordered"), function()
-    if stateChanged and not tl.moveCard(page, old, nil, state, edit) then return end
+  local function undo()
+    if stateChanged and not tl.undoState(page, old, state, edit) then return end
     if orderChanged then
       local done, back = pcall(restorePage, project, before, after)
       if not (done and back) then
@@ -3599,7 +3798,12 @@ function tl.dropCard(page, columnKey, project, col)
       tl.relist(project)
     end
     return true
-  end)
+  end
+  if stateChanged then
+    tl.sayMoved(page, title, state, edit, undo, orderChanged and project ~= here)
+  elseif orderChanged and project ~= here then
+    changed(named(title) .. " reordered", undo)
+  end
 end
 
 -- The Hide backlog button: hides backlog-category cards on every board, and
@@ -4232,11 +4436,6 @@ local function projectData(now)
       counts[col] = (counts[col] or 0) + 1
       if cat == "done" then
         done = done + 1
-        local on = tl.closedOn(t)
-        if on and on <= now then
-          if on >= wk then doneWeek = doneWeek + 1 end
-          if on >= monthAgo then doneMonth = doneMonth + 1 end
-        end
       elseif cat == "cancelled" then cancelled = cancelled + 1
       else
         open = open + 1
@@ -4245,6 +4444,12 @@ local function projectData(now)
           if due < now then overdue = overdue + 1 elseif due <= soonEnd then soon = soon + 1 end
           if not nextDue or due < nextDue then nextDue, nextTask = due, t end
         end
+      end
+      -- a task that repeats is open again, but was done
+      local on = cat == "done" and tl.closedOn(t) or t.lastCompleted
+      if on and on <= now then
+        if on >= wk then doneWeek = doneWeek + 1 end
+        if on >= monthAgo then doneMonth = doneMonth + 1 end
       end
       local m = tostring(t.pageLastModified or "")
       if m > last then last = m end
@@ -5141,6 +5346,7 @@ function tl.setTaskStateAt(page, pos, name, state, expect, undo)
       tl.write(page, back)
       return task.cur
     end
+    if undo and undo.repeated then return nil, "That task has changed since. Nothing was changed." end
     return task.cur, task.cur ~= state
       and writeState(page, task.at - 1, task.cur, state, text, undo and undo.dates) or nil
   end)
@@ -5183,11 +5389,12 @@ function tl.pickRowState(o, row, anchor, keyboard)
   local old, why = tl.setTaskStateAt(page, pos, text, state)
   if not old then return tl.failed(row, why) end
   tl.clearFailed(row)
-  markRow(row, state)
+  local now = why and why.repeated and why.state or state
+  markRow(row, now)
   tl.refreshStates()
-  if old ~= state and page ~= editor.getCurrentPage() then
-    changed(named(title) .. " moved to " .. tl.labelOf(state), function()
-      local back, err = tl.setTaskStateAt(page, pos, text, old, state, why)
+  if old ~= state then
+    tl.sayMoved(page, title, state, why, function()
+      local back, err = tl.setTaskStateAt(page, pos, text, old, now, why)
       if not back then return tl.failed(nil, "Could not undo: " .. err) end
       if row.isConnected then markRow(row, old) end
       return true
@@ -5691,6 +5898,8 @@ local function focusData()
         table.insert(chips, { cssClass = "tl-chip tl-src", title = "on " .. t.page, text = t.page })
       end
       for _, c in ipairs(dateChips(t, now)) do table.insert(chips, c) end
+      local again = tl.repeatChip(t)
+      if again then table.insert(chips, again) end
       local blocked = blockedChip(t.blockedBy)
       if blocked then table.insert(chips, blocked) end
       -- not t.ref in the name: SilverBullet makes that the bare word for a task
@@ -6255,7 +6464,9 @@ end
 function tl.openTaskPopover(page, anchor, keyboard)
   tl.closePopover()
   local states = stateButtons(tl.stateOf(page), function(state, button)
-    return tl.changeState(page, state, button)
+    local ok, edit = tl.changeState(page, state, button)
+    if not (edit and edit.repeated) then return ok end
+    if tl.popoverPage == page then tl.reopenPopover() end
   end)
   local subs = subtasksByPage()[page]
   local pop = dom.div {
@@ -6303,6 +6514,13 @@ function tl.openTaskPopover(page, anchor, keyboard)
   tl.popoverWidget = tl.popoverBack.closest(WIDGETS) or anchor.closest(WIDGETS)
   local to = keyboard and (pop.querySelector(".tl-pop-state.tl-on") or pop.querySelector(".tl-pop-state")) or pop
   to.focus(js.tojs({ preventScroll = true }))
+end
+
+-- Open the panel anew where it is: its task has other dates now.
+function tl.reopenPopover()
+  local back, widget, editing = tl.popoverBack, tl.popoverWidget, tl.popoverEditing
+  tl.openTaskPopover(tl.popoverPage, tl.popoverAnchor, true)
+  tl.popoverBack, tl.popoverWidget, tl.popoverEditing = back, widget, editing
 end
 
 -- The projection whose icon or due date is under the pointer of event `e`, or
@@ -7294,7 +7512,7 @@ slashCommand.define {
   end,
 }
 
--- The snippets: /due, /scheduled, /progress and /blocked write the same
+-- The snippets: /due, /scheduled, /repeat, /progress and /blocked write the same
 -- [key: value] text you could type, for the names and formats that are hard
 -- to remember. They act on the task line under the cursor.
 
@@ -7351,6 +7569,11 @@ slashCommand.define {
   name = "scheduled",
   description = "Scheduled date on this task: [scheduled: today]",
   run = function() attrSnippet("scheduled", today(), true) end,
+}
+slashCommand.define {
+  name = "repeat",
+  description = "Repeat this task when it is done: [repeat: weekly]",
+  run = function() attrSnippet("repeat", "weekly", true) end,
 }
 slashCommand.define {
   name = "progress",
@@ -7731,7 +7954,7 @@ html[data-sb-scheme="dark"] {
 /* a date or progress that cannot be read, as it is written; its tooltip says why */
 .tl-odd { text-decoration: underline wavy var(--tl-red-text); text-underline-offset: 2px; }
 /* the icons of the date and blocked-by chips, in the chip's own colour */
-:is(.tl-d-due, .tl-d-scheduled, .tl-blocked, .tl-c-completed, .tl-c-cancelled)::before {
+:is(.tl-d-due, .tl-d-scheduled, .tl-blocked, .tl-c-completed, .tl-c-cancelled, .tl-repeat)::before {
   content: "";
   flex: none;
   width: 1em;
@@ -7744,6 +7967,7 @@ html[data-sb-scheme="dark"] {
 .tl-d-scheduled { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2.3' y='3.4' width='11.4' height='10.2' rx='2.2' fill='none' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M2.6 6.9h10.8M5.4 1.9v2.6M10.6 1.9v2.6' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
 .tl-blocked { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.9' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M3.9 12.1l8.2-8.2' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E"); }
 .tl-c-completed { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E"); } /* Lucide circle-check */
+.tl-repeat { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3'/%3E%3C/svg%3E"); } /* Lucide repeat */
 .tl-c-cancelled { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E"); } /* Lucide circle-x */
 .tl-button {
   font: inherit;

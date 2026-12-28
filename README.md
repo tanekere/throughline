@@ -85,7 +85,7 @@ with the overview, a project, its tasks and their dates. In short:
    heading.
 2. Write tasks anywhere, as ordinary markdown, and link the project:
    `- [ ] write the about page [[Projects/Website]] [due: 2026-11-01]`.
-   `/due`, `/scheduled`, `/progress` and `/blocked` write those attributes
+   `/due`, `/scheduled`, `/repeat`, `/progress` and `/blocked` write those attributes
    for you. A link to a heading of the project's page, `[[Projects/Website#Goals]]`,
    does too. Of the attributes only `[project: [[Projects/Website]]]` says where a
    task belongs, once it has a page of its own; a link in the task's text goes first.
@@ -125,7 +125,7 @@ leaving the list:
 
 ![Editing a task from the task list](docs/task-popover-dark.png)
 
-Pick a state, set the due and scheduled dates with the calendar, choose the
+Pick a state, set the due and scheduled dates with the calendar, make it repeat, choose the
 task it is blocked by, or drag Progress. Every change is written to the task
 page at once, a date you type when you leave the field or press Enter, and the board on the same page follows. A change written to
 another page than the one you are on says what it did, with an Undo button for
@@ -195,11 +195,36 @@ Opening it again takes that off. The Done column shows the last one first; tasks
 without a date follow. A state you type yourself, or tick with SilverBullet's
 checkbox, gets no date. You can write it by hand, and `[done: 2026-12-28]` counts too.
 
+### Recurring tasks
+
+Set Repeat in the task panel or in an open card, or type `/repeat`:
+`- [ ] weekly review [due: 2026-12-28] [repeat: weekly]`. It takes `daily`, `weekly`,
+`monthly`, `yearly`, or a number of days, weeks, months or years: `3d`, `2w`, `6m`, `1y`.
+
+When you finish such a task with Throughline, it does not close. In one change, which
+Undo takes back whole:
+
+- it is planned again, `[ ]`;
+- its due and scheduled dates move by whole intervals until the due date (or the
+  scheduled one, without a due date) is after today. Without a date it gets a due date.
+  The 31st becomes the last day of a shorter month;
+- `[lastCompleted: <today>]` is written, which "done this week" counts too;
+- its progress is cleared and its finished subtasks are open again. Cancelled ones, and
+  subtasks with a page of their own, stay as they are.
+
+Cancelling the task ends the series; opening it again goes on with it. A task you
+finish by typing the state, or with SilverBullet's checkbox, does not repeat. When
+the interval cannot be read the task closes, and a notification says so.
+
+### Unreadable values
+
 A date or progress that Throughline cannot read, such as `[due: next week]` or
 `[progress: half]`, shows on the card as you wrote it, underlined, and its
 tooltip says why; Focus does the same for dates. Such a task counts as having no
 date. `[due: 2026-12-25 14:00]` counts for its day and `[progress: 60%]` as 60.
 What you wrote stays until you set another value.
+
+### Moving cards
 
 Drag a card to another column to change its state, or between cards to reorder
 it. A state changed anywhere else on the page, in the task list for example,
@@ -373,6 +398,7 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: Undo (`Ctrl+.` `z`) | Undoes the last change that offered Undo, if it was made in the last 30 seconds, also after its notification is gone. `Ctrl+Z` stays the editor's own undo |
 | Throughline: Open task (`Ctrl+.` `o`) | Opens the task linked from the cursor line (a projection, a `blockedBy`) with the cursor inside its state brackets |
 | `/due`, `/scheduled` | Writes `[due: <today>]` or `[scheduled: <today>]` at the end of the task's text (after its indented lines when it wraps) with the date selected, so typing replaces it. A date already there stays and is selected |
+| `/repeat` | Writes `[repeat: weekly]` with the value selected; see [Recurring tasks](#recurring-tasks) |
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |
 | `/blocked` | Picks the blocking task by its title, among open tasks, and writes `[blockedBy: [[Tasks/…]]]` |
 | Throughline: Filter Focus | Sets a Focus list's filters from the keyboard: a filter, then one of its values, until Escape |

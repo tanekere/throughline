@@ -23,6 +23,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Create a task from any page | `Ctrl+.` then `n`, the pen button in the top bar, or palette: Throughline: New task | normal |
 | Change a state | type inside the brackets; a list of states appears | `ci[`, then a letter |
 | Due or scheduled date | `/due`, `/scheduled` | insert |
+| Repeat | `/repeat` | insert |
 | Blocked by | `/blocked` | insert |
 | Progress | `/progress` | insert |
 | Open the task on this line | `Ctrl+.` then `o` | normal |
@@ -84,6 +85,8 @@ Type these on a task line, after a space:
 - `/due`, `/scheduled`: writes `[due: <today>]` with the date selected. Type
   the date you want over it. If the task has a date already, it stays and is
   selected.
+- `/repeat`: writes `[repeat: weekly]` with the value selected: `daily`,
+  `weekly`, `monthly`, `yearly`, or `3d`, `2w`, `6m`, `1y`.
 - `/progress`: writes `[progress: ]` with the cursor where the number goes,
   0 to 100.
 - `/blocked`: pick the blocking task by its title, among open tasks. It writes
