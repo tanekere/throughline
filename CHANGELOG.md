@@ -9,6 +9,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
 ## Unreleased
 
+- Fixed (#76): with a library that makes SilverBullet's widget wrappers scroll,
+  such as AdvancedPanelControl, a board on a project page was cut off on both
+  sides on a wide screen, and the cards in To do could not be clicked.
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

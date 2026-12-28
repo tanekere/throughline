@@ -8,6 +8,15 @@ return function(t)
     eq(tl.plainText(nil), "")
   end)
 
+  -- #76: the board is wider than the text column, so no element round it may
+  -- clip it, whatever another library makes of SilverBullet's wrapper
+  test("the stylesheet lets a board out of SilverBullet's widget wrapper", function()
+    local f = assert(io.open(string.match(arg[0], "^(.*)[/\\]") .. "/../Throughline.md"))
+    local page = f:read("*a")
+    f:close()
+    eq(string.find(page, "#sb-main .cm-editor .sb-lua-wrapper:has(> .sb-lua-directive-block > div > .content > .tl-board) { overflow: visible; }", 1, true) ~= nil, true)
+  end)
+
   -- Space Lua: a local that is assigned no value reads the global of its name
   -- (the head of throughline.lua). Plain Lua gives nil, so look at the source.
   test("no local named as a Space Lua global is assigned after its declaration", function()
