@@ -38,6 +38,9 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   on a task opens it again when you finish it from Throughline, with its due and
   scheduled dates moved to the next time, and writes `[lastCompleted: ...]`. Set it
   with Repeat in the task panel or an open card, or with `/repeat`. (#24)
+- New: Throughline: Find task (`Ctrl+.` `f`) finds any task by its title or project,
+  open or closed, and opens it. Focus has a find box beside its title, which leaves
+  the tasks with your words in the title. (#26)
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

@@ -367,6 +367,9 @@ its rows also work from the keyboard (see [KEYBOARD.md](KEYBOARD.md)) and have
 a ⋯ menu. The browser remembers which sections you folded on each page. The list includes each task page's task, every task on other
 pages, and dated subtasks on task pages. Pages under `Library/` are left out.
 
+Type in "Find in Focus…" to see only the tasks with all your words in the title;
+Escape clears it. It works together with the filters and is not remembered.
+
 The bar above the list filters by project, state or category, date, tag, and
 where the task lives (task pages, other pages, or a top-level folder). Your
 browser remembers the filter for each page. Reset goes back to the starting
@@ -397,6 +400,7 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: New task (`Ctrl+.` `n`, or the pen button in the top bar) | From any page: asks for the task's text, then its project (the open project first when you are on one, then "No project", then the others), writes the task page and adds the projection to the project's list. You stay on the page you were on |
 | Throughline: Undo (`Ctrl+.` `z`) | Undoes the last change that offered Undo, if it was made in the last 30 seconds, also after its notification is gone. `Ctrl+Z` stays the editor's own undo |
 | Throughline: Open task (`Ctrl+.` `o`) | Opens the task linked from the cursor line (a projection, a `blockedBy`) with the cursor inside its state brackets |
+| Throughline: Find task (`Ctrl+.` `f`) | Finds a task by its title or its project's name, among every task in the space, also closed ones, which come last. The tabs show all, open or closed tasks. Enter opens the task's page, or the page the task is on at its line |
 | `/due`, `/scheduled` | Writes `[due: <today>]` or `[scheduled: <today>]` at the end of the task's text (after its indented lines when it wraps) with the date selected, so typing replaces it. A date already there stays and is selected |
 | `/repeat` | Writes `[repeat: weekly]` with the value selected; see [Recurring tasks](#recurring-tasks) |
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |

@@ -31,6 +31,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Back, forward | `Alt+Left`, `Alt+Right` | any |
 | Move a task up or down | `Alt+Up`, `Alt+Down`, or `Ctrl+.` then `k` / `j` | any |
 | Indent or outdent a subtask | `Tab`, `Shift+Tab`, or `Ctrl+.` then `l` / `h` | insert |
+| Find a task by title or project | `Ctrl+.` then `f` (Throughline: Find task) | normal |
 | Filter the Focus list | palette: Throughline: Filter Focus | |
 | Post an update | palette: Throughline: Post update | |
 | Set a project's status | palette: Throughline: Set project status | |
@@ -121,6 +122,11 @@ Palette, then "Throughline: Filter Focus". Pick a filter, then a value. The
 pickers come back for the next filter, so you can set several. Escape when
 done. Reset goes back to the list's starting filter. The Focus list must be on
 screen; with two on one page, the command asks which.
+
+## Finding in the Focus list
+
+Tab from the list's filters, or a click, gets into "Find in Focus…". Escape
+empties it.
 
 ## Focus list rows
 

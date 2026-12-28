@@ -687,6 +687,13 @@ local function shownState(state)
   return state
 end
 
+-- The Lucide icon nearest to the one a state has on the page, for SilverBullet's pickers.
+tl.stateIcons = {
+  [" "] = "square", x = "square-check", X = "square-check", DOING = "loader-circle", WAITING = "clock",
+  BLOCKED = "ban", CANCELLED = "circle-slash", BACKLOG = "circle-dashed",
+}
+function tl.stateIcon(state) return tl.stateIcons[state] or "square-dot" end
+
 -- SilverBullet's picker over the configured states. `extra` rows go last.
 local function pickState(title, extra)
   local rows = {}
@@ -5433,7 +5440,7 @@ local function applyFilter(list, remember)
   local shown, by = filterCounts(list.index, f)
   list.style.textContent = filterCss(list.scope, f, by)
   list.count.textContent = tostring(shown)
-  list.empty.textContent = list.index.total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
+  list.empty.textContent = list.total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
     or "Nothing matches. Clear a filter, or enjoy the quiet."
   if shown == 0 then list.empty.classList.remove("tl-hide") else list.empty.classList.add("tl-hide") end
 end
@@ -5747,7 +5754,7 @@ end
 -- hierarchy from `name`, "<section>TAB<task>"; a task page's own task is
 -- "p:<page>" there, so tl.syncWidgets can find its row. Every Focus list has
 -- the same rows; what differs is the filter. Returns { rows =, byName = (the
--- task rows by `name`), index = (for filterCounts), used = (for focusFilters),
+-- task rows by `name`), all = (the tasks in `index`, with their row), index = (for filterCounts), used = (for focusFilters),
 -- choices = (`used` as text, to see whether it changed) }.
 local function focusData()
   local now = today()
@@ -5815,14 +5822,14 @@ local function focusData()
       }
       table.insert(rows, row)
       byName[row.name] = row
-      table.insert(all, { section = s.key, facets = facets })
+      table.insert(all, { section = s.key, facets = facets, row = row })
     end
   end
   local choices = {}
   for _, set in ipairs({ used.projects, used.tags, used.folders }) do
     table.insert(choices, table.concat(sortedKeys(set), "\n"))
   end
-  return { rows = rows, byName = byName, index = facetIndex(all), used = used, choices = table.concat(choices, "\t") }
+  return { rows = rows, byName = byName, all = all, index = facetIndex(all), used = used, choices = table.concat(choices, "\t") }
 end
 
 -- How tall each Focus list last was: `box`, the element SilverBullet puts the
@@ -5841,10 +5848,11 @@ end
 -- called when the tree changes size: rows came, a section was folded, the
 -- window is narrower
 function heights.remember(list)
-  if list.measuring then return end
+  if list.measuring or list.phrase ~= "" then return end
   list.measuring = true
   js.window.setTimeout(function()
     list.measuring = false
+    if list.phrase ~= "" then return end -- what the find box leaves
     if not list.tree.isConnected or not list.tree.querySelector(".sb-tree") then return end
     -- embedded, it has no element of its own: the one round it is the embed's
     local box = list.root.closest(".sb-lua-directive-block:has(> div > .content > .sb-inline-view)")
@@ -5889,22 +5897,66 @@ function heights.hold()
   end
 end
 
+-- What of `data`, from focusData, has every word of `phrase` in its title, for the
+-- find box: rows, byName and index as there. The sections have other names than in the
+-- whole list, so that those folded there are open here.
+function tl.findInFocus(data, phrase)
+  local words = {}
+  for w in string.gmatch(string.lower(phrase), "%S+") do table.insert(words, w) end
+  local found, inSection = {}, {}
+  for _, t in ipairs(data.all) do
+    local title, all = string.lower(t.row.label), true
+    for _, w in ipairs(words) do all = all and string.find(title, w, 1, true) ~= nil end
+    if all then
+      table.insert(found, t)
+      inSection[t.section] = inSection[t.section] or {}
+      table.insert(inSection[t.section], t.row)
+    end
+  end
+  local function renamed(row)
+    local copy = {}
+    for k, v in pairs(row) do copy[k] = v end
+    copy.name = "find:" .. row.name
+    return copy
+  end
+  local rows, byName = {}, {}
+  for _, row in ipairs(data.rows) do
+    if row.isFolder and inSection[row.name] then
+      table.insert(rows, renamed(row))
+      for _, r in ipairs(inSection[row.name]) do
+        local copy = renamed(r)
+        table.insert(rows, copy)
+        byName[copy.name] = copy
+      end
+    end
+  end
+  return { rows = rows, byName = byName, index = facetIndex(found) }
+end
+
 -- The rows for the tree of Focus list `list`; SilverBullet asks for them when
 -- the list appears and again when the tasks they were made from change. A
 -- list that appears starts with the rows of the last one, on this page or
 -- another, and asks to be loaded again, which SilverBullet does about half a
 -- second later: working them out is most of the time a list takes to appear,
--- and they have rarely changed.
-local function focusRows(list)
+-- and they have rarely changed. It also asks when the text in the find box, `phrase`,
+-- changes: those rows come from the ones the list has.
+local function focusRows(list, phrase)
+  phrase = trim(phrase or "")
   local data
   if not list.index and tl.focusLast then
     data = tl.focusLast
     event.dispatch(list.refresh)
+  elseif list.data and phrase ~= "" and phrase ~= list.phrase then
+    data = list.data
+    -- SilverBullet asks again only when something changes that was read the last time
+    local _ = query[[from index.tasks() limit 1]]
   else
     data = focusData()
     tl.focusLast = data
   end
-  list.rows, list.index, list.used = data.byName, data.index, data.used
+  list.data, list.phrase, list.total = data, phrase, data.index.total
+  local shown = phrase ~= "" and tl.findInFocus(data, phrase) or data
+  list.rows, list.index, list.used = shown.byName, shown.index, data.used
 
   -- the bar is drawn again only when its choices changed, and not while one
   -- of its dropdowns is in use
@@ -5915,7 +5967,7 @@ local function focusRows(list)
   applyFilter(list, false)
 
   if #data.rows == 0 then heights.forget(list) end
-  return data.rows
+  return shown.rows
 end
 
 -- Later and Backlog start folded. The tree has no option for that: with
@@ -5934,6 +5986,84 @@ local function foldByDefault(host, stateKey)
     datastore.set(where, folded)
   end)
 end
+
+-- Every task for Throughline: Find task, as rows for the picker: what is being worked on,
+-- planned or on hold, backlog, done, cancelled; in each by due date, then title, and
+-- the closed ones by the day they were closed, the last one first. Task pages, tasks on
+-- other pages and subtasks; not Library pages.
+function tl.findRows()
+  local now, rank = today(), { active = 1, planned = 2, held = 2, backlog = 3, done = 4, cancelled = 5 }
+  local all = cleanTasks(query[[from index.tasks() where _.tag == "task"]])
+  local sourceOf, projects, rows = {}, {}, {}
+  for _, t in ipairs(tl.sources(nil, all)) do sourceOf[t.page] = t end
+  for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
+  for _, t in ipairs(all) do
+    if not startsWith(t.page, "Library/") and not tl.deleting[t.page] then
+      local closed, own = isClosed(t), sourceOf[t.page]
+      local isSource = own ~= nil and own.pos == t.pos
+      local project, chips = focusProjectOf(t, projects, sourceOf), {}
+      if project then table.insert(chips, { cssClass = "tl-chip", title = project, text = basename(project) }) end
+      if not isSource then table.insert(chips, { cssClass = "tl-chip", title = "on " .. t.page, text = t.page }) end
+      if closed then
+        table.insert(chips, tl.closedChip(t))
+      else
+        for _, c in ipairs(dateChips(t, now)) do
+          if string.find(c.cssClass, "tl-d-due", 1, true) then
+            c.text = "Due " .. (c.text == "Today" and "today" or c.text)
+            table.insert(chips, c)
+          end
+        end
+      end
+      table.insert(rows, {
+        name = tl.titleText(t.name, t.page), project = project and basename(project) or "", chips = chips,
+        icon = tl.stateIcon(t.state), closed = closed, open = not closed, at = isSource and t.page or t.ref,
+        rank = rank[tl.taskCategory(t)] or 2, date = closed and tl.closedOn(t) or t.due,
+      })
+    end
+  end
+  table.sort(rows, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    local da, db = a.date or (a.closed and "" or "9999"), b.date or (b.closed and "" or "9999")
+    if da ~= db then
+      if a.closed then return da > db end
+      return da < db
+    end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.at < b.at
+  end)
+  return rows
+end
+
+-- Throughline: Find task. The picker reads the tasks once, when it opens. While you
+-- type, SilverBullet puts the best match first.
+function tl.findTask()
+  local nobody = unattended("a query on index.tasks()")
+  if nobody then return nil, nobody end
+  local rows = tl.findRows()
+  if #rows == 0 then
+    editor.flashNotification("No tasks yet")
+    return
+  end
+  local choice = view.pick {
+    title = "Find task",
+    placeholder = "Title or project",
+    source = function() return rows end,
+    filter = { fields = { name = 1, project = 0.5 } },
+    segments = {
+      { label = "All", default = true },
+      { label = "Open", where = function(o) return o.open end },
+      { label = "Closed", where = function(o) return o.closed end },
+    },
+    presentation = { row = {
+      primary = "name",
+      icon = function(o) return o.icon end,
+      cssClass = function(o) return o.closed and "tl-find tl-find-closed" or "tl-find" end,
+      decorations = function(o) return o.chips end,
+    } },
+  }
+  if choice then editor.navigate(choice.at) end
+end
+command.define { name = "Throughline: Find task", key = "Mod-. f", opensInput = true, run = function() throughline.findTask() end }
 
 -- The frame of a Focus list: title, filter bar, and the tree. Only the tree
 -- reads the index, so when tasks change SilverBullet updates its rows and
@@ -5976,7 +6106,11 @@ local function focusFrame(opts, this, heightKey)
   foldByDefault(host, stateKey)
   list.tree = markdown.renderToDom(widget.new {
     stateKey = stateKey,
-    source = function() return focusRows(list) end,
+    source = function(ctx) return focusRows(list, ctx and ctx.phrase) end,
+    -- the find box above the list: the source has the text in it
+    search = "source",
+    filter = { inline = true },
+    placeholder = "Find in Focus…",
     refreshOn = { list.refresh },
     presentation = {
       mode = "tree",
@@ -5989,7 +6123,7 @@ local function focusFrame(opts, this, heightKey)
     -- a task page opens at the top; any other task at its line
     onSelect = function(o)
       if o.isFolder then
-        list.root.querySelector(".tl-sec-" .. o.name .. " .sb-nav-chevron").click()
+        list.root.querySelector(".tl-sec-" .. string.gsub(o.name, "^find:", "") .. " .sb-nav-chevron").click()
       else
         editor.navigate(o.source and o.page or o.ref)
       end

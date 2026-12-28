@@ -441,6 +441,8 @@ The styling for the list is in the [`Focus list`](Throughline.md?plain=1#L7888) 
 | Open tasks and their source map | [`focusTasks`](throughline.lua#L4645) |
 | Project a row belongs to | [`focusProjectOf`](throughline.lua#L5053) |
 | The rows, sorted into sections | [`focusData`](throughline.lua#L5267) |
+| What the find box leaves | `tl.findInFocus` |
+| Rows of Find task | `tl.findRows` |
 | Rows for the tree | [`focusRows`](throughline.lua#L5411) |
 | Later and Backlog start folded | [`foldByDefault`](throughline.lua#L5439) |
 | The list: header, filter bar, tree, clicks | [`focusFrame`](throughline.lua#L5455) |
