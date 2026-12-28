@@ -7678,6 +7678,9 @@ html[data-sb-scheme="dark"] {
 /* SilverBullet lets a widget scroll in its element, which would cut off the
    focus rings and shadows at the edges */
 #sb-main .cm-editor .sb-lua-directive-block > div > .content:has(> :is(.tl-board, .tl-projects), > .sb-inline-view > .sb-inline-view-body > .sb-nav-content > .tl-focus) { overflow: visible; }
+/* a library such as AdvancedPanelControl makes the line's widget wrapper scroll
+   too, which would cut both sides off a board wider than the text column */
+#sb-main .cm-editor .sb-lua-wrapper:has(> .sb-lua-directive-block > div > .content > .tl-board) { overflow: visible; }
 /* on a touch screen it puts a menu button on the widget's corner, where the
    board and the overview have buttons of their own */
 #sb-main .cm-editor .sb-lua-directive-block > div:has(> .content > :is(.tl-board, .tl-projects)) > .sb-widget-menu-bar { display: none; }
