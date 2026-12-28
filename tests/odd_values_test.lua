@@ -35,6 +35,16 @@ return function(t)
     eq(tl.cleanAttrs({ due = false }), { written = { due = "false" } })
   end)
 
+  test("a day that does not exist shows as written, though the index rolls it over", function()
+    local text = "a [due: 2026-13-45] [scheduled: '2026-02-30']"
+    -- a date another task has for real is no reason to believe this one
+    tl.cleanAttrs({ due = "2027-02-14", text = "b [due: 2027-02-14]" })
+    local got = tl.cleanAttrs({ due = "2027-02-14", scheduled = "2026-02-30", text = text })
+    eq({ got.due, got.scheduled, got.written }, { nil, nil, { due = "2026-13-45", scheduled = "2026-02-30" } })
+    eq(tl.cleanAttrs({ due = "2027-02-14", text = "b [due:2027-02-14]" }).due, "2027-02-14")
+    eq(tl.cleanAttrs({ due = "2027-02-14", text = "from elsewhere" }).due, "2027-02-14")
+  end)
+
   test("a chip for a date: with its time in the tooltip, or as written", function()
     local chips = fn.dateChips(tl.cleanAttrs({ state = " ", due = "2026-12-25 14:00", scheduled = "next week" }), "2026-12-25")
     eq({ chips[1].text, chips[1].title, chips[1].cssClass }, { "Today", "due 2026-12-25 14:00", "tl-chip tl-d-due tl-today" })

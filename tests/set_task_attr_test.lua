@@ -117,7 +117,28 @@ return function(t)
       "- [ ] A long\n  wrapped [due: 2026-12-20]\n\nnotes\n")
     eq(set("- [ ] A\n  [due: 2026-12-01]\n  more\n", "due", nil), "- [ ] A\n  more\n")
     eq(set("- [ ] A\n  [due: 2026-12-01]\n\nnotes\n", "due", nil), "- [ ] A\n\nnotes\n")
-    eq(set("- [ ] A\n  wrapped\n", "due", "2026-12-20"), "- [ ] A [due: 2026-12-20]\n  wrapped\n")
+  end)
+
+  test("a new attribute goes after the last indented line of the task's text", function()
+    local function add(text) return set(text, "due", "2026-12-20") end
+    eq(add("- [ ] A\n  wrapped\n"), "- [ ] A\n  wrapped [due: 2026-12-20]\n")
+    eq(add("- [ ] A  \n  wrapped\n  twice  \n\n  second paragraph\n"),
+      "- [ ] A  \n  wrapped\n  twice   [due: 2026-12-20]\n\n  second paragraph\n")
+    eq(add("1. [ ] A\n   wrapped\n2. [ ] B\n"), "1. [ ] A\n   wrapped [due: 2026-12-20]\n2. [ ] B\n")
+    eq(add("- [ ] A\n  wrapped\n  - [ ] sub\n"), "- [ ] A\n  wrapped [due: 2026-12-20]\n  - [ ] sub\n")
+    eq(add("- [ ] A\r\n  wrapped\r\n"), "- [ ] A\r\n  wrapped [due: 2026-12-20]\r\n")
+    -- blocks right under the task are not its text
+    for _, below in ipairs({ "  | a | b |\n  |---|---|\n", "  <!-- note -->\n", "  ```\n  x\n  ```\n",
+      "  > quote\n", "  # head\n", "  ===\n", "note at the margin\n" }) do
+      eq(add("- [ ] A\n" .. below), "- [ ] A [due: 2026-12-20]\n" .. below)
+    end
+  end)
+
+  test("textEnd: nested tasks and quotes", function()
+    local function last(text, at) return tl.textEnd(t.fn.splitLines(text), at) end
+    eq(last("- [ ] p\n  - [ ] sub\n    wrapped\n  - [ ] next\n", 2), 3)
+    eq(last("> - [ ] a\n>   wrapped\n> - [ ] b\n", 1), 2)
+    eq(last("> - [ ] a\n> note\nnote\n", 1), 1)
   end)
 
   test("CRLF line ends stay, after the attribute", function()

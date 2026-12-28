@@ -80,7 +80,7 @@ return function(t)
     local bs = fn.subtaskBlocks(page)
     eq(#bs, 2, "count")
     eq(bs[1], {
-      title = "First",
+      title = "First more about first",
       lines = { "- [ ] First [due: 2026-12-01]", "  more about first", "  - [x] nested" },
     })
     eq(bs[2], { title = "Second Ann", lines = { "- [DOING] Second [[People/Ann|Ann]]", "plain note line" } })

@@ -149,8 +149,24 @@ return function(t)
     for _, c in ipairs(cases) do
       fake.pages = { ["Projects/Website"] = PROJECT, ["Projects/Office move"] = PROJECT, ["Projects/Third"] = PROJECT }
       fake.pages[on] = (fake.pages[on] or "") .. string.gsub(wrap, "TASK", function() return "- [ ] kid " .. c[1] end)
-      local body = make(on, "kid", c[4] or "kid") or ""
-      eq(string.match(body, "%- %[ %] kid[^\n]*"), "- [ ] kid " .. c[1] .. (c[3] and " [[Projects/" .. c[3] .. "]]" or ""), on .. " " .. c[1])
+      make(on, "kid", "kid")
+      -- its name has the words of the task's further lines too
+      local body = ""
+      for name, text in pairs(fake.pages) do
+        if string.find(name, "^Tasks/kid") then body = text end
+      end
+      local first = string.match(body, "%- %[ %] kid[^\n]*")
+      if c[3] then
+        -- the link goes at the end of the task's text, which may be a further line
+        local link = " [[Projects/" .. c[3] .. "]]"
+        local second = string.match(body, "%- %[ %] kid[^\n]*\n([^\n]*)") or ""
+        if first and string.sub(first, -#link) == link then
+          first = string.sub(first, 1, -#link - 1)
+        else
+          eq(string.find(second, "^%s*<!") == nil and string.sub(second, -#link) == link, true, "link added: " .. on .. " " .. c[1])
+        end
+      end
+      eq(first, "- [ ] kid " .. c[1], on .. " " .. c[1])
       for _, name in ipairs({ "Projects/Website", "Projects/Office move", "Projects/Third" }) do
         eq(string.find(fake.pages[name], "- [[Tasks/kid", 1, true) ~= nil, name == on or name == "Projects/" .. (c[2] or ""), name .. ": " .. on .. " " .. c[1])
       end
@@ -205,6 +221,21 @@ return function(t)
       FM .. "- [ ] b [project: " .. OF .. "] " .. OF .. "\n",
       FM .. "- [ ] c [blockedBy: " .. OF .. "] [[Projects/Website#G]]\n",
     })
+  end)
+
+  test("a wrapped task: the whole text is its title, and the link goes after it", function()
+    local W, NAME = "[[Projects/Website]]", "compare-each-row-against-the-list"
+    fake.pages = { ["Projects/Website"] = PROJECT,
+      ["Notes/n"] = "- [ ] par " .. W .. "\n  1. [ ] compare each row\n     against the list.\n\n     Second paragraph.\n  2. next\n" }
+    eq(make("Notes/n", "compare", NAME), FM .. "- [ ] compare each row\n   against the list. " .. W .. "\n\n   Second paragraph.\n")
+    eq(fake.pages["Notes/n"], "- [ ] par " .. W .. "\n  1. [[Tasks/" .. NAME .. "|compare each row against the list.]]\n  2. next\n")
+
+    fake.pages = { ["Projects/Website"] = PROJECT,
+      ["Tasks/p"] = "- [ ] p " .. W .. "\n  - [ ] compare each row\\\n    against the list.\n\n    More.\n" }
+    tl.deleteTaskPage("Tasks/p", "keep")
+    eq(fake.pages["Tasks/compare-each-row-against-the-list"],
+      FM .. "- [ ] compare each row\\\n  against the list. " .. W .. "\n\n  More.\n")
+    eq(string.find(fake.pages["Projects/Website"], "|compare each row against the list.]]", 1, true) ~= nil, true)
   end)
 
   test("a project on a further line of the task's text is the task's own", function()

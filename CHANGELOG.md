@@ -12,6 +12,16 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed (#76): with a library that makes SilverBullet's widget wrappers scroll,
   such as AdvancedPanelControl, a board on a project page was cut off on both
   sides on a wide screen, and the cards in To do could not be clicked.
+- Fixed: on a task whose text goes on over indented lines, `/task`, `/due`,
+  `/scheduled`, `/progress`, `/blocked`, the task panel and Delete task page
+  keeping subtasks put the link or attribute at the end of the first line, in
+  the middle of the sentence, and titles were cut there. The indented lines are
+  now part of the task's text: it goes after the last of them (#75).
+- Fixed: an impossible date such as `[due: 2026-13-45]` showed as another date
+  (Feb 14) on cards and in the Focus list. It shows as written, underlined
+  (#77).
+- Fixed: Throughline: Post update with an empty text wrote a heading with
+  nothing under it. It now says "Give the update some text" (#78).
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

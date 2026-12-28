@@ -1421,6 +1421,19 @@ end
 -- they were written. What was written in another way, [due: next week],
 -- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key.
 tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf }
+-- The index reads an unquoted date as YAML does, which turns a day that does not
+-- exist into another: [due: 2026-13-45] comes as 2027-02-14. `v` is the index's
+-- value of `key`; returns what the task's `text` says where that differs.
+function tl.writtenDate(text, key, v)
+  if string.find(text, key .. ": " .. v, 1, true) then return v end -- most dates
+  local found
+  for _, a in ipairs(attrsIn(text)) do
+    if a.key == key then found = a.value end
+  end
+  if not found then return v end
+  return string.match(found, '^"(.*)"$') or string.match(found, "^'(.*)'$") or found
+end
+
 -- the dates seen that need nothing, as a set: most dates come again and again
 tl.plainDates = {}
 function tl.cleanAttrs(t)
@@ -1431,6 +1444,10 @@ function tl.cleanAttrs(t)
   end
   for key, read in pairs(tl.attrReaders) do
     local v = t[key]
+    if key ~= "progress" and type(v) == "string" and type(t.text) == "string" then
+      v = tl.writtenDate(t.text, key, v)
+      t[key] = v
+    end
     if v ~= nil and (key == "progress" or not tl.plainDates[v]) then
       local text = tl.textOf(v)
       t[key] = read(text)
@@ -1705,6 +1722,62 @@ function tl.taskItemEnd(ls, at, kinds)
   return last
 end
 
+-- The last line of the text of the task on line `at` of `ls`: its first paragraph,
+-- with the indented lines a wrapped one goes on over. A link or an attribute added
+-- to the task goes at the end of that line, not in the middle of a sentence. A line
+-- that is not indented deeper than the task may well be a note, so it is left out.
+-- In a > quote the lines are read without their ">". `kinds` are tl.readLines of `ls`.
+function tl.textEnd(ls, at, kinds)
+  if string.find(ls[at], "^[ \t]*>") then
+    local function inside(l)
+      local deep = 0
+      while true do
+        local rest = string.match(l, "^[ \t]*> ?(.*)$")
+        if not rest then return l, deep end
+        l, deep = rest, deep + 1
+      end
+    end
+    local first, level = inside(ls[at])
+    local sub = { first }
+    for i = at + 1, #ls do
+      local l, deep = inside(ls[i])
+      if deep ~= level then break end
+      table.insert(sub, l)
+    end
+    return at + tl.textEnd(sub, 1) - 1
+  end
+  local last, indent = at, indentOf(ls[at])
+  local function goesOn(l) return l and string.find(l, "%S") and indentOf(l) > indent end
+  if not goesOn(ls[at + 1]) then return last end -- most tasks
+  kinds = kinds or tl.readLines(ls)
+  local numbered = inNumbered(ls, at)
+  -- nothing goes on a line of =, which makes the text a heading, nor on a table's
+  while goesOn(ls[last + 1]) and kinds[last + 1] == "on" and not startsBlock(ls[last + 1], numbered)
+    and not string.find(ls[last + 1], "^%s*[=|]") do
+    last = last + 1
+  end
+  return last
+end
+
+-- the last character of that text, for the task whose line has character `s` of `text`
+function tl.textEndAt(text, s)
+  local ls = splitLines(text)
+  local last = tl.textEnd(ls, tl.lineAt(text, s))
+  local e = tl.lineStarts(ls)[last] + #ls[last] - 1
+  return string.sub(text, e, e) == "\r" and e - 1 or e
+end
+
+-- the first `n` of `lines`, a task's text, as one string for its title; a "\" that
+-- breaks a line is not part of it
+function tl.joinText(lines, n)
+  local out = lines[1]
+  for i = 2, n do
+    if string.sub(out, -1) == "\\" then out = string.sub(out, 1, -2) end
+    out = out .. "\n" .. lines[i]
+  end
+  return out
+end
+
 -- Whether `line` is the head of a table, by the line of dashes `below` it. In the
 -- middle of text SilverBullet takes no indented | for the start of those.
 function tl.startsTable(line, below)
@@ -1940,7 +2013,7 @@ function tl.setTaskPageState(page, state, expect)
 end
 
 -- Set attribute `key` on a task page's task to `value`, writing
--- `[key: value]` at the end of the task line, or replacing the one there.
+-- `[key: value]` at the end of the task's text, or replacing the one there.
 -- An empty or nil value removes the attribute. Returns the value it had
 -- (as written, a link whole: "[[Tasks/b|B]]"; false when it had none) and
 -- { was =, now = }, the task's text before and after, for tl.undoAttr; or nil
@@ -1975,7 +2048,7 @@ function tl.setTaskAttr(page, key, value, expect)
     elseif last then
       new = cutOut(new, last.from, last.to)
     else
-      local line = first - s + 1
+      local line = tl.textEndAt(text, s) - s + 1
       new = string.sub(new, 1, line) .. " " .. piece .. string.sub(new, line + 1)
     end
     for i = #found - 1, 1, -1 do new = cutOut(new, found[i].from, found[i].to) end
@@ -4437,6 +4510,10 @@ function tl.postUpdate(project, health, text)
     if not h then return end
     text = editor.prompt("Update for " .. basename(project) .. " (" .. h.name .. ")", "")
     if text == nil then return end
+    if trim(text) == "" then
+      editor.flashNotification("Give the update some text", "error")
+      return
+    end
   else
     local why = projectProblem(project)
     if why then return nil, why end
@@ -6387,7 +6464,7 @@ end
 -- leave a projection in its place. On a nested task of a task page this is
 -- promotion: the new page records `partOf` its parent. With `suggested`
 -- the page takes the suggested name without asking.
-function tl.makeTaskPage(suggested)
+function tl.makeTaskPage(suggested, oneLine)
   local nobody = unattended("throughline.newTask(text, project, state)")
   if nobody then return nil, nobody end
   local page = editor.getCurrentPage()
@@ -6406,8 +6483,9 @@ function tl.makeTaskPage(suggested)
       return
     end
   end
-  local first = b.lines[1]
-  local alias = tl.plainText(string.gsub(first, "^[-*] %[[^%]]*%] ", ""))
+  -- with `oneLine` what is below the task's line is not its text: /task on a heading
+  local n = oneLine and 1 or tl.textEnd(b.lines, 1)
+  local alias = tl.plainText(string.gsub(tl.joinText(b.lines, n), "^[-*] %[[^%]]*%]%s*", ""))
   if trim(alias) == "" then
     editor.flashNotification("Give the task some text first", "error")
     return
@@ -6431,7 +6509,7 @@ function tl.makeTaskPage(suggested)
   local project = projectIn(own) or b.inheritedProject
     or startsWith(page, folder) and tl.projectOfPage(pg, b.from)
     or isProject(page) and page
-  if project and not tl.linksTo(own, project) then b.lines[1] = first .. " [[" .. project .. "]]" end
+  if project and not tl.linksTo(own, project) then b.lines[n] = b.lines[n] .. " [[" .. project .. "]]" end
   local body = table.concat(b.lines, "\n") .. "\n"
   local promoted = b.nested and startsWith(page, folder)
   if promoted then body = body .. "\n[partOf: [[" .. page .. "]]]\n" end
@@ -6539,7 +6617,7 @@ local function subtaskBlocks(text)
   for i = stop + 1, #ls do left(ls[i]) end
   for _, b in ipairs(blocks) do
     while string.match(b.lines[#b.lines], "^%s*$") do table.remove(b.lines) end
-    b.title = tl.plainText(string.gsub(b.lines[1], "^- %[[^%]]*%] ?", ""))
+    b.title = tl.plainText(string.gsub(tl.joinText(b.lines, tl.textEnd(b.lines, 1)), "^- %[[^%]]*%] ?", ""))
   end
   return blocks, other, own
 end
@@ -6554,7 +6632,10 @@ local function promoteSubtasks(blocks, words, project, done)
   for i, b in ipairs(blocks) do
     local lines = { table.unpack(b.lines) }
     local own = projectIn(words[i]) or project
-    if own and not tl.linksTo(words[i], own) then lines[1] = lines[1] .. " [[" .. own .. "]]" end
+    if own and not tl.linksTo(words[i], own) then
+      local n = tl.textEnd(lines, 1)
+      lines[n] = lines[n] .. " [[" .. own .. "]]"
+    end
     local slug = tl.slugFor(b.title)
     local target = folder .. slug
     createTaskPage(target, table.concat(lines, "\n") .. "\n")
@@ -6993,9 +7074,11 @@ slashCommand.define {
       if not from then return end
     end
     local task = mark .. "[" .. state .. "] " .. body
+    -- the lines under a heading, or under an empty line, are not the task's text
+    local oneLine = asked or not itemMark(text .. " ") and string.find(text, "^%s*#+%s") ~= nil
     editor.replaceRange(from, to, task)
     editor.moveCursor(from + #task)
-    throughline.makeTaskPage(asked)
+    throughline.makeTaskPage(asked, oneLine)
   end,
 }
 
@@ -7028,7 +7111,7 @@ local function taskLineAtCursor()
   return line
 end
 
--- Write [key: value] at the end of the task line, or over the one there.
+-- Write [key: value] at the end of the task's text, or over the one there.
 -- With `keep`, a value already there stays, and the value ends up selected
 -- so typing replaces it; otherwise the cursor goes after the attribute.
 local function attrSnippet(key, value, keep)
@@ -7036,7 +7119,9 @@ local function attrSnippet(key, value, keep)
   if not line then return end
   local page = editor.getText()
   -- the whole task: an attribute may stand on one of its further lines
-  local text = string.sub(page, line.from + 1, taskEndIn(page, line.from + 1, line.from + #line.text))
+  local last = tl.textEndAt(page, line.from + 1)
+  local text = string.sub(page, line.from + 1,
+    math.max(last, taskEndIn(page, line.from + 1, line.from + #line.text)))
   local found
   for _, a in ipairs(attrsIn(text)) do
     if a.key == key then found = a end
@@ -7047,7 +7132,7 @@ local function attrSnippet(key, value, keep)
     from, to = line.from + found.from - 1, line.from + found.to
     piece = "[" .. key .. ": " .. value .. "]"
   else
-    from, to = line.from + #(string.gsub(line.text, "%s+$", "")), line.to
+    from, to = last - #string.match(string.sub(page, line.from + 1, last), "%s*$"), last
     piece = " [" .. key .. ": " .. value .. "]"
   end
   editor.replaceRange(from, to, piece)
