@@ -22,6 +22,12 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   (#77).
 - Fixed: Throughline: Post update with an empty text wrote a heading with
   nothing under it. It now says "Give the update some text" (#78).
+- Fixed: Backspace, Enter or a letter pressed just after a state button moved a
+  card went into the page. The button now keeps the focus while the card moves,
+  and a key pressed while the board is drawn again is dropped. A card moved into
+  a folded column leaves the focus on the line that unfolds it. (#74)
+- Fixed: shortcuts such as `Ctrl+.` then `z` did nothing with the focus on a
+  control inside a board card or a project card, or on a row of Focus. (#65)
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

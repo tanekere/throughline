@@ -2520,7 +2520,7 @@ end
 
 -- SilverBullet's shortcuts do nothing while something inside the editor has
 -- the focus, but they work while nothing has. So with the focus on a widget
--- itself, key event `e` is sent once more, from the page body: a key with Ctrl,
+-- or a control in one, key event `e` is sent once more, from the page body: a key with Ctrl,
 -- Cmd or Alt, Alt with left or right, a function key, and the key after one of
 -- those, for shortcuts like Ctrl+. n. Not the ones that edit the page at its
 -- text cursor, which is out of sight; ' and " do that in every combination.
@@ -2528,13 +2528,14 @@ end
 -- Ctrl+Shift+D for Ctrl+D.
 --
 -- The task panel lets no key out (tl.panelKey), so it needs the same, on any
--- of its controls; in a field, only what is typed with Ctrl or Cmd.
+-- of its controls; in a field, only what is typed with Ctrl or Cmd, and the
+-- key after that.
 tl.pageEditKeys = { ctrl = "abcdhitvxyz ", ctrlshift = "ahsvxyz8*.>:", ctrlalt = "cm", alt = "" }
 function tl.passKey(e)
-  if not e.isTrusted or not e.target.matches or not e.target.matches(WIDGETS .. ", .tl-pop, .tl-pop *") then return end
+  if not e.isTrusted or not e.target.closest or not e.target.closest(WIDGETS .. ", .tl-pop") then return end
   local key, mod = string.lower(e.key), e.ctrlKey or e.metaKey
-  if e.target.matches("input") and (not mod or string.len(key) > 1) then return end
   local second = tl.shortcutAt and clock() - tl.shortcutAt < 4 -- as long as SilverBullet waits
+  if e.target.matches("input") and not second and (not mod or string.len(key) > 1) then return end
   if string.len(key) > 1 then
     if key == "control" or key == "shift" or key == "alt" or key == "meta" then return end
     tl.shortcutAt = nil
@@ -2563,6 +2564,25 @@ function tl.passKey(e)
   end
 end
 
+-- A card that moves or is drawn again takes the focus of its control with it
+-- until the new one has it. A key pressed in that moment would change the page
+-- at the text cursor, so for two seconds a key that goes to nothing is
+-- dropped (tl.keysHeld, set where a card with the focus moves or is redrawn).
+-- Not a shortcut with Ctrl, Cmd or Alt, nor the key after it.
+function tl.dropKey(e)
+  if not tl.keysHeld or e.target ~= js.window.document.body or not e.isTrusted then return end
+  if clock() - tl.keysHeld > 2 then tl.keysHeld = nil; return end
+  local key = e.key
+  if key == "Escape" or key == "Control" or key == "Shift" or key == "Alt" or key == "Meta" then return end
+  local edits = key == "Backspace" or key == "Delete" or key == "Enter"
+  if (e.ctrlKey or e.metaKey or e.altKey) and not edits then tl.chordAt = clock(); return end
+  local chord = tl.chordAt
+  tl.chordAt = nil
+  if chord and clock() - chord < 4 and not edits then return end
+  e.preventDefault()
+  e.stopPropagation()
+end
+
 -- A key pressed in the task panel `pop`, after its controls had it. The panel is
 -- outside the editor, and SilverBullet gives the editor every key pressed
 -- there: Tab would indent the line at the text cursor, Enter split it. Tab
@@ -2588,6 +2608,16 @@ local function noteUsed(page, sel)
   tl.lastUsed = { page = page, sel = sel, at = clock() }
 end
 
+-- Focus control `b` of card `el`. A card in a folded column cannot be seen, so
+-- it cannot have the focus: then the line that unfolds the column gets it.
+local function focusInCard(el, b)
+  b.focus(js.tojs({ preventScroll = true }))
+  if js.window.document.activeElement == b then return end
+  local fold = el.closest("details:not(.tl-card)")
+  local head = fold and fold.querySelector("summary")
+  if head then head.focus(js.tojs({ preventScroll = true })) end
+end
+
 -- Focus that control in the rebuilt card `el`, if nothing else has focus and
 -- it was used in the last few seconds.
 local function restoreFocus(el, page)
@@ -2601,7 +2631,7 @@ local function restoreFocus(el, page)
   -- Chrome scrolls to a date field all the same: put the board and the page back
   local board, page = el.closest(".tl-board"), js.window.client.editorView.scrollDOM
   local left, top = board.scrollLeft, page.scrollTop
-  b.focus(js.tojs({ preventScroll = true }))
+  focusInCard(el, b)
   if board.scrollLeft ~= left then board.scrollLeft = left end
   if page.scrollTop ~= top then page.scrollTop = top end
 end
@@ -2629,7 +2659,10 @@ function tl.beforeRedraw(project)
     return board and board.getAttribute("data-project") == project
   end
   while onBoard(tl.typingDate) do pause(100) end
-  if onBoard(js.window.document.activeElement) then tl.noteFocused() end
+  if onBoard(js.window.document.activeElement) then
+    tl.noteFocused()
+    tl.keysHeld = clock()
+  end
 end
 
 -- A board card for source task `t`, with its subtasks `subs`. Open, it shows
@@ -2757,7 +2790,16 @@ local function placeCard(el, state)
   local target = board and board.querySelector(".tl-col" .. attrSelector("data-col", key) .. " .tl-cards")
   if not target then return end
   local fromCol = el.closest(".tl-col")
-  if fromCol.getAttribute("data-col") ~= key then target.appendChild(el) end
+  if fromCol.getAttribute("data-col") ~= key then
+    -- moving an element takes the focus from it: give it back
+    local had = js.window.document.activeElement
+    if not el.contains(had) then had = nil end
+    target.appendChild(el)
+    if had then
+      tl.keysHeld = clock()
+      focusInCard(el, had)
+    end
+  end
   el.querySelector(".tl-icon").setAttribute("data-tl-state", shownState(state))
   el.setAttribute("data-state", state)
   el.setAttribute("data-cat", tl.categoryOf(state))
@@ -6091,6 +6133,7 @@ end
 function tl.onKeyDown(e)
   tl.swallowClick = false
   tl.passKey(e)
+  tl.dropKey(e)
   if e.key == "Escape" and tl.popover and not tl.picking then tl.closePopover(true) end
 end
 
