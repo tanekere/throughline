@@ -28,6 +28,12 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   a folded column leaves the focus on the line that unfolds it. (#74)
 - Fixed: shortcuts such as `Ctrl+.` then `z` did nothing with the focus on a
   control inside a board card or a project card, or on a row of Focus. (#65)
+- New: a task finished or cancelled from Throughline gets the date,
+  `[completed: 2026-12-28]` or `[cancelled: 2026-12-28]`, and loses it when it is
+  opened again. The Done column shows the last one first, with the date on the
+  card, and a project card says how many tasks were done this week. A state typed
+  by hand gets no date. Dragging a card into Done no longer adds it to the project
+  page's list. (#17)
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

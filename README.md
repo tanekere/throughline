@@ -189,6 +189,12 @@ New task, at the end of the To do column, asks for the task and creates its
 task page, linked to the project. Hide backlog, in the To do column's header,
 hides backlog tasks on every board; your browser remembers the choice.
 
+A task that you finish or cancel here, or anywhere else with Throughline, gets the
+day in the same change: `[completed: 2026-12-28]` or `[cancelled: 2026-12-28]`.
+Opening it again takes that off. The Done column shows the last one first; tasks
+without a date follow. A state you type yourself, or tick with SilverBullet's
+checkbox, gets no date. You can write it by hand, and `[done: 2026-12-28]` counts too.
+
 A date or progress that Throughline cannot read, such as `[due: next week]` or
 `[progress: half]`, shows on the card as you wrote it, underlined, and its
 tooltip says why; Focus does the same for dates. Such a task counts as having no
@@ -204,8 +210,7 @@ The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
 rewrites that list (an open card by its top part). Task pages the list leaves out follow, earliest due first. A
 card dropped among those is added to the list with the ones above it, so that it
-stays there. Not so in the Done column: finished tasks need no place in the list,
-so only the dropped card is added, and it goes before those the list leaves out. In a numbered list the added line gets a number.
+stays there. The Done column has an order of its own, so a card dropped there leaves the list as it is. In a numbered list the added line gets a number.
 
 A task page made by hand, or by another program, can link to the project
 without being in its list. The board then says so underneath, "2 not in the
@@ -257,7 +262,9 @@ in each board column.
 
 Click a card anywhere except its name to open its numbers: the latest update,
 the status (which you can change there), overdue and upcoming tasks, the next
-due date, time logged and last activity. Click the name to open the project.
+due date, tasks done this week and in the last four weeks, time logged and last activity.
+Closed, the card says "3 done this week" when there are any; weeks start on Monday and
+cancelled tasks do not count. Click the name to open the project.
 
 ![An expanded project card](docs/project-card.png)
 

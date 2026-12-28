@@ -884,7 +884,18 @@ end
 -- written here. It is not asked at all for an $anchor, nor on a page with
 -- CRLF line ends, where it counts each as one character and writes in the
 -- wrong place.
-local function writeState(page, pos, old, state, text)
+--
+-- A task that is closed or opened again gets or loses its date in the same write
+-- (tl.stateEdit), which is of the page's text. Then it returns that edit, for an
+-- Undo. `dates` are the dates to write instead (an Undo of an edited task).
+local function writeState(page, pos, old, state, text, dates)
+  local edit = tl.stateEdit(text, pos + 1, state, dates)
+  if edit then
+    -- typed in while this was worked out: `attempt` starts again
+    if tl.read(page) ~= text then error("object moved", 0) end
+    tl.write(page, string.sub(text, 1, pos) .. edit.now .. string.sub(text, pos + #edit.was + 1))
+    return edit
+  end
   local line = string.match(text, "^[^\n]*", pos + 1)
   if not string.find(text, "\r\n", 1, true) and not string.find(line, "%s%$[%a_]") then
     local ok, err = pcall(function()
@@ -1324,7 +1335,8 @@ end
 -- date and a number from 0 to 100, or nil. The index has them in any type, as
 -- they were written. What was written in another way, [due: next week],
 -- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key.
-tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf }
+tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf,
+  completed = tl.dateOf, cancelled = tl.dateOf }
 -- The index reads an unquoted date as YAML does, which turns a day that does not
 -- exist into another: [due: 2026-13-45] comes as 2027-02-14. `v` is the index's
 -- value of `key`; returns what the task's `text` says where that differs.
@@ -1342,7 +1354,8 @@ end
 tl.plainDates = {}
 function tl.cleanAttrs(t)
   local written
-  if t.due == nil and t.scheduled == nil and t.progress == nil then -- most tasks
+  if t.due == nil and t.scheduled == nil and t.progress == nil
+    and t.completed == nil and t.cancelled == nil then -- most tasks
     t.written = nil
     return t
   end
@@ -1899,18 +1912,120 @@ local function noteDue(page, value)
   if tl.dueMap then tl.dueMap[page] = due end
 end
 
+-- The day a task (from cleanAttrs) was finished or cancelled, or nil: a `done:` date
+-- written by hand counts when Throughline wrote none.
+function tl.closedOn(t)
+  if tl.taskCategory(t) == "cancelled" then return t.cancelled end
+  return t.completed or tl.dateOf(t.done)
+end
+
+-- The last character of the task that starts at character `s` of `text`: of its text
+-- and of the lines after it that can hold its attributes.
+function tl.taskSpanEnd(text, s)
+  local e = (string.find(text, "\n", s, true) or (#text + 1)) - 1
+  if string.sub(text, e, e) == "\r" then e = e - 1 end
+  return math.max(tl.textEndAt(text, s), taskEndIn(text, s, e))
+end
+
+-- What is written for attribute `key` of that task, the last one if there are several;
+-- false without one.
+function tl.attrAt(text, s, key)
+  local value = false
+  for _, a in ipairs(attrsIn(string.sub(text, s, tl.taskSpanEnd(text, s)))) do
+    if a.key == key then value = a.value end
+  end
+  return value
+end
+
+-- `text` with attribute `key` of that task set to `value`, in its place or at the end
+-- of the task's text, or taken out when `value` is false. Only the one space that
+-- Throughline puts before an attribute goes with it.
+function tl.putAttr(text, s, key, value)
+  local e = tl.taskSpanEnd(text, s)
+  local new, found = string.sub(text, s, e), {}
+  for _, a in ipairs(attrsIn(new)) do
+    if a.key == key then table.insert(found, a) end
+  end
+  local last = found[#found]
+  if value then
+    local piece = "[" .. key .. ": " .. value .. "]"
+    if last then
+      new = string.sub(new, 1, last.from - 1) .. piece .. string.sub(new, last.to + 1)
+      table.remove(found)
+    else
+      local at = tl.textEndAt(text, s) - s + 1
+      new = string.sub(new, 1, at) .. " " .. piece .. string.sub(new, at + 1)
+    end
+  end
+  for i = #found, 1, -1 do
+    local a = found[i]
+    local before = string.match(string.sub(new, 1, a.from - 1), "[^\n]*$")
+    if string.find(before, "%S") and string.sub(before, -1) == " " then
+      new = string.sub(new, 1, a.from - 2) .. string.sub(new, a.to + 1)
+    else
+      new = cutOut(new, a.from, a.to)
+    end
+  end
+  return string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1)
+end
+
+-- What giving the task that starts at character `s` of `text` the state `state` writes
+-- besides that state: [completed: <today>] when it is finished, [cancelled: <today>]
+-- when it is cancelled, neither when it is open again. Between two states of one
+-- category the date stays, and a `done:` date written by hand is one already.
+-- `dates`, { completed =, cancelled = } as written or false, says what to write
+-- instead. Returns { was =, now =, the task's text before and after, dates = what it
+-- had }, or nil when the task stays open or stays closed in the same way.
+function tl.stateEdit(text, s, state, dates)
+  local open = string.find(text, "[", s, true)
+  local old = stateIn(string.sub(text, open))
+  local function kind(st) return tl.isClosedState(st) and tl.categoryOf(st) or "open" end
+  local to = kind(state)
+  if not dates and kind(old) == to then return nil end
+  local had = { completed = tl.attrAt(text, s, "completed"), cancelled = tl.attrAt(text, s, "cancelled") }
+  if not dates then
+    dates = { completed = false, cancelled = false }
+    if to == "cancelled" then
+      dates.cancelled = today()
+    elseif to == "done" and not tl.dateOf(unquote(tl.attrAt(text, s, "done") or "")) then
+      dates.completed = today()
+    end
+  end
+  local new = string.sub(text, 1, open) .. state .. string.sub(text, open + #old + 1)
+  for _, key in ipairs({ "completed", "cancelled" }) do
+    if dates[key] ~= had[key] then new = tl.putAttr(new, s, key, dates[key]) end
+  end
+  local e = tl.taskSpanEnd(text, s)
+  return { was = string.sub(text, s, e), now = string.sub(new, s, #new - (#text - e)), dates = had }
+end
+
+-- `text` with edit `undo` (from tl.stateEdit) of the task at character `s` taken back,
+-- or nil when that task no longer is what the edit wrote.
+function tl.takeBack(text, s, undo)
+  local e = s + #undo.now
+  if string.sub(text, s, e - 1) ~= undo.now or not (e > #text or string.find(text, "^\r?\n", e)) then return nil end
+  return string.sub(text, 1, s - 1) .. undo.was .. string.sub(text, e)
+end
+
 -- Set the state of a task page's task: the first task line on the page.
 -- Returns the state it had, or nil and why nothing was written. With
 -- `expect`, it writes only while the task is still in that state (an Undo).
-function tl.setTaskPageState(page, state, expect)
+-- When it wrote more than the state (tl.stateEdit) that edit is the second result;
+-- an Undo gives it as `undo`, to get the task's text back as it was, or when that was
+-- edited since, its state and dates.
+function tl.setTaskPageState(page, state, expect, undo)
   local old, why = attempt(page, function()
     local text = tl.read(page)
     local s, e = taskLineIn(text)
     if not s then return nil, "No task found on " .. page end
     local cur = stateIn(string.sub(text, s, e))
     if expect and cur ~= expect then return nil, page .. " has changed since. Nothing was changed." end
-    if cur ~= state then writeState(page, s - 1, cur, state, text) end
-    return cur
+    local back = undo and tl.takeBack(text, s, undo)
+    if back then
+      tl.write(page, back)
+      return cur
+    end
+    return cur, cur ~= state and writeState(page, s - 1, cur, state, text, undo and undo.dates) or nil
   end)
   if old then tl.noteState(page, state) end
   return old, why
@@ -2368,6 +2483,16 @@ local function dateChips(t, now)
   return chips
 end
 
+-- The chip of a finished or cancelled task: "Done Dec 28". Nil without a date.
+function tl.closedChip(t)
+  if not isClosed(t) then return nil end
+  local key = tl.taskCategory(t) == "cancelled" and "cancelled" or "completed"
+  local on, word = tl.closedOn(t), key == "cancelled" and "Cancelled" or "Done"
+  if on then return { cssClass = "tl-chip tl-c-" .. key, title = word .. " " .. on, text = word .. " " .. shortDate(on) } end
+  local odd = t.written and t.written[key]
+  return odd and tl.oddChip("tl-c-" .. key, key, odd) or nil
+end
+
 -- the first project the task links to, by folder; used for the card's chip
 local function projectOf(t)
   local folder = tl.projectFolder()
@@ -2481,6 +2606,8 @@ local function cardChips(t, now, subs)
   local chips = {}
   local unknown = unknownChip(t.state)
   if unknown then table.insert(chips, unknown) end
+  local closed = tl.closedChip(t)
+  if closed then table.insert(chips, chipElement(closed)) end
   for _, c in ipairs(dateChips(t, now)) do table.insert(chips, chipElement(c)) end
   local pct = taskProgress(t.progress, subs)
   if pct then table.insert(chips, progressChip(pct)) end
@@ -2794,7 +2921,8 @@ local function placeCard(el, state)
     -- moving an element takes the focus from it: give it back
     local had = js.window.document.activeElement
     if not el.contains(had) then had = nil end
-    target.appendChild(el)
+    -- the last one finished comes first
+    if key == "closed" then target.prepend(el) else target.appendChild(el) end
     if had then
       tl.keysHeld = clock()
       focusInCard(el, had)
@@ -2823,8 +2951,9 @@ function tl.refreshCard(page)
     local t = tl.cleanAttrs({
       page = page,
       state = el.getAttribute("data-state"),
-      done = el.getAttribute("data-cat") == "done",
+      done = attrs.done or el.getAttribute("data-cat") == "done",
       due = attrs.due, scheduled = attrs.scheduled,
+      completed = attrs.completed, cancelled = attrs.cancelled,
       progress = attrs.progress, blockedBy = attrs.blockedBy,
     })
     t.progress = t.progress or auto
@@ -2837,40 +2966,42 @@ end
 -- Move every card of `page` to its state's column at once, then write the
 -- task page; with `expect`, only while the task is in that state (an Undo).
 -- When the write fails the cards go back and control `el` says why. Returns
--- the state the task had, or nil.
-function tl.moveCard(page, state, el, expect)
+-- the state the task had and the edit, for `undo` (see tl.setTaskPageState), or nil.
+function tl.moveCard(page, state, el, expect, undo)
   local cards = js.window.document.querySelectorAll(".tl-card" .. attrSelector("data-page", page))
   local was = {}
   for i = 0, cards.length - 1 do
     was[i] = cards.item(i).getAttribute("data-state")
     placeCard(cards.item(i), state)
   end
-  local old, why = tl.setTaskPageState(page, state, expect)
+  local old, why = tl.setTaskPageState(page, state, expect, undo)
   if not old then
     for i = 0, cards.length - 1 do placeCard(cards.item(i), was[i]) end
     tl.failed(el, why)
     return nil
   end
   tl.clearFailed(el)
+  if why or undo then tl.refreshCard(page) end -- its date
   tl.refreshStates()
-  return old
+  return old, why
 end
 
 -- Give task page `page` the state `state` from widget control `el`: the
 -- cards move at once, and when the page is not the open one a notification
 -- offers to undo it. Returns true when it was written.
 function tl.changeState(page, state, el)
-  local old = tl.moveCard(page, state, el)
+  local old, edit = tl.moveCard(page, state, el)
   if not old then return false end
   if old ~= state and page ~= editor.getCurrentPage() then
-    changed(named(tl.titleOf(page)) .. " moved to " .. tl.labelOf(state), function() return tl.undoState(page, old, state) end)
+    changed(named(tl.titleOf(page)) .. " moved to " .. tl.labelOf(state), function() return tl.undoState(page, old, state, edit) end)
   end
   return true
 end
 
--- Undo a state change: `old` back, while the task is still in `state`.
-function tl.undoState(page, old, state)
-  if not tl.moveCard(page, old, nil, state) then return end
+-- Undo a state change (`edit` is what it wrote): `old` back, while the task is still
+-- in `state`.
+function tl.undoState(page, old, state, edit)
+  if not tl.moveCard(page, old, nil, state, edit) then return end
   if tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
   return true
 end
@@ -3297,7 +3428,7 @@ function tl.placeMarker(list, y)
 end
 
 -- Land the dragged card `page` at the marker in column `columnKey`, element
--- `col`. Everything is looked up on col's board: a page can show several
+-- `col`; in Done it goes to the top and the project page's list stays as it is. Everything is looked up on col's board: a page can show several
 -- boards, and the same card on more than one. A card from another board is
 -- not taken. When a write fails the card goes back to where it was; when it
 -- changed another page than the open one, a notification offers to undo
@@ -3314,7 +3445,9 @@ function tl.dropCard(page, columnKey, project, col)
   local state = tl.columnState(columnKey)
   local beforePage, afterPage
   local above = {}
-  if m then
+  if columnKey == "closed" then
+    tl.clearMarker()
+  elseif m then
     local n = m.nextElementSibling
     if n and n.getAttribute("data-page") == page then n = n.nextElementSibling end
     local p = m.previousElementSibling
@@ -3328,15 +3461,14 @@ function tl.dropCard(page, columnKey, project, col)
       local c = cards.item(i)
       local p = c.getAttribute("data-page")
       if p == page then break end
-      -- without a title, not to be added: the list can do without finished tasks
       if not tl.deleting[p] then
-        table.insert(above, { page = p, title = columnKey ~= "closed" and c.getAttribute("data-title") or nil })
+        table.insert(above, { page = p, title = c.getAttribute("data-title") })
       end
     end
   end
-  local old
+  local old, edit
   if fromKey ~= columnKey then
-    old = tl.moveCard(page, state, el)
+    old, edit = tl.moveCard(page, state, el)
     if not old then
       home.insertBefore(el, homeNext)
       return
@@ -3345,7 +3477,11 @@ function tl.dropCard(page, columnKey, project, col)
   end
   if not project then return end
   local title = el.getAttribute("data-title")
-  local ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage, above)
+  local ok, before, after = true, nil, nil
+  -- Done is in the order the tasks were finished, and the list does without them
+  if columnKey ~= "closed" then
+    ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage, above)
+  end
   if not ok then
     if not old then home.insertBefore(el, homeNext) end
     return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(before))
@@ -3357,7 +3493,7 @@ function tl.dropCard(page, columnKey, project, col)
   -- Undo takes back all of it, also what is on the open page
   if not (stateChanged and page ~= here) and not (orderChanged and project ~= here) then return end
   changed(named(title) .. (stateChanged and (" moved to " .. tl.labelOf(state)) or " reordered"), function()
-    if stateChanged and not tl.moveCard(page, old, nil, state) then return end
+    if stateChanged and not tl.moveCard(page, old, nil, state, edit) then return end
     if orderChanged then
       local done, back = pcall(restorePage, project, before, after)
       if not (done and back) then
@@ -3452,8 +3588,8 @@ local function column(title, columnKey, cards, project, opts)
         return
       end
       local l = e.currentTarget.querySelector(".tl-cards")
-      -- a folded Done column shows no line; the card lands at its end
-      if l and l.offsetParent then tl.placeMarker(l, e.clientY) end
+      -- a card has no place of its own in Done
+      if closed then tl.clearMarker() elseif l and l.offsetParent then tl.placeMarker(l, e.clientY) end
     end,
     ondrop = function(e)
       e.preventDefault()
@@ -3601,10 +3737,16 @@ function tl.board(project)
       }))
     end
   end
-  local closed = {}
-  for _, t in ipairs(tasks) do
-    if isClosed(t) then table.insert(closed, cardOf(t)) end
+  -- the last one finished first; those without a date after them, in the order above
+  local finished, closed = {}, {}
+  for i, t in ipairs(tasks) do
+    if isClosed(t) then table.insert(finished, { t = t, on = tl.closedOn(t) or "", at = i }) end
   end
+  table.sort(finished, function(a, b)
+    if a.on ~= b.on then return a.on > b.on end
+    return a.at < b.at
+  end)
+  for _, f in ipairs(finished) do table.insert(closed, cardOf(f.t)) end
   table.insert(cols, column("Done", "closed", closed, project, { closed = true, iconState = "x" }))
   local hideBacklog = storeGet(HIDE_BACKLOG_KEY) == "1"
   table.insert(cols, dom.button {
@@ -3984,6 +4126,7 @@ local function projectData(now)
     d.health = tl.healthOf(d.status, d.updates, now)
     d.tasks = tasksOf[p.name] or {}
     local counts, open, done, cancelled, overdue, soon = {}, 0, 0, 0, 0, 0
+    local doneWeek, doneMonth = 0, 0
     local nextDue, nextTask
     local last = tostring(p.lastModified or "")
     local soonEnd = addDays(now, SOON_DAYS)
@@ -3991,7 +4134,13 @@ local function projectData(now)
       local cat = tl.taskCategory(t)
       local col = isClosed(t) and "closed" or tl.columnOf(t.state)
       counts[col] = (counts[col] or 0) + 1
-      if cat == "done" then done = done + 1
+      if cat == "done" then
+        done = done + 1
+        local on = tl.closedOn(t)
+        if on and on <= now then
+          if on >= wk then doneWeek = doneWeek + 1 end
+          if on >= monthAgo then doneMonth = doneMonth + 1 end
+        end
       elseif cat == "cancelled" then cancelled = cancelled + 1
       else
         open = open + 1
@@ -4005,6 +4154,7 @@ local function projectData(now)
       if m > last then last = m end
     end
     d.counts, d.open, d.done, d.overdue, d.soon = counts, open, done, overdue, soon
+    d.doneWeek, d.doneMonth = doneWeek, doneMonth
     d.total = #d.tasks - cancelled
     d.progress = d.total > 0 and math.floor(done * 100 / d.total + 0.5) or nil
     d.nextDue, d.nextTask, d.lastActivity = nextDue, nextTask, last
@@ -4141,6 +4291,8 @@ local function projectBody(d, now)
       class = "tl-stats",
       dom.div { class = "tl-stat", dom.span { class = "tl-stat-label", "Status" }, statusSelect(d) },
       stat("Progress", d.total > 0 and (d.done .. " of " .. d.total .. " done") or #d.tasks > 0 and "All cancelled" or "No task pages"),
+      stat("Done this week", tostring(d.doneWeek)),
+      stat("Done, 4 weeks", tostring(d.doneMonth)),
       stat("Open", tostring(d.open)),
       stat("Overdue", tostring(d.overdue), d.overdue > 0 and "tl-bad" or nil),
       stat("Due in " .. SOON_DAYS .. " days", tostring(d.soon)),
@@ -4213,6 +4365,7 @@ local function projectCard(d, now, cols)
         healthPill(d.health),
         progressRing(d.progress, #d.tasks),
         d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", dom.text(d.overdue .. " overdue") } or nil,
+        d.doneWeek > 0 and dom.span { class = "tl-chip tl-c-completed", dom.text(d.doneWeek .. " done this week") } or nil,
       },
       #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or nil,
     },
@@ -4843,8 +4996,9 @@ end
 -- changes length, so the task there must have that text; otherwise it is
 -- looked up by its text, and must be the only one with it. Returns the state
 -- it had, or nil and why nothing was written; with `expect`, writes only
--- while the task is in that state (an Undo).
-function tl.setTaskStateAt(page, pos, name, state, expect)
+-- while the task is in that state (an Undo). The edit and `undo` are as for
+-- tl.setTaskPageState.
+function tl.setTaskStateAt(page, pos, name, state, expect, undo)
   return attempt(page, function()
     local text = tl.read(page)
     local want = taskWords(name or "")
@@ -4886,8 +5040,13 @@ function tl.setTaskStateAt(page, pos, name, state, expect)
     end
     if not task then return nil, "Could not find that task on " .. page end
     if expect and task.cur ~= expect then return nil, "That task has changed since. Nothing was changed." end
-    if task.cur ~= state then writeState(page, task.at - 1, task.cur, state, text) end
-    return task.cur
+    local back = undo and tl.takeBack(text, task.at, undo)
+    if back then
+      tl.write(page, back)
+      return task.cur
+    end
+    return task.cur, task.cur ~= state
+      and writeState(page, task.at - 1, task.cur, state, text, undo and undo.dates) or nil
   end)
 end
 
@@ -4932,7 +5091,7 @@ function tl.pickRowState(o, row, anchor, keyboard)
   tl.refreshStates()
   if old ~= state and page ~= editor.getCurrentPage() then
     changed(named(title) .. " moved to " .. tl.labelOf(state), function()
-      local back, err = tl.setTaskStateAt(page, pos, text, old, state)
+      local back, err = tl.setTaskStateAt(page, pos, text, old, state, why)
       if not back then return tl.failed(nil, "Could not undo: " .. err) end
       if row.isConnected then markRow(row, old) end
       return true

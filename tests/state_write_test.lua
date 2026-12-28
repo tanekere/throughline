@@ -4,6 +4,8 @@
 return function(t)
   local tl, fake, eq, test = t.tl, t.fake, t.eq, t.test
 
+  -- what a task that is finished gets (#17)
+  local DONE = " [completed: " .. os.date("%Y-%m-%d") .. "]"
   local FM = "---\npageDecoration:\n  tree:\n    hide: true\n---\n"
 
   test("a task page's state changes and the old one comes back", function()
@@ -26,7 +28,7 @@ return function(t)
     fake.current = "Tasks/a"
     fake.pages["Tasks/a"] = "intro\n\n- [ ] A\n"
     eq(tl.setTaskPageState("Tasks/a", "x"), " ")
-    eq(fake.pages["Tasks/a"], "intro\n\n- [x] A\n")
+    eq(fake.pages["Tasks/a"], "intro\n\n- [x] A" .. DONE .. "\n")
   end)
 
   test("no task, or a failed write: nil and why, and the page is unchanged", function()
@@ -54,7 +56,7 @@ return function(t)
     fake.pages["Journal/d"] = text
     local pos = string.find(text, "- [WAITING]", 1, true) - 1
     eq(tl.setTaskStateAt("Journal/d", pos, "nested one", "x"), "WAITING")
-    eq(fake.pages["Journal/d"], "# Day\n\n- [ ] first\n  - [x] nested one [due: 2026-12-01]\n- [ ] last\n")
+    eq(fake.pages["Journal/d"], "# Day\n\n- [ ] first\n  - [x] nested one [due: 2026-12-01]" .. DONE .. "\n- [ ] last\n")
   end)
 
   test("a stale offset finds the task by its text", function()
@@ -85,7 +87,7 @@ return function(t)
     eq(fake.pages["Tasks/a"], "- [DOING] A $anc [due: 2026-12-01]\n")
     fake.pages["Tasks/a"] = "Notes\n  - [ ] A\n"
     eq(tl.setTaskPageState("Tasks/a", "x"), " ")
-    eq(fake.pages["Tasks/a"], "Notes\n  - [x] A\n")
+    eq(fake.pages["Tasks/a"], "Notes\n  - [x] A" .. DONE .. "\n")
   end)
 
   test("a page with CRLF line ends changes in the right place", function()
@@ -105,7 +107,7 @@ return function(t)
     eq(tl.setTaskStateAt("J", 0, "water", "x"), nil)
     fake.pages["J"] = "new\n- [ ] milk\n- [ ] [[Projects/W]]\n"
     eq(tl.setTaskStateAt("J", 4, "[[Projects/W]]", "x"), " ")
-    eq(fake.pages["J"], "new\n- [ ] milk\n- [x] [[Projects/W]]\n")
+    eq(fake.pages["J"], "new\n- [ ] milk\n- [x] [[Projects/W]]" .. DONE .. "\n")
     eq(tl.setTaskStateAt("J", 4, "", "x"), nil)
   end)
 
@@ -115,7 +117,7 @@ return function(t)
     eq(tl.setTaskStateAt("J", 0, "short yak second half", "DOING"), " ")
     eq(tl.setTaskStateAt("J", 0, "num", "x"), " ")
     eq(tl.setTaskStateAt("J", 0, "quoted", "x"), " ")
-    eq(fake.pages["J"], "- [DOING] call #work Bob zebra [due: 2026-12-25]\n- [DOING] short yak\n  second half [due: 2026-12-25]\n1. [x] num\n> - [x] quoted\n")
+    eq(fake.pages["J"], "- [DOING] call #work Bob zebra [due: 2026-12-25]\n- [DOING] short yak\n  second half [due: 2026-12-25]\n1. [x] num" .. DONE .. "\n> - [x] quoted" .. DONE .. "\n")
   end)
 
   test("at the index's position: tags by punctuation, odd line starts, quotes, inner items", function()
@@ -135,7 +137,7 @@ return function(t)
       fake.pages["Notes/n"] = c[1]
       local old, why = tl.setTaskStateAt("Notes/n", c[2], c[3], "x")
       eq(old, " ", c[1] .. tostring(why))
-      eq(fake.pages["Notes/n"], (string.gsub(c[1], "%[ %]", "[x]", 1)))
+      eq((string.gsub(fake.pages["Notes/n"], " %[completed: [%d-]+%]", "")), (string.gsub(c[1], "%[ %]", "[x]", 1)))
     end
   end)
 
