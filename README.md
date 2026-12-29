@@ -85,7 +85,7 @@ with the overview, a project, its tasks and their dates. In short:
    heading.
 2. Write tasks anywhere, as ordinary markdown, and link the project:
    `- [ ] write the about page [[Projects/Website]] [due: 2026-11-01]`.
-   `/due`, `/scheduled`, `/progress` and `/blocked` write those attributes
+   `/due`, `/scheduled`, `/repeat`, `/progress` and `/blocked` write those attributes
    for you. A link to a heading of the project's page, `[[Projects/Website#Goals]]`,
    does too. Of the attributes only `[project: [[Projects/Website]]]` says where a
    task belongs, once it has a page of its own; a link in the task's text goes first.
@@ -125,7 +125,7 @@ leaving the list:
 
 ![Editing a task from the task list](docs/task-popover-dark.png)
 
-Pick a state, set the due and scheduled dates with the calendar, choose the
+Pick a state, set the due and scheduled dates with the calendar, make it repeat, choose the
 task it is blocked by, or drag Progress. Every change is written to the task
 page at once, a date you type when you leave the field or press Enter, and the board on the same page follows. A change written to
 another page than the one you are on says what it did, with an Undo button for
@@ -189,11 +189,44 @@ New task, at the end of the To do column, asks for the task and creates its
 task page, linked to the project. Hide backlog, in the To do column's header,
 hides backlog tasks on every board; your browser remembers the choice.
 
+A task that you finish or cancel here, or anywhere else with Throughline, gets the
+day in the same change: `[completed: 2026-12-28]` or `[cancelled: 2026-12-28]`.
+Opening it again takes that off. The Done column shows the last one first; tasks
+without a date follow. A state you type yourself, or tick with SilverBullet's
+checkbox, gets no date. You can write it by hand, and `[done: 2026-12-28]` counts too.
+
+### Recurring tasks
+
+Set Repeat in the task panel or in an open card, or type `/repeat`:
+`- [ ] weekly review [due: 2026-12-28] [repeat: weekly]`. It takes `daily`, `weekly`,
+`monthly`, `yearly`, or a number of days, weeks, months or years: `3d`, `2w`, `6m`, `1y`.
+
+When you finish such a task with Throughline, it does not close. In one change, which
+Undo takes back whole:
+
+- it is planned again, `[ ]`;
+- its due and scheduled dates move by whole intervals until the due date (or the
+  scheduled one, without a due date) is after today. Without a date it gets a due date.
+  The 31st becomes the last day of a shorter month, and `[repeatDay: 31]` remembers it
+  for the next one. A date that cannot be read, such as `[due: next friday]`, stays as
+  you wrote it;
+- `[lastCompleted: <today>]` is written, which "done this week" counts too;
+- its progress is cleared and its finished subtasks are open again. Cancelled ones, and
+  subtasks with a page of their own, stay as they are.
+
+Cancelling the task ends the series; opening it again goes on with it. A task you
+finish by typing the state, or with SilverBullet's checkbox, does not repeat. When
+the interval cannot be read the task closes, and a notification says so.
+
+### Unreadable values
+
 A date or progress that Throughline cannot read, such as `[due: next week]` or
 `[progress: half]`, shows on the card as you wrote it, underlined, and its
 tooltip says why; Focus does the same for dates. Such a task counts as having no
 date. `[due: 2026-12-25 14:00]` counts for its day and `[progress: 60%]` as 60.
 What you wrote stays until you set another value.
+
+### Moving cards
 
 Drag a card to another column to change its state, or between cards to reorder
 it. A state changed anywhere else on the page, in the task list for example,
@@ -204,8 +237,7 @@ The board's order lives in the project page. Cards follow the order in which
 the page lists its projections, usually under `## Tasks`, and dragging a card
 rewrites that list (an open card by its top part). Task pages the list leaves out follow, earliest due first. A
 card dropped among those is added to the list with the ones above it, so that it
-stays there. Not so in the Done column: finished tasks need no place in the list,
-so only the dropped card is added, and it goes before those the list leaves out. In a numbered list the added line gets a number.
+stays there. The Done column has an order of its own, so a card dropped there leaves the list as it is. In a numbered list the added line gets a number.
 
 A task page made by hand, or by another program, can link to the project
 without being in its list. The board then says so underneath, "2 not in the
@@ -257,7 +289,9 @@ in each board column.
 
 Click a card anywhere except its name to open its numbers: the latest update,
 the status (which you can change there), overdue and upcoming tasks, the next
-due date, time logged and last activity. Click the name to open the project.
+due date, tasks done this week and in the last four weeks, time logged and last activity.
+Closed, the card says "3 done this week" when there are any; weeks start on Monday and
+cancelled tasks do not count. Click the name to open the project.
 
 ![An expanded project card](docs/project-card.png)
 
@@ -335,6 +369,9 @@ its rows also work from the keyboard (see [KEYBOARD.md](KEYBOARD.md)) and have
 a ⋯ menu. The browser remembers which sections you folded on each page. The list includes each task page's task, every task on other
 pages, and dated subtasks on task pages. Pages under `Library/` are left out.
 
+Type in "Find in Focus…" to see only the tasks with all your words in the title;
+Escape clears it. It works together with the filters and is not remembered.
+
 The bar above the list filters by project, state or category, date, tag, and
 where the task lives (task pages, other pages, or a top-level folder). Your
 browser remembers the filter for each page. Reset goes back to the starting
@@ -357,6 +394,16 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | `source` | a top-level folder, `"/"` for the top level, `"task-pages"` or `"other-pages"` |
 | `id` | any text; two lists on one page need different ids to keep separate filters |
 
+### The Focus panel
+
+Throughline: Toggle Focus (`Ctrl+.` `m`) opens the same list in a sidebar, which
+stays while you go from page to page. Opening a row shows the task in the page
+beside it; on a phone, where the panel covers the page, it closes then. The
+Filter button shows the filters. They, the folded sections and the find box are the
+same on every page. The button in the panel's title bar moves it to the left or to
+the top of the page. With the text cursor in the page and the panel open, the
+shortcut goes to the panel; from the panel it closes it.
+
 ## Commands
 
 | Command | What it does |
@@ -365,7 +412,10 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: New task (`Ctrl+.` `n`, or the pen button in the top bar) | From any page: asks for the task's text, then its project (the open project first when you are on one, then "No project", then the others), writes the task page and adds the projection to the project's list. You stay on the page you were on |
 | Throughline: Undo (`Ctrl+.` `z`) | Undoes the last change that offered Undo, if it was made in the last 30 seconds, also after its notification is gone. `Ctrl+Z` stays the editor's own undo |
 | Throughline: Open task (`Ctrl+.` `o`) | Opens the task linked from the cursor line (a projection, a `blockedBy`) with the cursor inside its state brackets |
+| Throughline: Find task (`Ctrl+.` `f`) | Finds a task by its title or its project's name, among every task in the space, also closed ones, which come last. The tabs show all, open or closed tasks. Enter opens the task's page, or the page the task is on at its line |
+| Throughline: Toggle Focus (`Ctrl+.` `m`) | Opens [the Focus panel](#the-focus-panel), or closes it when you are in it |
 | `/due`, `/scheduled` | Writes `[due: <today>]` or `[scheduled: <today>]` at the end of the task's text (after its indented lines when it wraps) with the date selected, so typing replaces it. A date already there stays and is selected |
+| `/repeat` | Writes `[repeat: weekly]` with the value selected; see [Recurring tasks](#recurring-tasks) |
 | `/progress` | Writes `[progress: ]` with the cursor where the number goes |
 | `/blocked` | Picks the blocking task by its title, among open tasks, and writes `[blockedBy: [[Tasks/…]]]` |
 | Throughline: Filter Focus | Sets a Focus list's filters from the keyboard: a filter, then one of its values, until Escape |
@@ -377,6 +427,11 @@ ${throughline.focus { when = "week", source = "Journal" }}
 | Throughline: Post update | Asks how the project is going and for a line of text, then adds a dated update |
 | Throughline: Set project status | Sets the open project's `status:`, or one you pick |
 | Throughline: About | Shows the version you have loaded and offers to open the changelog. The version is also in the Throughline section of Configuration: Open |
+
+In the `/` menu these are under "Throughline", and other names find them too:
+`/todo` for `/task`, `/deadline` for `/due`, `/start` for `/scheduled`,
+`/recurring` for `/repeat`, `/waiting-on` for `/blocked` and `/overview` for
+`/throughline-overview`.
 
 Delete task page is also on every board card and in a projection's editing
 panel.

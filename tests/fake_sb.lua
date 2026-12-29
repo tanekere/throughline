@@ -18,6 +18,7 @@
 --               lists fake.partOf: page name -> value; index.tasks() returns fake.tasks,
 --               without those of another `tag` when the query asks for
 --               tag == "task", and those with or without a parent as asked;
+--               each time a copy, counted in fake.asked;
 --               index.headers() returns the fake.headers that have a health;
 --               index.tag "item" returns nothing
 --   object      update() changes a task's state only, for an object
@@ -98,7 +99,18 @@ function fake.reset()
     tl.pending, tl.pendingDue = {}, {}
     tl.deleting = {}
     tl.lastUndo = nil
+    -- a test puts what it wants in fake.tasks and says nothing: ask each time
+    tl.known, tl.changedAt, tl.gonePages, tl.focusLast, tl.knownFor = {}, {}, {}, nil, 0
+    tl.storedOk, tl.storedTries = nil, 0
   end
+end
+
+-- The index gives a copy each time.
+function fake.copy(v)
+  if type(v) ~= "table" then return v end
+  local out = {}
+  for k, x in pairs(v) do out[k] = fake.copy(x) end
+  return out
 end
 
 local function links()
@@ -187,14 +199,17 @@ function fake.install()
     end
     if string.find(q, "index.tasks()", 1, true) then
       local only = string.find(q, 'tag == "task"', 1, true)
-      local top = string.find(q, "not _.parent", 1, true)
+      local top = string.find(q, "not _.parent", 1, true) or string.find(q, "not t.parent", 1, true)
+      local on = string.find(q, "t.page == current", 1, true) and callerLocal("current")
       local nested = not top and string.find(q, "_.parent", 1, true)
       local timed = string.find(q, "_.time", 1, true)
+      local set = string.find(q, "set[_.page] == true", 1, true) and callerLocal("set")
+      fake.asked = (fake.asked or 0) + 1
       local out = {}
       for _, o in ipairs(fake.tasks) do
-        if not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
+        if not (set and not set[o.page]) and not (on and on ~= o.page) and not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
           and not (nested and not o.parent) and not (timed and not o.time) then
-          out[#out + 1] = o
+          out[#out + 1] = fake.copy(o)
         end
       end
       return out
@@ -236,6 +251,32 @@ function fake.install()
     new = sink,
     tojs = function(v) return v end,
   }
+
+  -- as SilverBullet keeps its index, for tl.stored; only the tasks. fake.noStore: kept
+  -- in another way
+  datastore = setmetatable({
+    ["query"] = function(opts)
+      local out, at = {}, opts.prefix
+      local during = fake.during -- what happens while this is read, once
+      fake.during = nil
+      if during then during() end
+      for _, o in ipairs(fake.tasks) do
+        if at[1] == "ridx" and at[2] == o.page and at[3] == "task" and not fake.noStore then
+          out[#out + 1] = { key = { "ridx", o.page, "task", tostring(o.pos) }, value = true }
+        end
+      end
+      return out
+    end,
+    batchGet = function(keys)
+      local out = {}
+      for i, k in ipairs(keys) do
+        for _, o in ipairs(fake.tasks) do
+          if k[1] == "idx" and k[2] == "task" and k[3] == tostring(o.pos) and k[4] == o.page then out[i] = fake.copy(o) end
+        end
+      end
+      return out
+    end,
+  }, { __index = sink })
 
   view = setmetatable({
     pick = function(spec)
@@ -305,7 +346,7 @@ function fake.install()
   }, { __index = sink })
 
   for _, name in ipairs({ "command", "slashCommand", "taskState",
-                          "widget", "dom", "actionButton" }) do
+                          "widget", "dom", "actionButton", "index" }) do
     _G[name] = sink
   end
 end

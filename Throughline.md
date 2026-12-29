@@ -27,7 +27,7 @@ documentation: https://github.com/tanekere/throughline
 Commands start with `Throughline:`. Settings are under Throughline in
 Configuration: Open.
 
-Version 0.3.0-dev. Throughline: About shows the version you have loaded.
+Version 0.3.0-beta1. Throughline: About shows the version you have loaded.
 
 ## How it fits together
 
@@ -95,7 +95,7 @@ For the keyboard and vim, see KEYBOARD.md in the
 
 ```space-lua
 -- priority: 10
---
+--[==[ 
 -- How this file is laid out
 --
 --   Configuration     settings shown in Configuration: Open
@@ -135,18 +135,18 @@ For the keyboard and vim, see KEYBOARD.md in the
 --   `local date = f()`, a parameter and `date = nil` do give nil.
 --
 -- Everything public hangs off the global `throughline` table (`tl` here), so
--- that widget directives and event handlers can reach it.
+-- that widget directives and event handlers can reach it. ]==]
 
 throughline = throughline or {}
 local tl = throughline
 
 -- The release this file belongs to. A release tag vX.Y.Z must match it (see
 -- scripts/check-version.py), and so must the "Version" line above the code.
-tl.version = "0.3.0-dev"
+tl.version = "0.3.0-beta1"
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Configuration
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 config.defineCategory {
   name = "Throughline",
@@ -161,7 +161,7 @@ function tl.about()
   end
 end
 
-command.define { name = "Throughline: About", run = function() throughline.about() end }
+command.define { name = "Throughline: About", icon = "info", run = function() throughline.about() end }
 
 config.define("throughline.taskFolder", {
   description = "Folder holding task pages, such as Tasks/. The trailing slash is optional.",
@@ -220,12 +220,12 @@ config.define("throughline.upcomingDays", {
   ui = { category = "Throughline", label = "Upcoming (days)", priority = 2 },
 })
 
--- A folder setting, trimmed, with repeated slashes collapsed and with its
+--[==[ A folder setting, trimmed, with repeated slashes collapsed and with its
 -- trailing slash, so "Projects" cannot match ProjectsOld/. Blank or "/" means
 -- the default. These run on every render and tick: the normalised value is
 -- kept until the setting itself changes. SilverBullet can run a second render
 -- while this one waits inside a string function, so `raw` is set last: set
--- first, it told that render the value was ready while it was still nil.
+-- first, it told that render the value was ready while it was still nil. ]==]
 local function folderSetting(key, default)
   local raw, value
   return function()
@@ -259,14 +259,14 @@ function tl.option(v)
   return s and s ~= "" and s or nil
 end
 
--- A setting that is a list of states or statuses, made safe to use: each entry
+--[==[ A setting that is a list of states or statuses, made safe to use: each entry
 -- has its name (under `name`) and a label, as text. An entry without a name is
 -- left out. That, a category that does not exist and a setting that is no list
 -- (SilverBullet reports a wrong type but keeps the value) are said, each once
 -- for as long as it is wrong.
 -- `spare` is added when there is nowhere to put a task: when every state is a
 -- closed one, or the list is empty. Read anew at every call: config.insert and
--- table.insert change the list in place, which cannot be told from the table.
+-- table.insert change the list in place, which cannot be told from the table. ]==]
 function tl.listSetting(key, name, categories, spare)
   local said = {} -- what was wrong at the last call, as a set
   return function()
@@ -318,6 +318,11 @@ tl.states = tl.listSetting("throughline.states", "state", "backlog, planned, act
   { state = " ", label = "Planned", category = "planned", column = "To do" })
 tl.projectStatuses = tl.listSetting("throughline.projectStatuses", "status",
   "backlog, planned, started, paused, completed, canceled", { status = "active", label = "Active", category = "started" })
+-- the pickers' icon of a status, by category
+tl.statusIcons = {
+  backlog = "circle-dashed", planned = "circle", started = "circle-dot", paused = "circle-pause",
+  completed = "circle-check", canceled = "circle-x",
+}
 -- A setting that is a number of days, at most 100 years; 7 when it is no number.
 function tl.daySetting(key)
   local n = tonumber(config.get(key, 7))
@@ -334,9 +339,9 @@ for _, st in ipairs(tl.states()) do
   end
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Helpers
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 local function escapePattern(s)
   return (string.gsub(s, "%p", "%%%0"))
@@ -361,6 +366,13 @@ local function contains(list, value)
     if x == value then return true end
   end
   return false
+end
+
+local function sortedKeys(set)
+  local out = {}
+  for k in pairs(set) do table.insert(out, k) end
+  table.sort(out)
+  return out
 end
 
 local function basename(name)
@@ -416,10 +428,10 @@ local function isRule(line)
   return #bare >= 3 and bare == string.rep(c, #bare)
 end
 
--- Whether `line` starts a block of its own, so that it does not go on the
+--[==[ Whether `line` starts a block of its own, so that it does not go on the
 -- paragraph above it: blank, a list item, heading, quote, fence or rule. A
 -- number other than 1 starts an item only in a numbered list (`numbered`);
--- elsewhere "1986. " is text.
+-- elsewhere "1986. " is text. ]==]
 local function startsBlock(line, numbered)
   -- most lines start with a letter
   if not string.find(line, "^%s*[-*+#>`~_%d]") then return not string.find(line, "%S") end
@@ -451,9 +463,9 @@ local function inNumbered(ls, at)
   return false
 end
 
--- The last line of the list item that starts at line `at` of `ls`: with the
+--[==[ The last line of the list item that starts at line `at` of `ls`: with the
 -- lines its text goes on over, and everything indented deeper, also after
--- blank lines. Blank lines after the last of those are not the item's.
+-- blank lines. Blank lines after the last of those are not the item's. ]==]
 local function itemEnd(ls, at)
   local indent, last = indentOf(ls[at]), at
   local numbered = inNumbered(ls, at)
@@ -478,9 +490,9 @@ local function linkItem(line, quoted)
   return page, quote .. mark
 end
 
--- Per-browser memory (clientStore) for view choices: whether completed
+--[==[ Per-browser memory (clientStore) for view choices: whether completed
 -- projects and backlog cards show, and each Focus list's filter. Failures are ignored, since
--- losing a view choice is harmless.
+-- losing a view choice is harmless. ]==]
 local function storeGet(key)
   local ok, v = pcall(clientStore.get, key)
   if ok then return v end
@@ -490,11 +502,11 @@ local function storeSet(key, value)
   pcall(clientStore.set, key, value)
 end
 
--- What the user opened or folded in a widget: board cards, project cards,
+--[==[ What the user opened or folded in a widget: board cards, project cards,
 -- the Done column and Focus sections, by key. SilverBullet rebuilds a widget
 -- whenever data it read changes, Throughline's own writes included, so each
 -- <details> is drawn from here as the user left it. A Lua global: reading it
--- does not itself cause a re-render. Kept until the browser tab reloads.
+-- does not itself cause a re-render. Kept until the browser tab reloads. ]==]
 tl.openUI = tl.openUI or {}
 
 -- the `open` attribute for the <details> remembered under `key`; `default`
@@ -511,12 +523,19 @@ local function noteOpen(key, open, default)
   if open == (default or false) then tl.openUI[key] = nil else tl.openUI[key] = open end
 end
 
--- SilverBullet's picker over a list of { name = ..., description = ... }
--- rows (description optional); returns the chosen row, or nil when dismissed.
+--[==[ SilverBullet's picker over a list of { name =, description =, icon =, project = }
+-- rows, all but the name optional: a Lucide icon's name, and a project's page for a
+-- chip. Returns the chosen row, or nil when dismissed. ]==]
 local function pick(title, rows)
   local row = { primary = "name" }
   for _, r in ipairs(rows) do
-    if r.description then row.description = "description"; break end
+    if r.description then row.description = "description" end
+    if r.icon then row.icon = function(o) return o.icon end end
+    if r.project then
+      row.decorations = function(o)
+        return o.project and { { cssClass = "tl-chip", title = o.project, text = basename(o.project) } } or {}
+      end
+    end
   end
   return view.pick {
     title = title,
@@ -611,9 +630,9 @@ local function ago(iso, now)
   return math.floor(n / 30) .. " months ago"
 end
 
--- "2h30m", "1h30", "1.5h", "1,5h", "45 min", "2" (hours) -> minutes; 0 for no
+--[==[ "2h30m", "1h30", "1.5h", "1,5h", "45 min", "2" (hours) -> minutes; 0 for no
 -- text. nil when any of it cannot be read, as in "1:30" or "about 2h", or can be
--- read in two ways: "1,000m".
+-- read in two ways: "1,000m". ]==]
 tl.timeUnits = { h = 60, hr = 60, hrs = 60, hour = 60, hours = 60, m = 1, min = 1, mins = 1, minute = 1, minutes = 1 }
 local function minutesOf(s)
   s = string.gsub(trim(string.lower(tl.textOf(s) or "")), "(%w)%.$", "%1")
@@ -644,14 +663,14 @@ local function fmtMinutes(m)
   return h .. "h " .. r .. "m"
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- States
 --
 -- A state is the text between the brackets of a task: " ", "x", "DOING".
 -- What the library does with a state depends only on its category (backlog,
 -- planned, active, held, done, cancelled), never on its name, so states can
 -- be renamed or added in the configuration.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 local categoryLabels = {
   backlog = "Backlog", planned = "Planned", active = "Active",
@@ -659,12 +678,12 @@ local categoryLabels = {
 }
 local categoryOrder = { "backlog", "planned", "active", "held", "done", "cancelled" }
 
--- The configured states by name, and each state's category, cached until
+--[==[ The configured states by name, and each state's category, cached until
 -- the background tick clears the cache (once a second, so a changed
 -- configuration shows within a second). The widgets ask for a state's
 -- category several times per task, and reading the configuration each time
 -- made the Focus list take most of a second to draw on a space with a few
--- hundred tasks.
+-- hundred tasks. ]==]
 function tl.stateTables()
   if not tl.stateCache then
     local by, list = {}, tl.states()
@@ -686,9 +705,9 @@ local defaultCategories = {
   WAITING = "held", BLOCKED = "held", CANCELLED = "cancelled",
 }
 
--- The category a state belongs to, as configured. A configuration without
+--[==[ The category a state belongs to, as configured. A configuration without
 -- categories still works: `closed = true` reads as done, a default state name
--- as its default category, anything else as planned.
+-- as its default category, anything else as planned. ]==]
 local function categoryFromConfig(state)
   local st = stateEntry(state)
   if st then
@@ -739,9 +758,9 @@ local function plannedColumn()
   return first
 end
 
--- The board column a state belongs to: "closed" for closed states, else its
+--[==[ The board column a state belongs to: "closed" for closed states, else its
 -- `column`, else its own label. An unknown state has no column, and a card
--- that is on no column is a lost task: it goes with the planned ones.
+-- that is on no column is a lost task: it goes with the planned ones. ]==]
 function tl.columnOf(state)
   if tl.isClosedState(state) then return "closed" end
   local st = stateEntry(state)
@@ -783,11 +802,22 @@ local function shownState(state)
   return state
 end
 
--- SilverBullet's picker over the configured states. `extra` rows go last.
-local function pickState(title, extra)
+-- The Lucide icon nearest to the one a state has on the page, for SilverBullet's pickers.
+tl.stateIcons = {
+  [" "] = "square", x = "square-check", X = "square-check", DOING = "loader-circle", WAITING = "clock",
+  BLOCKED = "ban", CANCELLED = "circle-slash", BACKLOG = "circle-dashed",
+}
+function tl.stateIcon(state) return tl.stateIcons[state] or "square-dot" end
+
+-- SilverBullet's picker over the configured states; `current` is the one the task has.
+local function pickState(title, current)
   local rows = {}
-  for _, st in ipairs(tl.states()) do table.insert(rows, { name = st.label, state = st.state }) end
-  for _, r in ipairs(extra or {}) do table.insert(rows, r) end
+  for _, st in ipairs(tl.states()) do
+    table.insert(rows, {
+      name = st.label, state = st.state, icon = tl.stateIcon(st.state),
+      description = st.state == current and "current" or nil,
+    })
+  end
   return pick(title, rows)
 end
 
@@ -798,20 +828,20 @@ local function hiddenBrowser()
   return runtime ~= nil and runtime.headless == true
 end
 
--- The reason a function that asks something gives for not asking there, where
+--[==[ The reason a function that asks something gives for not asking there, where
 -- the question would wait until the call times out: it names the call `use`,
--- which asks nothing. nil in a user's browser.
+-- which asks nothing. nil in a user's browser. ]==]
 local function unattended(use)
   if hiddenBrowser() then return "Nobody can answer a question here. Use " .. use end
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Pages
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
--- Read and write a page through the editor when it is the open one: writing an
+--[==[ Read and write a page through the editor when it is the open one: writing an
 -- open page behind the editor's back leaves a stale buffer that a later save
--- writes over the change.
+-- writes over the change. ]==]
 function tl.read(page)
   if page == editor.getCurrentPage() then return editor.getText() end
   return space.readPage(page)
@@ -832,13 +862,13 @@ local function widgetPage()
   return on and on.name or editor.getCurrentPage()
 end
 
--- Run `fn` once every earlier withPage on `page` is done. Reading a page,
+--[==[ Run `fn` once every earlier withPage on `page` is done. Reading a page,
 -- changing the text and writing it are separate steps, and Space Lua runs
 -- other code between them: without this, two changes made close together
 -- both start from the same text and the second write drops the first. A
 -- turn that takes more than 10 seconds is not waited for any longer; those
 -- behind it still go one at a time.
--- `fn` must not call withPage for the same page.
+-- `fn` must not call withPage for the same page. ]==]
 local turns = {}
 local function pause(ms)
   return js.new(js.window.Promise, function(resolve)
@@ -866,11 +896,11 @@ local function withPage(page, fn)
   return a, b
 end
 
--- Run a write to `page`. `fn` reads the page itself and returns what its
+--[==[ Run a write to `page`. `fn` reads the page itself and returns what its
 -- caller needs, or nil and why it wrote nothing. An error (a failed write, or
 -- object.update's "object moved" when the page changed between reading and
 -- writing) comes back as nil and the reason; "object moved" first gets one
--- more try on the new text.
+-- more try on the new text. ]==]
 local function attempt(page, fn)
   return withPage(page, function()
     for _ = 1, 2 do
@@ -883,9 +913,9 @@ local function attempt(page, fn)
   end)
 end
 
--- Change the lines of `page`: `fn` gets them and changes the table in place, or
+--[==[ Change the lines of `page`: `fn` gets them and changes the table in place, or
 -- returns false to leave the page alone. Keeps the page's line ends. Returns
--- the page's text before and after, both nil when nothing changed.
+-- the page's text before and after, both nil when nothing changed. ]==]
 local function editLines(page, fn)
   return withPage(page, function()
     local text = tl.read(page) or ""
@@ -899,9 +929,9 @@ local function editLines(page, fn)
   end)
 end
 
--- Report a write that failed: in a notification, and on the control `el`
+--[==[ Report a write that failed: in a notification, and on the control `el`
 -- that made it, which gets an outline and the reason as its tooltip until
--- it is used again or the widget is drawn again. With `quiet`, only the latter.
+-- it is used again or the widget is drawn again. With `quiet`, only the latter. ]==]
 function tl.failed(el, why, quiet)
   if not quiet then editor.flashNotification(why, "error") end
   if not el then return end
@@ -921,21 +951,21 @@ function tl.clearFailed(el)
   if title ~= "" then el.setAttribute("title", title) else el.removeAttribute("title") end
 end
 
--- A task or project named in a notification: its title in quotes, cut
+--[==[ A task or project named in a notification: its title in quotes, cut
 -- short when long. Notifications follow Linear: short, past tense, the
--- object named ("Write the brief" moved to Doing).
+-- object named ("Write the brief" moved to Doing). ]==]
 local function named(title)
   title = tostring(title or "")
   if #title > 40 then title = string.sub(title, 1, 39) .. "…" end
   return "\"" .. title .. "\""
 end
 
--- Say what a widget just changed on another page, with an Undo button that
+--[==[ Say what a widget just changed on another page, with an Undo button that
 -- runs `undo` (which writes the old value back and returns true when it
 -- did; then `undone` is said, by default "Undone: " and `msg`). The notification shows for UNDO_MS; Throughline: Undo runs the same
 -- undo for UNDO_WINDOW seconds, so it still works once the notification has
 -- gone. Only the last change can be undone this way, and only once. A change
--- to the open page needs neither: it is in front of you, and Ctrl+Z undoes it.
+-- to the open page needs neither: it is in front of you, and Ctrl+Z undoes it. ]==]
 local UNDO_MS = 8000
 local UNDO_WINDOW = 30
 local function changed(msg, undo, undone)
@@ -965,10 +995,13 @@ function tl.undoLast()
     editor.flashNotification("Nothing to undo")
     return
   end
+  local at = js.window.document.activeElement
+  local list = at and at.closest(".tl-focus-panel")
   u.run()
+  if list then tl.holdFocus(list, at.closest(".tl-task")) end
 end
 
--- Write `state` into the task that starts at offset `pos` of `page` (its "-"
+--[==[ Write `state` into the task that starts at offset `pos` of `page` (its "-"
 -- or "*"), whose text the caller read as `text`. object.update parses the
 -- page again and writes only if a task in state `old` still starts there, so
 -- a stale offset fails instead of changing another line. On the open page it
@@ -980,7 +1013,18 @@ end
 -- written here. It is not asked at all for an $anchor, nor on a page with
 -- CRLF line ends, where it counts each as one character and writes in the
 -- wrong place.
-local function writeState(page, pos, old, state, text)
+--
+-- A task that is closed or opened again gets or loses its date in the same write
+-- (tl.stateEdit), which is of the page's text. Then it returns that edit, for an
+-- Undo. `dates` are the dates to write instead (an Undo of an edited task). ]==]
+local function writeState(page, pos, old, state, text, dates)
+  local edit = tl.stateEdit(text, pos + 1, state, dates)
+  if edit then
+    -- typed in while this was worked out: `attempt` starts again
+    if tl.read(page) ~= text then error("object moved", 0) end
+    tl.write(page, string.sub(text, 1, pos) .. edit.now .. string.sub(text, pos + #edit.was + 1))
+    return edit
+  end
   local line = string.match(text, "^[^\n]*", pos + 1)
   if not string.find(text, "\r\n", 1, true) and not string.find(line, "%s%$[%a_]") then
     local ok, err = pcall(function()
@@ -997,11 +1041,11 @@ local function writeState(page, pos, old, state, text)
   tl.write(page, string.sub(text, 1, open) .. state .. string.sub(text, open + #old + 1))
 end
 
--- The `[key: value]` attributes in `text`, in order:
+--[==[ The `[key: value]` attributes in `text`, in order:
 -- { key =, value =, from =, to = }, the value as written. A value ends at the
 -- "]" that closes it, so links, lists and quoted text inside stay whole; when
 -- none does, at the first "]". Inline code, comments, links and what follows
--- a backslash, \[due: x], are not attributes, as they are not for the index.
+-- a backslash, \[due: x], are not attributes, as they are not for the index. ]==]
 local function attrsIn(text)
   local out = {}
   if not string.find(text, "%[[%w_]+:") then return out end
@@ -1078,15 +1122,19 @@ local function withoutAttrs(text)
   return text
 end
 
--- The pages tagged #project, as a set. Kept until a page is indexed or deleted, a
+--[==[ The pages tagged #project, as a set. Kept until a page is indexed or deleted, a
 -- minute at most, as every title with a link asks. Through an event's listener,
 -- so that no widget is drawn again for it (see tl.partOf). A page may be indexed
--- while the query runs: `projectTurn` has moved on then, and the set is not kept.
+-- while the query runs: `projectTurn` has moved on then, and the set is not kept. ]==]
 tl.projectTurn = 0
 function tl.projectPages()
   if not tl.projectSet or clock() - tl.projectSet.at > 60 then
     local turn = tl.projectTurn
     local set = event.dispatch("throughline:projects")[1] or {}
+    -- the same table while they are the same pages: see tl.plainText
+    local names = table.concat(sortedKeys(set), "\n")
+    if tl.projectNames and tl.projectNames.text == names then set = tl.projectNames.set end
+    tl.projectNames = { text = names, set = set }
     if turn == tl.projectTurn then tl.projectSet = { at = clock(), has = set } end
     return set
   end
@@ -1116,12 +1164,12 @@ function tl.markGap(mark, col)
   return indentOf(string.rep(" ", col + #marker) .. space) - col - #marker
 end
 
--- `text` with all that is code or in an HTML comment blanked out, for finding the
+--[==[ `text` with all that is code or in an HTML comment blanked out, for finding the
 -- links someone means; every other character keeps its place. It takes a whole
 -- page, as a line does not tell that it is in a code block. A fence that is never
 -- closed goes on to the end, as for the index; a comment or a backtick that is
 -- never closed hides nothing. `cols` are the list items a line can be in, by the
--- column where their text starts, as in taskLineIn.
+-- column where their text starts, as in taskLineIn. ]==]
 function tl.wordsOf(text)
   if not string.find(text, "[[", 1, true) then return text end
   local ls = splitLines(text)
@@ -1264,24 +1312,37 @@ function tl.linksTo(text, page)
   return false
 end
 
--- Task text without attributes, for titles, aliases and slugs. A link shows by its
+--[==[ Task text without attributes, for titles, aliases and slugs. A link shows by its
 -- alias or else by the last part of its name; one to a project without an alias
 -- says where the task belongs and is left out, as is an embed, `![[shot.png]]`.
+--
+-- The titles of all tasks are asked for at once, and most have a link, to their project:
+-- what a text with a link gives is kept, for as long as the projects are the same. ]==]
+tl.titles = {}
 function tl.plainText(text)
   text = text or ""
   -- most task text has no brackets at all; skip the patterns then
   if not string.find(text, "[", 1, true) then return trim(string.gsub(text, "%s+", " ")) end
+  if not string.find(text, "[[", 1, true) then return trim(string.gsub(withoutAttrs(text), "%s+", " ")) end
+  local kept, folder, projects = tl.titles, tl.projectFolder(), tl.projectPages()
+  if kept.folder ~= folder or kept.projects ~= projects or kept.n > 20000 then
+    kept = { folder = folder, projects = projects, n = 0, of = {} }
+    tl.titles = kept
+  end
+  local title = kept.of[text]
+  if title then return title end
   local s = string.gsub(withoutAttrs(text), "!%[%[[^%]]*%]%]", "")
   s = string.gsub(s, "%[%[[^%]|]*|([^%]]*)%]%]", "%1")
   if string.find(s, "[[", 1, true) then
-    local folder, projects = tl.projectFolder(), tl.projectPages()
     s = string.gsub(s, "%[%[([^%]]*)%]%]", function(link)
       local name = tl.pageOf(link)
-      if startsWith(name, folder) or projects[name] then return "" end
+      if projects[name] or startsWith(name, folder) then return "" end
       return basename(name)
     end)
   end
-  return trim(string.gsub(s, "%s+", " "))
+  title = trim(string.gsub(s, "%s+", " "))
+  kept.of[text], kept.n = title, kept.n + 1
+  return title
 end
 
 -- The title a task shows by: its text, or the name of its page when that is blank
@@ -1302,9 +1363,9 @@ end
 -- the projects are where they show.
 local TASK_PAGE_FRONTMATTER = "---\npageDecoration:\n  tree:\n    hide: true\n---\n"
 
--- Write a new task page `name` holding `body`: its task line and anything
+--[==[ Write a new task page `name` holding `body`: its task line and anything
 -- under it. object.createPage refuses a name taken since it was chosen,
--- where space.writePage would write over that page.
+-- where space.writePage would write over that page. ]==]
 local function createTaskPage(name, body)
   object.createPage(name, {}, TASK_PAGE_FRONTMATTER .. body)
 end
@@ -1340,9 +1401,9 @@ local function projectProblem(project)
   if not isProject(project) then return project .. " is not a project" end
 end
 
--- The first project linked in `text`, from tl.wordsOf, else the one in its `project:`
+--[==[ The first project linked in `text`, from tl.wordsOf, else the one in its `project:`
 -- attribute (the last one written counts, as for the index), or nil. A link in any
--- other attribute, such as `blockedBy`, does not say where a task belongs.
+-- other attribute, such as `blockedBy`, does not say where a task belongs. ]==]
 local function projectIn(text)
   local seen = {} -- a long text can link the same pages often
   local function first(s)
@@ -1364,32 +1425,34 @@ local function projectIn(text)
   return found
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Task pages
 --
 -- A task page's task is the first top-level task on it; the rest of the page
 -- is notes and subtasks. In the code that task is the page's "source": every
 -- projection of the page shows the source's state. Reading and writing its
 -- state and its `[key: value]` attributes happens here.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
--- States Throughline wrote in the last few seconds: page -> { state, at }.
+--[==[ States Throughline wrote in the last few seconds: page -> { state, at }.
 -- SilverBullet's index catches up with a write only after a moment. Until it
 -- shows the new state, or 20 seconds pass, these win over the index; without
--- them an icon flips back to the old state right after a change.
+-- them an icon flips back to the old state right after a change. ]==]
 tl.pending = tl.pending or {}
 -- the same for due dates set from the task form: page -> { due, at }
 tl.pendingDue = tl.pendingDue or {}
 -- Task pages deleted moments ago, whose page goes once its Undo is no
 -- longer offered: page -> true. The widgets leave them out meanwhile.
 tl.deleting = tl.deleting or {}
+-- pages deleted since Throughline was loaded, page -> true
+tl.gonePages = tl.gonePages or {}
 -- What each of those deletes was started with: page -> { title, text, pages }.
 -- Its timer acts only while this is still its own, not one started after it.
 tl.deleteRuns = tl.deleteRuns or {}
 
--- Forget what Throughline wrote on task page `page` once the page says
+--[==[ Forget what Throughline wrote on task page `page` once the page says
 -- something else: Ctrl+Z, a hand edit, a change from elsewhere. Returns true
--- when something was forgotten.
+-- when something was forgotten. ]==]
 function tl.checkPending(page)
   local st, due = tl.pending[page], tl.pendingDue[page]
   if st and clock() - st.at > 20 then st, tl.pending[page] = nil, nil end
@@ -1416,14 +1479,15 @@ local function pendingState(page, indexed)
   return p.state
 end
 
--- Make the dates and the progress of task `t` ones the rest can rely on: an ISO
+--[==[ Make the dates and the progress of task `t` ones the rest can rely on: an ISO
 -- date and a number from 0 to 100, or nil. The index has them in any type, as
 -- they were written. What was written in another way, [due: next week],
--- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key.
-tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf }
--- The index reads an unquoted date as YAML does, which turns a day that does not
+-- [due: 2026-12-25 14:00] or [progress: 60%], is in t.written under its key. ]==]
+tl.attrReaders = { due = tl.dateOf, scheduled = tl.dateOf, progress = tl.percentOf,
+  completed = tl.dateOf, cancelled = tl.dateOf, lastCompleted = tl.dateOf }
+--[==[ The index reads an unquoted date as YAML does, which turns a day that does not
 -- exist into another: [due: 2026-13-45] comes as 2027-02-14. `v` is the index's
--- value of `key`; returns what the task's `text` says where that differs.
+-- value of `key`; returns what the task's `text` says where that differs. ]==]
 function tl.writtenDate(text, key, v)
   if string.find(text, key .. ": " .. v, 1, true) then return v end -- most dates
   local found
@@ -1438,7 +1502,8 @@ end
 tl.plainDates = {}
 function tl.cleanAttrs(t)
   local written
-  if t.due == nil and t.scheduled == nil and t.progress == nil then -- most tasks
+  if t.due == nil and t.scheduled == nil and t.progress == nil
+    and t.completed == nil and t.cancelled == nil and t.lastCompleted == nil then -- most tasks
     t.written = nil
     return t
   end
@@ -1465,10 +1530,10 @@ end
 -- What to say of a value from t.written that could not be read.
 function tl.oddNote(key, text)
   return "[" .. key .. ": " .. text .. "] is not " ..
-    (key == "progress" and "a number from 0 to 100" or "a date such as " .. today())
+    (key == "repeat" and "an interval such as weekly, 3d or 2w" or key == "progress" and "a number from 0 to 100" or "a date such as " .. today())
 end
 
--- `list`, tasks from the index, made safe to use. An attribute in a task's
+--[==[ `list`, tasks from the index, made safe to use. An attribute in a task's
 -- text takes the place of the index's own field of that name: [name: 7] is
 -- the task's name, a number, and [tags: home] its tags, no longer a list.
 -- A task whose page or position cannot be told any more is left out. A link to
@@ -1477,63 +1542,306 @@ end
 -- index.tasks() also returns whatever else is tagged #task: pages,
 -- paragraphs, list items, headings, table rows. Those have no state and some
 -- no page, so every query on it asks for `_.tag == "task"`, the kind of object.
+--
+-- Most of this is asked of thousands of tasks at a time, and a call costs more than
+-- a comparison: so what a task lacks is not looked into, and the page of a link
+-- is worked out once. ]==]
+tl.linkPages = {}
 local function cleanTasks(list)
-  local out = {}
+  local out, linkPages = {}, tl.linkPages
   for _, t in ipairs(list) do
     if type(t.page) ~= "string" then t.page = string.match(tostring(t.ref), "^(.+)@%d+$") end
     if type(t.pos) ~= "number" then t.pos = t.range and t.range[1] end
     if t.page and t.pos then
       if type(t.state) ~= "string" then t.state = tostring(t.state or " ") end
       if type(t.name) ~= "string" then t.name = tostring(t.name or "") end
-      if t.links and type(t.links) ~= "table" then t.links = nil end
-      if t.tags and type(t.tags) ~= "table" then t.tags = { t.tags } end
-      for i, v in ipairs(t.links or {}) do
-        t.links[i] = tl.pageOf(type(v) == "string" and v or tl.textOf(v))
+      local links, tags = t.links, t.tags
+      if links and type(links) ~= "table" then links, t.links = nil, nil end
+      if tags and type(tags) ~= "table" then tags = { tags }; t.tags = tags end
+      if links then
+        for i, v in ipairs(links) do
+          local page = linkPages[v]
+          if not page then
+            page = tl.pageOf(type(v) == "string" and v or tl.textOf(v))
+            linkPages[v] = page
+          end
+          if page ~= v then links[i] = page end
+        end
       end
-      for i, v in ipairs(t.tags or {}) do
-        if type(v) ~= "string" then t.tags[i] = tl.textOf(v) end
+      if tags then
+        for i, v in ipairs(tags) do
+          if type(v) ~= "string" then tags[i] = tl.textOf(v) end
+        end
       end
-      table.insert(out, tl.cleanAttrs(t))
+      if t.due ~= nil or t.scheduled ~= nil or t.progress ~= nil or t.completed ~= nil
+        or t.cancelled ~= nil or t.lastCompleted ~= nil or t.written ~= nil then tl.cleanAttrs(t) end
+      out[#out + 1] = t
     end
   end
   return out
+end
+
+--[==[ -------------------------------------------------------------------------
+-- What the index has, kept between draws
+--
+-- Asking the index for all tasks takes about a quarter of a second in a space with
+-- 5000 of them, most of it to read them from the browser's database, which SilverBullet
+-- does again after every write. So the answer is kept, by page, and after a page was
+-- indexed only that page is read again. The same for the pages with a `partOf`, the
+-- items with a `time` and the headings with a `health`.
+--
+-- The tasks are shared by everything that asks: they are not to be changed. What is
+-- different for a while, the state Throughline just wrote, goes into a copy (tl.sources).
+--------------------------------------------------------------------------- ]==]
+
+-- `turn` goes up each time a page is indexed or deleted, here or in another tab of
+-- this browser; `changedAt` is the turn of each page's last time.
+tl.turn = 0
+tl.changedAt = {}
+tl.reading = {} -- kind -> what is being asked now
+tl.known = {} -- kind -> { turn =, at =, made =, pages = (page -> its objects), all =, names = }
+tl.knownFor = 900 -- seconds until all is asked again, in case an event was missed
+
+--[==[ `ask` is for SilverBullet, which draws a widget again when something changes that it
+-- asked the index for; nothing for partOf (see tl.partOf). `all` gets every object,
+-- `keep` tells whether one read on its own belongs to those. ]==]
+tl.kinds = {
+  task = {
+    tag = "task", clean = cleanTasks,
+    ask = function() return index.tasks() end,
+    all = function() return query[[from index.tasks() where _.tag == "task"]] end,
+    keep = function(o) return o.tag == "task" end,
+  },
+  partOf = {
+    tag = "page",
+    all = function() return query[[from index.pages() where _.partOf]] end,
+    keep = function(o) return o.partOf end,
+  },
+  time = {
+    tag = "item", clean = cleanTasks,
+    ask = function() return index.tag("item") end,
+    all = function() return query[[from index.tag "item" where _.time]] end,
+    keep = function(o) return o.time end,
+  },
+  health = {
+    tag = "header",
+    ask = function() return index.headers() end,
+    all = function() return query[[from h = index.headers() where h.health]] end,
+    keep = function(o) return o.health end,
+  },
+}
+
+-- Page `page` was indexed, or deleted when `gone`.
+function tl.pageChanged(page, gone)
+  tl.gonePages[page] = gone and true or nil
+  tl.turn = tl.turn + 1
+  tl.changedAt[page] = tl.turn
+end
+
+-- The pages changed after turn `turn`, as a list; nil when there are more than `most`.
+function tl.changedSince(turn, most)
+  local out = {}
+  if turn == tl.turn then return out end
+  for page, at in pairs(tl.changedAt) do
+    if at > turn then
+      out[#out + 1] = page
+      if #out > most then return nil end
+    end
+  end
+  return out
+end
+
+--[==[ The objects of `kind` on `page`, read from where SilverBullet keeps its index:
+-- { "ridx", page, tag, ref } for each object, and the object under { "idx", tag, ref,
+-- page }. That takes a millisecond or two, where a query goes through every object
+-- there is. How it is kept is SilverBullet's own business, so it is only relied on once
+-- tl.checkStored found the same there as the index says. ]==]
+function tl.stored(kind, page)
+  local keys, found = {}, {}
+  for _, e in ipairs(datastore["query"]({ prefix = { "ridx", page, kind.tag } })) do
+    keys[#keys + 1] = { "idx", kind.tag, e.key[4], page }
+  end
+  if #keys == 0 then return found end
+  local got = datastore.batchGet(keys)
+  for i = 1, #keys do
+    local o = got[i]
+    if o and kind.keep(o) then found[#found + 1] = o end
+  end
+  return kind.clean and kind.clean(found) or found
+end
+
+--[==[ Whether tl.stored can be relied on: asked of a page with several tasks, until it
+-- was found right once. Three times wrong, as when that page is indexed meanwhile, and
+-- it is not asked again. A `metatable` for tasks in the settings is only put on by the
+-- index. ]==]
+tl.storedOk, tl.storedTries = nil, 0
+function tl.checkStored(known)
+  if tl.storedOk or tl.storedTries >= 3 then return end
+  for page, list in pairs(known.pages) do
+    if #list > 1 then
+      tl.storedTries = tl.storedTries + 1
+      pcall(function()
+        for _, tag in ipairs({ "task", "page", "item", "header" }) do
+          if config.get({ "tags", tag, "metatable" }, nil) then
+            tl.storedTries = 3
+            return
+          end
+        end
+        local got, want = {}, {}
+        for _, t in ipairs(tl.stored(tl.kinds.task, page)) do got[#got + 1] = t.pos .. "\t" .. t.state .. "\t" .. t.name end
+        for _, t in ipairs(list) do want[#want + 1] = t.pos .. "\t" .. t.state .. "\t" .. t.name end
+        table.sort(got)
+        table.sort(want)
+        tl.storedOk = #got > 0 and table.concat(got, "\n") == table.concat(want, "\n")
+      end)
+      return
+    end
+  end
+end
+
+-- `list`, objects of `kind`, by page: page -> list, in the order they have there.
+function tl.byPage(kind, list)
+  local pages, mixed = {}, {}
+  for _, o in ipairs(list) do
+    local page = kind.tag == "page" and o.name or o.page
+    if page and not tl.gonePages[page] then
+      local on = pages[page]
+      if not on then
+        pages[page] = { o }
+      else
+        if o.pos and on[#on].pos and o.pos < on[#on].pos then mixed[page] = on end
+        on[#on + 1] = o
+      end
+    end
+  end
+  for _, on in pairs(mixed) do table.sort(on, function(a, b) return (a.pos or 0) < (b.pos or 0) end) end
+  return pages
+end
+
+-- Everything of kind `name`, up to date: see tl.known.
+function tl.indexed(name)
+  local kind, known, now = tl.kinds[name], tl.known[name], tl.turn
+  if kind.ask then kind.ask() end
+  local changed
+  if known and clock() - known.at < tl.knownFor then
+    if known.turn == now then return known end
+    changed = tl.changedSince(known.turn, 50)
+  end
+  if changed and not tl.storedOk and #changed > 0 then
+    -- one query for all of them
+    if name == "task" then
+      local set, got = {}, nil
+      for _, page in ipairs(changed) do set[page] = true end
+      got = tl.byPage(kind, cleanTasks(query[[from index.tasks() where _.tag == "task" and set[_.page] == true]]))
+      for i, page in ipairs(changed) do changed[i] = { page = page, list = got[page] } end
+    else
+      changed = nil
+    end
+  elseif changed then
+    for i, page in ipairs(changed) do
+      local list = not tl.gonePages[page] and tl.byPage(kind, tl.stored(kind, page))[page] or nil
+      changed[i] = { page = page, list = list }
+    end
+  end
+  if changed then
+    known = tl.known[name]
+    -- while this read, another call can have read what came after
+    if known and known.turn > now then return known end
+  end
+  if changed and known then
+    for _, c in ipairs(changed) do known.pages[c.page] = c.list end
+    known.turn, known.all, known.names = now, nil, nil
+    return known
+  end
+  -- As a page opens a dozen things ask at once, before the first has its answer: they
+  -- wait for that one. Not for long, should it fail.
+  local reading = tl.reading[name]
+  if reading then
+    for _ = 1, 500 do
+      pause(10)
+      if tl.reading[name] ~= reading then return tl.indexed(name) end
+    end
+  end
+  reading = {}
+  tl.reading[name] = reading
+  local ok, pages = pcall(function()
+    local list = kind.all()
+    return tl.byPage(kind, kind.clean and kind.clean(list) or list)
+  end)
+  if tl.reading[name] == reading then tl.reading[name] = nil end
+  if not ok then error(pages) end
+  known = tl.known[name]
+  if known and known.turn > now then return known end
+  tl.made = (tl.made or 0) + 1
+  known = { turn = now, at = clock(), made = tl.made, pages = pages }
+  tl.known[name] = known
+  if name == "task" then tl.checkStored(known) end
+  return known
+end
+
+-- The pages in `known`, from tl.indexed, in the order of their names.
+function tl.pageNames(known)
+  if known.names then return known.names end
+  local turn, names = known.turn, {}
+  for page in pairs(known.pages) do names[#names + 1] = page end
+  table.sort(names)
+  if known.turn == turn then known.names = names end
+  return names
+end
+
+-- Every object of kind `name`, by page and place.
+function tl.allOf(name)
+  local known = tl.indexed(name)
+  if known.all then return known.all end
+  local turn, all = known.turn, {}
+  for _, page in ipairs(tl.pageNames(known)) do
+    for _, o in ipairs(known.pages[page] or {}) do all[#all + 1] = o end
+  end
+  if known.turn == turn then known.all = all end
+  return all
+end
+
+-- The task a task page is for, of `list`, those on it by place: the first that is no
+-- subtask. With the state Throughline just wrote, then it is a copy.
+function tl.ownTask(list)
+  for _, t in ipairs(list) do
+    if not t.parent then
+      if not tl.pending[t.page] then return t end
+      local state = pendingState(t.page, t.state)
+      if state == t.state then return t end
+      local copy = {}
+      for k, v in pairs(t) do copy[k] = v end
+      -- the index's `done` for the [x] that is no longer there
+      if t.done == true and tl.isClosedState(t.state) then copy.done = false end
+      copy.state = state
+      return copy
+    end
+  end
+end
+
+-- Forget what Throughline wrote where the pages say something else by now.
+function tl.checkAllPending()
+  for page in pairs(tl.pending) do tl.checkPending(page) end
+  for page in pairs(tl.pendingDue) do tl.checkPending(page) end
 end
 
 -- The source task of every task page, optionally only those linking to
--- `project`, with states just written by Throughline already applied. Inside
--- query[[...]] a bare name resolves to the object's own field first, so
--- filtering by folder and project happens in Lua instead.
--- `all` is every task, from cleanTasks, when the caller has it already.
-function tl.sources(project, all)
-  for _, written in ipairs({ tl.pending, tl.pendingDue }) do
-    for page in pairs(written) do tl.checkPending(page) end
-  end
-  local folder = tl.taskFolder()
-  local first = {}
-  -- task pages being deleted (see tl.deleteTaskPage); usually none
-  local gone = next(tl.deleting) and tl.deleting or {}
-  for _, t in ipairs(all or cleanTasks(query[[from index.tasks() where _.tag == "task" and not _.parent]])) do
-    if startsWith(t.page, folder) and not t.parent and not gone[t.page] then
-      local seen = first[t.page]
-      if not seen or t.pos < seen.pos then first[t.page] = t end
-    end
-  end
-  local out = {}
-  for _, t in pairs(first) do
-    if not project or contains(t.links, project) then
-      local state = pendingState(t.page, t.state)
-      -- the index's `done` for the [x] that is no longer there
-      if state ~= t.state and t.done == true and tl.isClosedState(t.state) then t.done = false end
-      t.state = state
-      table.insert(out, t)
+-- `project`, with states just written by Throughline already applied.
+function tl.sources(project)
+  tl.checkAllPending()
+  local folder, known, out = tl.taskFolder(), tl.indexed("task"), {}
+  for _, page in ipairs(tl.pageNames(known)) do
+    if string.sub(page, 1, #folder) == folder and not tl.deleting[page] then
+      local t = tl.ownTask(known.pages[page] or {})
+      if t and (not project or contains(t.links, project)) then out[#out + 1] = t end
     end
   end
   return out
 end
 
--- outdent for the lines of a task that gets a page. A line of dashes for a table
+--[==[ outdent for the lines of a task that gets a page. A line of dashes for a table
 -- that is only text, as it is indented, stays that way: at the margin it would end
--- the task.
+-- the task. ]==]
 function tl.outdentLine(line, cols)
   local out = outdent(line, cols)
   return string.find(out, "^|%s*:?%-") and line or out
@@ -1568,13 +1876,13 @@ function tl.fenceIn(rest)
   return string.match(rest, "^(```+)[^`]*$") or string.match(rest, "^(~~~+)")
 end
 
--- Reads Markdown line by line, by Markdown's own rules. `items` are the list items
+--[==[ Reads Markdown line by line, by Markdown's own rules. `items` are the list items
 -- the last line is in: { col = from which column text is theirs, numbered }.
 -- read(line, ls, i) says what `line` is: "blank"; "on" when it goes on the block
 -- above it, at any indentation; "code"; or "block" when it starts one. After "on"
 -- and "block" also in how many items it is, and after "block" the line without its
 -- indentation. With `ls`, the lines `line` is the `i`th of, it knows tables and
--- comments too.
+-- comments too. ]==]
 function tl.lineReader()
   local r = { items = {}, para = false } -- para: the line above is text that the next may go on
   local items, fence, html, pipe, blank = r.items, nil, nil, false, false
@@ -1706,11 +2014,11 @@ function tl.readLines(ls, upto)
   return kinds, depths
 end
 
--- The last line of the task that starts at line `at` of `ls`, for giving it a page:
+--[==[ The last line of the task that starts at line `at` of `ls`, for giving it a page:
 -- with everything indented deeper, also after blank lines, and the lines at any
 -- indentation that its text or that of an item in it goes on over (`kinds`, from
 -- tl.readLines). itemEnd, for lists of projections, does not have those after a
--- nested item.
+-- nested item. ]==]
 function tl.taskItemEnd(ls, at, kinds)
   local indent, last = indentOf(ls[at]), at
   for i = at + 1, #ls do
@@ -1722,11 +2030,11 @@ function tl.taskItemEnd(ls, at, kinds)
   return last
 end
 
--- The last line of the text of the task on line `at` of `ls`: its first paragraph,
+--[==[ The last line of the text of the task on line `at` of `ls`: its first paragraph,
 -- with the indented lines a wrapped one goes on over. A link or an attribute added
 -- to the task goes at the end of that line, not in the middle of a sentence. A line
 -- that is not indented deeper than the task may well be a note, so it is left out.
--- In a > quote the lines are read without their ">". `kinds` are tl.readLines of `ls`.
+-- In a > quote the lines are read without their ">". `kinds` are tl.readLines of `ls`. ]==]
 function tl.textEnd(ls, at, kinds)
   if string.find(ls[at], "^[ \t]*>") then
     local function inside(l)
@@ -1790,10 +2098,10 @@ function tl.startsTable(line, below)
   return cells(line) == cells(below)
 end
 
--- Where the task page's task line is in `text`: its first character (the
+--[==[ Where the task page's task line is in `text`: its first character (the
 -- list marker) and last, or nil when the page has no top-level task. Tasks
 -- in frontmatter, in code, in HTML and under a list item do not count, as
--- they do not for the index. A CRLF line end is not part of the line.
+-- they do not for the index. A CRLF line end is not part of the line. ]==]
 local function taskLineIn(text)
   local pos, reader = 1, tl.lineReader()
   local _, fm = string.find(text, "^%-%-%-\r?\n.-\n%-%-%-[ \t]*\r?\n")
@@ -1815,9 +2123,9 @@ local function taskLineIn(text)
   return nil
 end
 
--- The last character of the task that starts at `s` and whose first line ends
+--[==[ The last character of the task that starts at `s` and whose first line ends
 -- at `e`: a task runs over the lines after it until a blank line or another
--- block, and attributes there are the task's as well.
+-- block, and attributes there are the task's as well. ]==]
 local function taskEndIn(text, s, e)
   local numbered
   while true do
@@ -1873,9 +2181,9 @@ function tl.numberedAt(pg, i)
   return pg.numbered[i]
 end
 
--- The words (tl.wordsOf) of the task on line `i` of `pg`: on that line and those its
+--[==[ The words (tl.wordsOf) of the task on line `i` of `pg`: on that line and those its
 -- text goes on over (as taskEndIn), no further than its item goes, so all of it is on
--- the page the task gets.
+-- the page the task gets. ]==]
 function tl.ownWords(pg, i)
   if pg.own[i] then return pg.own[i] end
   local ls, last = pg.ls, i
@@ -1904,9 +2212,9 @@ function tl.projectOfTask(pg)
   return s and projectIn(tl.ownWords(pg, tl.lineAt(pg.text, s))) or nil
 end
 
--- The project of task page `pg`, for a task at `at` (0-based) on it that is to get a
+--[==[ The project of task page `pg`, for a task at `at` (0-based) on it that is to get a
 -- page: that of the page's task, else one in the notes. No notes are the other tasks
--- on the page, each with all that is under it.
+-- on the page, each with all that is under it. ]==]
 function tl.projectOfPage(pg, at)
   local own = tl.projectOfTask(pg)
   if own then return own end
@@ -1923,9 +2231,9 @@ function tl.projectOfPage(pg, at)
   return projectIn(table.concat(notes, "\n"))
 end
 
--- Whether what follows line `last` of `pg` would become text of list item `line`, put
+--[==[ Whether what follows line `last` of `pg` would become text of list item `line`, put
 -- in place of the lines `at` to `last`: a table at the margin, or text after a
--- heading or code that ended the task's text. It takes a blank line between them.
+-- heading or code that ended the task's text. It takes a blank line between them. ]==]
 function tl.needsBlank(pg, at, last, line)
   local below = pg.ls[last + 1]
   if not below or pg.kinds[last + 1] == "blank" then return false end
@@ -1943,10 +2251,10 @@ local function unquote(v)
   return string.match(v, "^\"(.*)\"$") or string.match(v, "^'(.*)'$") or v
 end
 
--- The page a link-valued attribute points to. In the page text it is
+--[==[ The page a link-valued attribute points to. In the page text it is
 -- "[[Tasks/x|alias]]"; the index hands it back in its own wrapping, so take
 -- a page field from a table, else the first link in the text, else the text
--- without brackets, braces, quotes and the alias.
+-- without brackets, braces, quotes and the alias. ]==]
 local function linkTarget(v)
   if v == nil then return nil end
   if type(v) == "table" then v = v.page or v.toPage or v.ref or v.name or v[1] end
@@ -1959,10 +2267,10 @@ local function linkTarget(v)
   return v ~= "" and v or nil
 end
 
--- The attributes of a task page's task, read from the page text, so they are
+--[==[ The attributes of a task page's task, read from the page text, so they are
 -- current even before the index catches up:
 -- { due = "2026-11-01", blockedBy = "Tasks/x" }. A link value gives the page.
--- Of an attribute written twice the last one counts, as for the index.
+-- Of an attribute written twice the last one counts, as for the index. ]==]
 function tl.taskAttrs(page)
   local text = tl.read(page) or ""
   local s, e = taskLineIn(text)
@@ -1995,24 +2303,269 @@ local function noteDue(page, value)
   if tl.dueMap then tl.dueMap[page] = due end
 end
 
--- Set the state of a task page's task: the first task line on the page.
+-- The chip of a task that repeats: "Weekly", or what is written when that is no
+-- interval. Nil for any other task.
+function tl.repeatChip(t)
+  local v = t["repeat"]
+  if v == nil or v == "" then return nil end
+  local iv = tl.intervalOf(v)
+  if not iv then return tl.oddChip("tl-repeat", "repeat", tl.textOf(v)) end
+  return { cssClass = "tl-chip tl-repeat", title = "Repeats: finishing it opens it again for the next date", text = tl.intervalLabel(iv) }
+end
+
+-- The day a task (from cleanAttrs) was finished or cancelled, or nil: a `done:` date
+-- written by hand counts when Throughline wrote none.
+function tl.closedOn(t)
+  if tl.taskCategory(t) == "cancelled" then return t.cancelled end
+  return t.completed or tl.dateOf(t.done)
+end
+
+-- The last character of the task that starts at character `s` of `text`: of its text
+-- and of the lines after it that can hold its attributes.
+function tl.taskSpanEnd(text, s)
+  local e = (string.find(text, "\n", s, true) or (#text + 1)) - 1
+  if string.sub(text, e, e) == "\r" then e = e - 1 end
+  return math.max(tl.textEndAt(text, s), taskEndIn(text, s, e))
+end
+
+-- What is written for attribute `key` of that task, the last one if there are several;
+-- false without one.
+function tl.attrAt(text, s, key)
+  local value = false
+  for _, a in ipairs(attrsIn(string.sub(text, s, tl.taskSpanEnd(text, s)))) do
+    if a.key == key then value = a.value end
+  end
+  return value
+end
+
+--[==[ `text` with attribute `key` of that task set to `value`, in its place or at the end
+-- of the task's text, or taken out when `value` is false. Only the one space that
+-- Throughline puts before an attribute goes with it. ]==]
+function tl.putAttr(text, s, key, value)
+  local e = tl.taskSpanEnd(text, s)
+  local new, found = string.sub(text, s, e), {}
+  for _, a in ipairs(attrsIn(new)) do
+    if a.key == key then table.insert(found, a) end
+  end
+  local last = found[#found]
+  if value then
+    local piece = "[" .. key .. ": " .. value .. "]"
+    if last then
+      new = string.sub(new, 1, last.from - 1) .. piece .. string.sub(new, last.to + 1)
+      table.remove(found)
+    else
+      local at = tl.textEndAt(text, s) - s + 1
+      new = string.sub(new, 1, at) .. " " .. piece .. string.sub(new, at + 1)
+    end
+  end
+  for i = #found, 1, -1 do
+    local a = found[i]
+    local before = string.match(string.sub(new, 1, a.from - 1), "[^\n]*$")
+    if string.find(before, "%S") and string.sub(before, -1) == " " then
+      new = string.sub(new, 1, a.from - 2) .. string.sub(new, a.to + 1)
+    else
+      new = cutOut(new, a.from, a.to)
+    end
+  end
+  return string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1)
+end
+
+-- Whether an attribute's written value `v` is a date and nothing else, as Throughline
+-- writes `completed` and `cancelled`.
+function tl.isDay(v) return v ~= false and v ~= nil and string.match(v, "^%d%d%d%d%-%d%d%-%d%d$") ~= nil end
+
+--[==[ How often a task repeats, from its [repeat: ...]: daily, weekly, monthly or yearly,
+-- or a number of days, weeks, months or years, as 3d, 2w, 6m, 1y. Returns { n =, unit = },
+-- or nil when `v` is no interval. ]==]
+tl.intervalWords = { daily = "1d", weekly = "1w", monthly = "1m", yearly = "1y" }
+function tl.intervalOf(v)
+  local s = string.lower(trim(tl.textOf(v) or ""))
+  local n, unit = string.match(tl.intervalWords[s] or s, "^(%d+)%s*([dwmy])$")
+  n = tonumber(n)
+  return n and n >= 1 and n <= 999 and { n = n, unit = unit } or nil
+end
+
+-- "Weekly", "Every 2 weeks"
+function tl.intervalLabel(iv)
+  local words = { d = { "Daily", "days" }, w = { "Weekly", "weeks" }, m = { "Monthly", "months" }, y = { "Yearly", "years" } }
+  local w = words[iv.unit]
+  return iv.n == 1 and w[1] or "Every " .. iv.n .. " " .. w[2]
+end
+
+--[==[ The first date after both `base` and `now` that is a whole number of intervals `iv`
+-- after `base`, on `day` of the month when that is given. In a month without that day it is
+-- the month's last one. ]==]
+function tl.nextDate(base, iv, now, day)
+  local from, today = dayNumber(base), dayNumber(now)
+  if iv.unit == "d" or iv.unit == "w" then
+    local step = iv.unit == "w" and iv.n * 7 or iv.n
+    return isoOf(from + step * math.max(1, math.floor((today - from) / step) + 1))
+  end
+  local function month(iso) return tonumber(string.sub(iso, 1, 4)) * 12 + tonumber(string.sub(iso, 6, 7)) - 1 end
+  local function first(m) return dayNumber(string.format("%04d-%02d-01", math.floor(m / 12), m % 12 + 1)) end
+  local step = iv.unit == "y" and iv.n * 12 or iv.n
+  day = day or tonumber(string.sub(base, 9, 10))
+  local at = month(base) + step * math.max(1, math.floor((month(now) - month(base)) / step))
+  while true do
+    local n = math.min(first(at) + day - 1, first(at + 1) - 1)
+    if n > today then return isoOf(n) end
+    at = at + step
+  end
+end
+
+--[==[ Finishing a task that repeats opens it again for the next time, all in one edit: the
+-- first planned state, `due` and `scheduled` moved on by the same number of days, to
+-- after today (with neither, `due` is added), [lastCompleted: <today>], no progress,
+-- and the finished subtasks under it open again. The dates keep what is written with
+-- them, such as a time, and one that cannot be read stays as it is. When the next month
+-- has no such day, [repeatDay: <day>] keeps it for the one after. Returns the edit, as tl.stateEdit, with `repeated`, the
+-- `state` it has now, `next` (the message's date) and its `due` as written, before
+-- (`dueWas`) and after; or nil when the task does not repeat. ]==]
+function tl.repeatEdit(text, s, iv)
+  local state = " "
+  for _, st in ipairs(tl.states()) do
+    if tl.categoryOf(st.state) == "planned" then state = st.state; break end
+  end
+  local new = text
+  local function open(at)
+    local from = string.find(new, "[", at, true)
+    local to = string.find(new, "]", from, true)
+    new = string.sub(new, 1, from) .. state .. string.sub(new, to)
+    for _, key in ipairs({ "completed", "cancelled" }) do
+      if tl.isDay(tl.attrAt(new, at, key)) then new = tl.putAttr(new, at, key, false) end
+    end
+  end
+  -- from the last subtask up, so that those above stay where they are
+  local pg, line = tl.readPage(text), tl.lineAt(text, s)
+  local stop = tl.taskItemEnd(pg.ls, line, pg.kinds)
+  for i = stop, line + 1, -1 do
+    local l = pg.ls[i]
+    if pg.kinds[i] == "block" and taskMark(l, "[ \t]*") and tl.categoryOf(stateIn(l)) == "done" then
+      open(pg.starts[i] + #string.match(l, "^[ \t]*"))
+    end
+  end
+  open(s)
+  local now, dates, base = today(), {}, nil
+  for _, key in ipairs({ "due", "scheduled" }) do
+    local raw = tl.attrAt(text, s, key)
+    local day = raw and tl.dateOf(string.gsub(raw, "[%[%]\"']", ""))
+    if day then dates[key] = { raw = raw, day = day }; base = base or day end
+  end
+  -- the 31st, when the last time was the last day of a shorter month
+  local from = base or now
+  local day, kept = tonumber(string.sub(from, 9, 10)), tonumber(unquote(tl.attrAt(text, s, "repeatDay") or ""))
+  local monthly = iv.unit == "m" or iv.unit == "y"
+  if monthly and kept and kept > day and kept <= 31 and string.sub(addDays(from, 1), 9, 10) == "01" then day = kept end
+  local moved = tl.nextDate(from, iv, now, day)
+  local by = dayNumber(moved) - dayNumber(from)
+  local due = tl.attrAt(text, s, "due")
+  local edit = { repeated = true, state = state, dueWas = due, due = due }
+  for _, key in ipairs({ "due", "scheduled" }) do
+    local d = dates[key]
+    local value = d and string.gsub(d.raw, "%d%d%d%d%-%d%d?%-%d%d?", addDays(d.day, by), 1)
+      -- nothing else is written there; what cannot be read stays
+      or not base and key == "due" and unquote(due or "") == "" and unquote(tl.attrAt(text, s, "scheduled") or "") == "" and moved
+    if value then
+      new = tl.putAttr(new, s, key, value)
+      if key == "due" then edit.due = value end
+      edit.next = edit.next or "Next " .. key .. " " .. shortDate(d and addDays(d.day, by) or moved)
+    end
+  end
+  if monthly and edit.next and tonumber(string.sub(moved, 9, 10)) < day then
+    new = tl.putAttr(new, s, "repeatDay", tostring(day))
+  elseif kept then
+    new = tl.putAttr(new, s, "repeatDay", false)
+  end
+  new = tl.putAttr(new, s, "lastCompleted", now)
+  if tonumber(unquote(tl.attrAt(new, s, "progress") or "")) then new = tl.putAttr(new, s, "progress", false) end
+  local e = pg.starts[stop + 1] - 2
+  if string.sub(text, e, e) == "\r" then e = e - 1 end
+  e = math.max(e, tl.taskSpanEnd(text, s))
+  edit.was, edit.now = string.sub(text, s, e), string.sub(new, s, #new - (#text - e))
+  return edit
+end
+
+--[==[ What giving the task that starts at character `s` of `text` the state `state` writes
+-- besides that state: [completed: <today>] when it is finished, [cancelled: <today>]
+-- when it is cancelled, neither when it is open again. Between two states of one
+-- category the date stays, and a `done:` date written by hand is one already.
+-- `dates`, { completed =, cancelled = } as written or false, says what to write
+-- instead. Returns { was =, now =, the task's text before and after, dates = what it
+-- had }, or nil when the task stays open or stays closed in the same way. An open task
+-- that repeats and is finished gets tl.repeatEdit instead; when its interval cannot be
+-- read it is closed, and that is in the edit's `unread`. ]==]
+function tl.stateEdit(text, s, state, dates)
+  local open = string.find(text, "[", s, true)
+  local old = stateIn(string.sub(text, open))
+  local function kind(st) return tl.isClosedState(st) and tl.categoryOf(st) or "open" end
+  local to = kind(state)
+  if not dates and kind(old) == to then return nil end
+  local unread
+  if not dates and to == "done" and kind(old) == "open" then
+    local raw = tl.attrAt(text, s, "repeat")
+    local every = raw and unquote(raw)
+    local iv = every and tl.intervalOf(every)
+    if iv then return tl.repeatEdit(text, s, iv) end
+    unread = every ~= "" and every or nil
+  end
+  local had = { completed = tl.attrAt(text, s, "completed"), cancelled = tl.attrAt(text, s, "cancelled") }
+  if not dates then
+    -- what is written there and is no bare date, such as a reason, is not Throughline's
+    dates = {}
+    for key, v in pairs(had) do dates[key] = v and v ~= "" and not tl.isDay(v) and v or false end
+    if to == "cancelled" then
+      dates.cancelled = dates.cancelled or today()
+    elseif to == "done" and not tl.dateOf(unquote(tl.attrAt(text, s, "done") or "")) then
+      dates.completed = dates.completed or today()
+    end
+  end
+  local new = string.sub(text, 1, open) .. state .. string.sub(text, open + #old + 1)
+  for _, key in ipairs({ "completed", "cancelled" }) do
+    if dates[key] ~= had[key] then new = tl.putAttr(new, s, key, dates[key]) end
+  end
+  local e = tl.taskSpanEnd(text, s)
+  return { was = string.sub(text, s, e), now = string.sub(new, s, #new - (#text - e)), dates = had, unread = unread }
+end
+
+-- `text` with edit `undo` (from tl.stateEdit) of the task at character `s` taken back,
+-- or nil when that task no longer is what the edit wrote.
+function tl.takeBack(text, s, undo)
+  local e = s + #undo.now
+  if string.sub(text, s, e - 1) ~= undo.now or not (e > #text or string.find(text, "^\r?\n", e)) then return nil end
+  return string.sub(text, 1, s - 1) .. undo.was .. string.sub(text, e)
+end
+
+--[==[ Set the state of a task page's task: the first task line on the page.
 -- Returns the state it had, or nil and why nothing was written. With
 -- `expect`, it writes only while the task is still in that state (an Undo).
-function tl.setTaskPageState(page, state, expect)
+-- When it wrote more than the state (tl.stateEdit) that edit is the second result;
+-- an Undo gives it as `undo`, to get the task's text back as it was, or when that was
+-- edited since, its state and dates. A task that repeats is then left as it is. ]==]
+function tl.setTaskPageState(page, state, expect, undo)
   local old, why = attempt(page, function()
     local text = tl.read(page)
     local s, e = taskLineIn(text)
     if not s then return nil, "No task found on " .. page end
     local cur = stateIn(string.sub(text, s, e))
     if expect and cur ~= expect then return nil, page .. " has changed since. Nothing was changed." end
-    if cur ~= state then writeState(page, s - 1, cur, state, text) end
-    return cur
+    local back = undo and tl.takeBack(text, s, undo)
+    if back then
+      tl.write(page, back)
+      return cur
+    end
+    if undo and undo.repeated then return nil, page .. " has changed since. Nothing was changed." end
+    return cur, cur ~= state and writeState(page, s - 1, cur, state, text, undo and undo.dates) or nil
   end)
-  if old then tl.noteState(page, state) end
+  if old then
+    local rep = why and why.repeated and why
+    tl.noteState(page, rep and rep.state or state)
+    if rep then noteDue(page, unquote(rep.due or "")) end
+    if undo and undo.repeated then noteDue(page, unquote(undo.dueWas or "")) end
+  end
   return old, why
 end
 
--- Set attribute `key` on a task page's task to `value`, writing
+--[==[ Set attribute `key` on a task page's task to `value`, writing
 -- `[key: value]` at the end of the task's text, or replacing the one there.
 -- An empty or nil value removes the attribute. Returns the value it had
 -- (as written, a link whole: "[[Tasks/b|B]]"; false when it had none) and
@@ -2020,12 +2573,13 @@ end
 -- and why nothing was written. With `expect` (a value, or false for none), it
 -- writes only while the attribute still has that value (an Undo).
 -- Written twice, the last one counts for the index: that one is replaced and
--- the others go.
+-- the others go. `also`, { key, value }, is written with it when the task has no date;
+-- then it is in the second result as well.
 --
 -- Not object.update: it writes a date as [due: "2026-12-31"], a link as an
 -- escaped string that is no longer a link, and collapses double spaces in
--- the rest of the task's text.
-function tl.setTaskAttr(page, key, value, expect)
+-- the rest of the task's text. ]==]
+function tl.setTaskAttr(page, key, value, expect, also)
   local old, why = attempt(page, function()
     local text = tl.read(page)
     local s, first = taskLineIn(text)
@@ -2052,24 +2606,31 @@ function tl.setTaskAttr(page, key, value, expect)
       new = string.sub(new, 1, line) .. " " .. piece .. string.sub(new, line + 1)
     end
     for i = #found - 1, 1, -1 do new = cutOut(new, found[i].from, found[i].to) end
-    tl.write(page, string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1))
-    return cur, { was = was, now = new }
+    local all = string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1)
+    if also and (tl.attrAt(all, s, "due") or tl.attrAt(all, s, "scheduled")) then also = nil end
+    if also then
+      all = tl.putAttr(all, s, also[1], also[2])
+      new = string.sub(all, s, #all - (#text - e))
+    end
+    tl.write(page, all)
+    return cur, { was = was, now = new, also = also }
   end)
   if old ~= nil and key == "due" then noteDue(page, value) end
+  if old ~= nil and why and why.also and why.also[1] == "due" then noteDue(page, why.also[2]) end
   return old, why
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Task details
 --
 -- Progress, blocked by, and the form that edits a task page's dates,
 -- blocker and progress. The projection panel and the expanded board card
 -- both use the form.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
--- A task's progress in percent: its `[progress: n]` attribute if it has one,
+--[==[ A task's progress in percent: its `[progress: n]` attribute if it has one,
 -- else the share of its subtasks (subtasksByPage) that are done, by their state
--- or a `done:` attribute, cancelled ones left out, else nil.
+-- or a `done:` attribute, cancelled ones left out, else nil. ]==]
 local function taskProgress(progressAttr, subs)
   local n = tl.percentOf(progressAttr)
   if n then return n end
@@ -2085,9 +2646,9 @@ local function taskProgress(progressAttr, subs)
   return math.floor(done * 100 / total + 0.5)
 end
 
--- A chip { text =, cssClass =, title = } as an element. The form is
+--[==[ A chip { text =, cssClass =, title = } as an element. The form is
 -- SilverBullet's for the chips of a list row, so Focus hands its chips over
--- as they are and the board draws the same ones with this.
+-- as they are and the board draws the same ones with this. ]==]
 local function chipElement(c)
   return dom.span { class = c.cssClass, title = c.title, dom.span { dom.text(c.text) } }
 end
@@ -2103,9 +2664,9 @@ local function progressChip(pct)
   }
 end
 
--- The "blocked by <task>" chip for a task whose `blockedBy` names another
+--[==[ The "blocked by <task>" chip for a task whose `blockedBy` names another
 -- task page; struck through once that task is finished. The stylesheet draws
--- its icon.
+-- its icon. ]==]
 local function blockedChip(blocker)
   blocker = linkTarget(blocker)
   if not blocker then return nil end
@@ -2117,29 +2678,37 @@ local function blockedChip(blocker)
   }
 end
 
--- The form for a task page's dates and progress, used in the projection
+--[==[ The form for a task page's dates and progress, used in the projection
 -- popover and in an expanded board card. Every field writes as soon as it
 -- changes. `attrs` holds the current attribute values (tl.taskAttrs);
 -- `subs` the task's subtasks, for progress without a value of its own;
 -- `onChange(key, value)` runs after each write.
 -- The open tasks other than page `except`, by title, for a "Blocked by" picker:
--- the panel's Choose… and /blocked use the same list.
+-- the panel's Choose… and /blocked use the same list. ]==]
 local function openTaskRows(except)
-  local rows = {}
+  local rows, projects = {}, {}
+  for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
   for _, t in ipairs(tl.sources(nil)) do
     if t.page ~= except and not isClosed(t) then
-      table.insert(rows, { name = tl.titleText(t.name, t.page), description = t.page, page = t.page })
+      local project
+      for _, l in ipairs(t.links or {}) do
+        if projects[l] then project = l; break end
+      end
+      table.insert(rows, {
+        name = tl.titleText(t.name, t.page), description = t.page, page = t.page,
+        icon = tl.stateIcon(t.state), project = project,
+      })
     end
   end
   table.sort(rows, function(a, b) return a.name < b.name end)
   return rows
 end
 
--- One button per configured state, the current one marked. Used by the task
+--[==[ One button per configured state, the current one marked. Used by the task
 -- panel and by an open board card, where it is the way to change a state
 -- without dragging (touch screens, keyboards). `onPick(state, button)` does
 -- the writing and returns true when it worked; only then is the button
--- marked.
+-- marked. ]==]
 local function stateButtons(current, onPick)
   local buttons = {}
   for _, st in ipairs(tl.states()) do
@@ -2172,23 +2741,26 @@ end
 
 -- What a notification says after an attribute change from the form, on
 -- the task titled `title`.
-local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocker" }
+local attrNames = { due = "Due date", scheduled = "Scheduled date", progress = "Progress", blockedBy = "Blocker", ["repeat"] = "Repeat" }
 local function attrMessage(title, key, value)
   local name = (attrNames[key] or key) .. " of " .. named(title)
   if value == nil or value == "" then
     if key == "blockedBy" then return named(title) .. " no longer blocked" end
+    if key == "repeat" then return named(title) .. " no longer repeats" end
     return name .. " cleared"
   end
   if key == "due" or key == "scheduled" then return name .. " set to " .. shortDate(value) end
   if key == "progress" then return name .. " set to " .. value .. "%" end
   if key == "blockedBy" then return named(title) .. " blocked by " .. named(tl.titleOf(linkTarget(value))) end
+  local iv = key == "repeat" and tl.intervalOf(value)
+  if iv then return named(title) .. " repeats " .. string.lower(tl.intervalLabel(iv)) end
   return name .. " set to " .. value
 end
 
--- Undo an attribute change: put the task's text back as it was while it is
+--[==[ Undo an attribute change: put the task's text back as it was while it is
 -- still what the change wrote (`edit`, from tl.setTaskAttr). Edited since,
 -- write only `old` back (false: take it out), while the attribute still has
--- `now`, the value the change wrote (false: none).
+-- `now`, the value the change wrote (false: none). ]==]
 function tl.undoAttr(page, key, old, now, edit)
   local back, why
   if edit then
@@ -2203,7 +2775,11 @@ function tl.undoAttr(page, key, old, now, edit)
     end)
     if back and key == "due" then noteDue(page, old and unquote(old) or nil) end
   end
-  if back == false or not edit then back, why = tl.setTaskAttr(page, key, old or nil, now) end
+  if back and edit.also then noteDue(page, nil) end
+  if back == false or not edit then
+    back, why = tl.setTaskAttr(page, key, old or nil, now)
+    if back ~= nil and edit and edit.also then tl.setTaskAttr(page, edit.also[1], nil, edit.also[2]) end
+  end
   if back == nil then return tl.failed(nil, "Could not undo: " .. why) end
   -- an open panel on this task would show the undone value
   if tl.popoverPage == page then tl.closePopover() end
@@ -2213,11 +2789,12 @@ function tl.undoAttr(page, key, old, now, edit)
 end
 
 local function attrForm(page, attrs, subs, onChange)
-  -- Write one attribute from control `el`. When the write fails, `revert`
+  --[==[ Write one attribute from control `el`. When the write fails, `revert`
   -- puts the field back and the control says why; when it works on another
-  -- page than the open one, a notification offers to undo it.
-  local function write(key, value, el, revert)
-    local old, why = tl.setTaskAttr(page, key, value)
+  -- page than the open one, a notification offers to undo it. ]==]
+  local fills = {} -- the date fields' fill, by key
+  local function write(key, value, el, revert, also)
+    local old, why = tl.setTaskAttr(page, key, value, nil, also)
     if old == nil then
       if revert then revert() end
       tl.failed(el, why)
@@ -2226,6 +2803,10 @@ local function attrForm(page, attrs, subs, onChange)
     tl.clearFailed(el)
     local now = (value ~= nil and value ~= "") and value or false
     attrs[key] = now and (key == "blockedBy" and linkTarget(now) or now) or nil
+    if why and why.also then
+      attrs[why.also[1]] = why.also[2]
+      fills[why.also[1]](why.also[2])
+    end
     if onChange then onChange(key, value) end
     if old ~= now and page ~= editor.getCurrentPage() then
       changed(attrMessage(tl.titleOf(page), key, value), function() return tl.undoAttr(page, key, old, now, why) end)
@@ -2243,12 +2824,13 @@ local function attrForm(page, attrs, subs, onChange)
     -- is no date, "next week", which stays until a date is chosen.
     local filled
     local function fill(v) input.value = tl.dateOf(v) or ""; filled = input.value end
+    fills[key] = fill
     local function revert() fill(attrs[key]) end
-    -- Write the field's date. A date being typed changes with every key
+    --[==[ Write the field's date. A date being typed changes with every key
     -- (2026-12-02, 2026-12-24, ...) and nothing tells which one is the last, so
     -- typing is written on leaving the field or on Enter; half a date is
     -- dropped then. Until then tl.typingDate is the field, and its board is not
-    -- drawn again (tl.board).
+    -- drawn again (tl.board). ]==]
     local function commit()
       if tl.typingDate == input then tl.typingDate = nil end
       local v = input.value or ""
@@ -2299,6 +2881,35 @@ local function attrForm(page, attrs, subs, onChange)
       },
     }
   end
+  -- Repeat: the usual intervals, and the one the task has when it is another
+  local every
+  local function showRepeat()
+    local v = attrs["repeat"]
+    local iv, value = tl.intervalOf(v), ""
+    local opts = { dom.option { value = "", dom.text("Does not repeat") } }
+    for _, c in ipairs({ "daily", "weekly", "2w", "monthly", "yearly" }) do
+      local known = tl.intervalOf(c)
+      if iv and iv.n == known.n and iv.unit == known.unit then value = c end
+      table.insert(opts, dom.option { value = c, dom.text(tl.intervalLabel(known)) })
+    end
+    if v and v ~= "" and value == "" then
+      value = v
+      table.insert(opts, dom.option { value = v, dom.text(iv and tl.intervalLabel(iv) or v) })
+    end
+    every.replaceChildren(table.unpack(opts))
+    every.value = value
+    if v and v ~= "" and not iv then tl.failed(every, tl.oddNote("repeat", v), true) end
+  end
+  every = dom.select {
+    class = "tl-date tl-repeat-select", -- looks like the date fields
+    ["data-key"] = "repeat",
+    onchange = function()
+      local v = every.value
+      -- it needs a first date to count from
+      write("repeat", v ~= "" and v or nil, every, showRepeat, v ~= "" and { "due", today() } or nil)
+    end,
+  }
+  showRepeat()
   local auto = taskProgress(nil, subs)
   local shown, range
   -- Where the slider stands for what the page has, and the label for that. The
@@ -2400,6 +3011,7 @@ local function attrForm(page, attrs, subs, onChange)
     class = "tl-attrs",
     dateRow("due", "Due"),
     dateRow("scheduled", "Scheduled"),
+    dom.label { class = "tl-attr", dom.span { class = "tl-attr-label", "Repeat" }, every },
     blockedRow,
     dom.label {
       class = "tl-attr",
@@ -2423,14 +3035,14 @@ local function attrForm(page, attrs, subs, onChange)
   }
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Board
 --
 -- One column per distinct `column` of the open states, plus a folded Done
 -- column. Each card is a <details>: the summary is the card, the body holds
 -- subtasks and notes. Card order is the order in which the project page lists
 -- its projections; dragging a card rewrites that list.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 -- The chip for a value from t.written that could not be read: the text itself,
 -- cut short when long.
@@ -2439,11 +3051,11 @@ function tl.oddChip(cls, key, text)
   return { cssClass = "tl-chip tl-odd " .. cls, title = tl.oddNote(key, text), text = shown }
 end
 
--- The due and scheduled chips of a task (from cleanAttrs), amber when today
+--[==[ The due and scheduled chips of a task (from cleanAttrs), amber when today
 -- and, for a due date, red when past, unless the task is finished. A past
 -- scheduled date is not late: it only means the task can start. The stylesheet
 -- draws a flag before a due date and a calendar before a scheduled one. Shared
--- with the Focus list.
+-- with the Focus list. ]==]
 local function dateChips(t, now)
   local closed = isClosed(t)
   local chips = {}
@@ -2464,6 +3076,16 @@ local function dateChips(t, now)
   return chips
 end
 
+-- The chip of a finished or cancelled task: "Done Dec 28". Nil without a date.
+function tl.closedChip(t)
+  if not isClosed(t) then return nil end
+  local key = tl.taskCategory(t) == "cancelled" and "cancelled" or "completed"
+  local on, word = tl.closedOn(t), key == "cancelled" and "Cancelled" or "Done"
+  if on then return { cssClass = "tl-chip tl-c-" .. key, title = word .. " " .. on, text = word .. " " .. shortDate(on) } end
+  local odd = t.written and t.written[key]
+  return odd and tl.oddChip("tl-c-" .. key, key, odd) or nil
+end
+
 -- the first project the task links to, by folder; used for the card's chip
 local function projectOf(t)
   local folder = tl.projectFolder()
@@ -2478,23 +3100,23 @@ function tl.parentIn(v)
   return page and tl.pageOf(page)
 end
 
--- The pages with a `partOf` of their own, page -> the page it names.
+--[==[ The pages with a `partOf` of their own, page -> the page it names.
 --
 -- A widget is drawn again when something it asked the index for changes, and
 -- asking for pages would be every save of any page. What an event's listener
 -- asks for does not count, so subtasksByPage asks through one. The board misses
 -- nothing: a save that changes a task page's partOf, or a page that goes,
--- changes the index of tasks too.
+-- changes the index of tasks too. ]==]
 function tl.partOf()
   local out = {}
-  for _, p in ipairs(query[[from index.pages() where _.partOf]]) do
+  for _, p in ipairs(tl.allOf("partOf")) do
     out[p.name] = tl.parentIn(p.partOf)
   end
   return out
 end
 event.listen { name = "throughline:partOf", run = function() return tl.partOf() end }
 
--- Subtasks come from the index, not from the page text: markdown rendered in a
+--[==[ Subtasks come from the index, not from the page text: markdown rendered in a
 -- widget is attributed to the page it is shown on, so a checkbox drawn from raw
 -- text would write into the project page instead of the task page.
 --
@@ -2503,28 +3125,30 @@ event.listen { name = "throughline:partOf", run = function() return tl.partOf() 
 -- subtask) with all that counts for that page in turn. So promoting a subtask
 -- leaves the progress as it was. `sources` is tl.sources(nil), when the caller
 -- has it already; it leaves out pages being deleted and has the newest states.
-local function subtasksByPage(sources)
+-- With `only`, a list of pages, for those alone. ]==]
+local function subtasksByPage(sources, only)
   sources = sources or tl.sources(nil)
-  local own = {}
+  local own, nested = {}, {}
   for _, t in ipairs(sources) do own[t.page] = t end
-  local by = {}
-  for _, s in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.parent]])) do
+  local known = tl.indexed("task")
+  -- the tasks nested under the own task of `page`
+  local function under(page)
+    if nested[page] then return nested[page] end
+    local out = {}
     -- the range of a task is that of its whole list item: other lists on the
     -- page, with tasks nested in them, are notes
-    local range = own[s.page] and own[s.page].range
-    local to = type(range) == "table" and tonumber(range[2])
-    if not to or (s.pos > own[s.page].pos and s.pos < to) then
-      by[s.page] = by[s.page] or {}
-      table.insert(by[s.page], s)
+    local t = own[page]
+    local to = t and type(t.range) == "table" and tonumber(t.range[2])
+    for _, s in ipairs(known.pages[page] or {}) do
+      if s.parent and (not to or (s.pos > t.pos and s.pos < to)) then out[#out + 1] = s end
     end
-  end
-  for _, list in pairs(by) do
-    table.sort(list, function(a, b) return a.pos < b.pos end)
+    nested[page] = out
+    return out
   end
   -- partOf is on a line of its own, which makes it the page's, or on the task's
   local partOf, promoted = event.dispatch("throughline:partOf")[1] or tl.partOf(), {}
   for _, t in ipairs(sources) do
-    local parent = tl.parentIn(t.partOf) or partOf[t.page]
+    local parent = t.partOf and tl.parentIn(t.partOf) or partOf[t.page]
     if parent then
       promoted[parent] = promoted[parent] or {}
       table.insert(promoted[parent], t)
@@ -2533,7 +3157,7 @@ local function subtasksByPage(sources)
   -- `seen` holds the pages in `list`: a page can be part of itself in the end
   local function collect(page, list, seen)
     seen[page] = true
-    for _, s in ipairs(by[page] or {}) do table.insert(list, s) end
+    for _, s in ipairs(under(page)) do table.insert(list, s) end
     for _, t in ipairs(promoted[page] or {}) do
       if not seen[t.page] then
         table.insert(list, t)
@@ -2541,26 +3165,37 @@ local function subtasksByPage(sources)
       end
     end
   end
-  local all = {}
-  for page in pairs(promoted) do
-    local list, seen = {}, {}
-    collect(page, list, seen)
-    -- "- [ ] [[Tasks/x]]", also with a link to its project, beside the page
-    -- Tasks/x is the same subtask twice
-    all[page] = {}
-    for _, s in ipairs(list) do
-      local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|#]+)")
-      local rest = link and seen[link] and string.gsub(s.name, "%[%[[^%]]*%]%]", "")
-      if not rest or string.find(rest, "%S") then table.insert(all[page], s) end
+  local by = {}
+  if not only then
+    only = {}
+    for page in pairs(known.pages) do
+      if not promoted[page] then table.insert(only, page) end
+    end
+    for page in pairs(promoted) do table.insert(only, page) end
+  end
+  for _, page in ipairs(only) do
+    if not promoted[page] then
+      local list = under(page)
+      if #list > 0 then by[page] = list end
+    else
+      local list, seen, all = {}, {}, {}
+      collect(page, list, seen)
+      -- "- [ ] [[Tasks/x]]", also with a link to its project, beside the page
+      -- Tasks/x is the same subtask twice
+      for _, s in ipairs(list) do
+        local link = s.parent and string.match(s.name, "^%s*%[%[([^%]|#]+)")
+        local rest = link and seen[link] and string.gsub(s.name, "%[%[[^%]]*%]%]", "")
+        if not rest or string.find(rest, "%S") then table.insert(all, s) end
+      end
+      by[page] = all
     end
   end
-  for page, list in pairs(all) do by[page] = list end
   return by
 end
 
--- The chip naming a card's state when that is not a configured one, as
+--[==[ The chip naming a card's state when that is not a configured one, as
 -- written on the page; nil for any other state. The column the card is in
--- does not tell it, and it has no icon of its own.
+-- does not tell it, and it has no icon of its own. ]==]
 local function unknownChip(state)
   if not isUnknownState(state) then return nil end
   return chipElement({
@@ -2570,14 +3205,18 @@ local function unknownChip(state)
   })
 end
 
--- The chips under a card's title: an unknown state, dates, progress, blocked
+--[==[ The chips under a card's title: an unknown state, dates, progress, blocked
 -- by. The project is not among them: every card on a board belongs to the
--- board's project.
+-- board's project. ]==]
 local function cardChips(t, now, subs)
   local chips = {}
   local unknown = unknownChip(t.state)
   if unknown then table.insert(chips, unknown) end
+  local closed = tl.closedChip(t)
+  if closed then table.insert(chips, chipElement(closed)) end
   for _, c in ipairs(dateChips(t, now)) do table.insert(chips, chipElement(c)) end
+  local again = tl.repeatChip(t)
+  if again then table.insert(chips, chipElement(again)) end
   local pct = taskProgress(t.progress, subs)
   if pct then table.insert(chips, progressChip(pct)) end
   local odd = t.written and t.written.progress
@@ -2591,10 +3230,10 @@ local function cardChips(t, now, subs)
   return chips
 end
 
--- The board, the overview and Focus carry tabindex="-1", so a click on an empty
+--[==[ The board, the overview and Focus carry tabindex="-1", so a click on an empty
 -- part gives them the focus. Without it the editor takes the focus: its text
 -- cursor shows on top of the widget, and what is typed next goes into the
--- page. tl.clicked is the widget that got the focus this way, or nil.
+-- page. tl.clicked is the widget that got the focus this way, or nil. ]==]
 local WIDGETS = ".tl-board, .tl-projects, .tl-focus"
 
 -- SilverBullet draws a widget again as a new element and nothing has the focus
@@ -2614,7 +3253,7 @@ function tl.refocus()
   end
 end
 
--- SilverBullet's shortcuts do nothing while something inside the editor has
+--[==[ SilverBullet's shortcuts do nothing while something inside the editor has
 -- the focus, but they work while nothing has. So with the focus on a widget
 -- or a control in one, key event `e` is sent once more, from the page body: a key with Ctrl,
 -- Cmd or Alt, Alt with left or right, a function key, and the key after one of
@@ -2625,7 +3264,7 @@ end
 --
 -- The task panel lets no key out (tl.panelKey), so it needs the same, on any
 -- of its controls; in a field, only what is typed with Ctrl or Cmd, and the
--- key after that.
+-- key after that. ]==]
 tl.pageEditKeys = { ctrl = "abcdhitvxyz ", ctrlshift = "ahsvxyz8*.>:", ctrlalt = "cm", alt = "" }
 function tl.passKey(e)
   if not e.isTrusted or not e.target.closest or not e.target.closest(WIDGETS .. ", .tl-pop") then return end
@@ -2660,11 +3299,11 @@ function tl.passKey(e)
   end
 end
 
--- A card that moves or is drawn again takes the focus of its control with it
+--[==[ A card that moves or is drawn again takes the focus of its control with it
 -- until the new one has it. A key pressed in that moment would change the page
 -- at the text cursor, so for two seconds a key that goes to nothing is
 -- dropped (tl.keysHeld, set where a card with the focus moves or is redrawn).
--- Not a shortcut with Ctrl, Cmd or Alt, nor the key after it.
+-- Not a shortcut with Ctrl, Cmd or Alt, nor the key after it. ]==]
 function tl.dropKey(e)
   if not tl.keysHeld or e.target ~= js.window.document.body or not e.isTrusted then return end
   if clock() - tl.keysHeld > 2 then tl.keysHeld = nil; return end
@@ -2679,10 +3318,10 @@ function tl.dropKey(e)
   e.stopPropagation()
 end
 
--- A key pressed in the task panel `pop`, after its controls had it. The panel is
+--[==[ A key pressed in the task panel `pop`, after its controls had it. The panel is
 -- outside the editor, and SilverBullet gives the editor every key pressed
 -- there: Tab would indent the line at the text cursor, Enter split it. Tab
--- goes round in the panel; past its last control it would get to the page.
+-- goes round in the panel; past its last control it would get to the page. ]==]
 function tl.panelKey(e, pop)
   e.stopPropagation()
   if e.key ~= "Tab" then return end
@@ -2696,10 +3335,10 @@ function tl.panelKey(e, pop)
   end
 end
 
--- The control last used in an open card, so that the card's next rebuild
+--[==[ The control last used in an open card, so that the card's next rebuild
 -- can give it keyboard focus back: { page, sel, at }. `sel` is a selector, or
--- the control's place among the card's controls.
-tl.cardControls = "summary, button, input, a"
+-- the control's place among the card's controls. ]==]
+tl.cardControls = "summary, button, input, select, a"
 local function noteUsed(page, sel)
   tl.lastUsed = { page = page, sel = sel, at = clock() }
 end
@@ -2746,9 +3385,9 @@ function tl.noteFocused()
   return false
 end
 
--- Called when a board of `project` is about to be drawn again: wait while a
+--[==[ Called when a board of `project` is about to be drawn again: wait while a
 -- date is being typed in it, as the new board would have the field without
--- what was typed. The control that has the focus then gets it back.
+-- what was typed. The control that has the focus then gets it back. ]==]
 function tl.beforeRedraw(project)
   local function onBoard(el)
     local board = el and el.isConnected and el.closest(".tl-board")
@@ -2761,12 +3400,12 @@ function tl.beforeRedraw(project)
   end
 end
 
--- A board card for source task `t`, with its subtasks `subs`. Open, it shows
+--[==[ A board card for source task `t`, with its subtasks `subs`. Open, it shows
 -- the task's state, dates, blocker and progress, and a button to the task page; the
 -- task's notes and subtasks stay on that page. The form is built the first
 -- time the card opens, so drawing a board reads no task page. A card the
 -- user left open is drawn open, and fills itself the same way; `project`, the
--- board's, tells it from the task's card on another board of the page.
+-- board's, tells it from the task's card on another board of the page. ]==]
 local function card(t, now, subs, project)
   local chips = cardChips(t, now, subs)
   local page = t.page
@@ -2792,7 +3431,8 @@ local function card(t, now, subs, project)
       -- the state, for changing it without a drag: the card moves at once
       slot.appendChild(stateButtons(e.target.getAttribute("data-state"), function(state, button)
         noteUsed(page, ".tl-pop-state" .. attrSelector("data-state", state))
-        return tl.changeState(page, state, button)
+        local ok, edit = tl.changeState(page, state, button)
+        return ok and not (edit and edit.repeated)
       end))
       -- after a date or progress change, redraw the card's chips in place
       slot.appendChild(attrForm(page, tl.taskAttrs(page), subs, function(key)
@@ -2841,10 +3481,10 @@ local function card(t, now, subs, project)
   }
 end
 
--- Show on `board` how many of its open cards the project page does not list
+--[==[ Show on `board` how many of its open cards the project page does not list
 -- (data-unlisted, see tl.board), on the button that adds them. Finished
 -- tasks do not count: a list of what there is to do can do without them. Nor do
--- those being deleted, whose cards are hidden until the board is drawn again.
+-- those being deleted, whose cards are hidden until the board is drawn again. ]==]
 local UNLISTED = '.tl-card[data-unlisted]:not([data-cat="done"], [data-cat="cancelled"], .tl-col-closed *)'
 function tl.unlistedCards(board)
   local out, cards = {}, board.querySelectorAll(UNLISTED)
@@ -2861,9 +3501,9 @@ function tl.recountUnlisted(board)
   if n == 0 then b.setAttribute("hidden", "") else b.removeAttribute("hidden") end
 end
 
--- Update a column's count after cards moved in or out of it, the number of
+--[==[ Update a column's count after cards moved in or out of it, the number of
 -- backlog cards its Show backlog button reports, and the board's number of
--- cards that are not in the list.
+-- cards that are not in the list. ]==]
 function tl.recount(col)
   if not col then return end
   local n = col.querySelectorAll(".tl-card").length
@@ -2877,9 +3517,9 @@ function tl.recount(col)
   tl.recountUnlisted(col.closest(".tl-board"))
 end
 
--- Show card `el` in `state`: move it to that state's column on its board if
+--[==[ Show card `el` in `state`: move it to that state's column on its board if
 -- the column changes, and redraw its icon, the chip of an unknown state and
--- the counts. The page is not written.
+-- the counts. The page is not written. ]==]
 local function placeCard(el, state)
   local board = el.closest(".tl-board")
   local key = tl.columnOf(state)
@@ -2890,7 +3530,8 @@ local function placeCard(el, state)
     -- moving an element takes the focus from it: give it back
     local had = js.window.document.activeElement
     if not el.contains(had) then had = nil end
-    target.appendChild(el)
+    -- the last one finished comes first
+    if key == "closed" then target.prepend(el) else target.appendChild(el) end
     if had then
       tl.keysHeld = clock()
       focusInCard(el, had)
@@ -2919,8 +3560,9 @@ function tl.refreshCard(page)
     local t = tl.cleanAttrs({
       page = page,
       state = el.getAttribute("data-state"),
-      done = el.getAttribute("data-cat") == "done",
+      done = attrs.done or el.getAttribute("data-cat") == "done",
       due = attrs.due, scheduled = attrs.scheduled,
+      completed = attrs.completed, cancelled = attrs.cancelled, ["repeat"] = attrs["repeat"],
       progress = attrs.progress, blockedBy = attrs.blockedBy,
     })
     t.progress = t.progress or auto
@@ -2930,44 +3572,77 @@ function tl.refreshCard(page)
   end
 end
 
--- Move every card of `page` to its state's column at once, then write the
+--[==[ Move every card of `page` to its state's column at once, then write the
 -- task page; with `expect`, only while the task is in that state (an Undo).
 -- When the write fails the cards go back and control `el` says why. Returns
--- the state the task had, or nil.
-function tl.moveCard(page, state, el, expect)
+-- the state the task had and the edit, for `undo` (see tl.setTaskPageState), or nil. ]==]
+function tl.moveCard(page, state, el, expect, undo)
   local cards = js.window.document.querySelectorAll(".tl-card" .. attrSelector("data-page", page))
   local was = {}
   for i = 0, cards.length - 1 do
-    was[i] = cards.item(i).getAttribute("data-state")
-    placeCard(cards.item(i), state)
+    local c = cards.item(i)
+    was[i] = c.getAttribute("data-state")
+    -- one that repeats does not go to Done, but to do again
+    if undo or not (tl.categoryOf(state) == "done" and c.querySelector(".tl-chips .tl-repeat:not(.tl-odd)")) then
+      placeCard(c, state)
+    end
   end
-  local old, why = tl.setTaskPageState(page, state, expect)
+  local old, why = tl.setTaskPageState(page, state, expect, undo)
   if not old then
     for i = 0, cards.length - 1 do placeCard(cards.item(i), was[i]) end
     tl.failed(el, why)
     return nil
   end
   tl.clearFailed(el)
-  tl.refreshStates()
-  return old
-end
-
--- Give task page `page` the state `state` from widget control `el`: the
--- cards move at once, and when the page is not the open one a notification
--- offers to undo it. Returns true when it was written.
-function tl.changeState(page, state, el)
-  local old = tl.moveCard(page, state, el)
-  if not old then return false end
-  if old ~= state and page ~= editor.getCurrentPage() then
-    changed(named(tl.titleOf(page)) .. " moved to " .. tl.labelOf(state), function() return tl.undoState(page, old, state) end)
+  local now = why and why.repeated and why.state or state
+  for i = 0, cards.length - 1 do
+    if cards.item(i).getAttribute("data-state") ~= now then placeCard(cards.item(i), now) end
   end
-  return true
+  if why or undo then tl.refreshCard(page) end -- its dates
+  tl.refreshStates()
+  return old, why
 end
 
--- Undo a state change: `old` back, while the task is still in `state`.
-function tl.undoState(page, old, state)
-  if not tl.moveCard(page, old, nil, state) then return end
-  if tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
+--[==[ Give task page `page` the state `state` from widget control `el`: the
+-- cards move at once, and when the page is not the open one a notification
+-- offers to undo it. Returns true when it was written, and the edit.
+--
+-- A second click on Done within a second does nothing: a task that repeats is open again
+-- after the first, and would go on to the date after the next. ]==]
+function tl.changeState(page, state, el)
+  local again = tl.doneClick
+  tl.doneClick = tl.categoryOf(state) == "done" and { page = page, at = clock() } or nil
+  if again and tl.doneClick and again.page == page and clock() - again.at < 1 then return false end
+  local old, edit = tl.moveCard(page, state, el)
+  if tl.doneClick then tl.doneClick.at = clock() end
+  if not old then return false end
+  if old ~= state then
+    tl.sayMoved(page, tl.titleOf(page), state, edit, function() return tl.undoState(page, old, state, edit) end)
+  end
+  return true, edit
+end
+
+--[==[ Say that the task on `page` titled `title` was given `state`, and offer `undo`. On the
+-- open page that shows, except for a task that repeats: it does not close. `edit` is
+-- what the change wrote. ]==]
+function tl.sayMoved(page, title, state, edit, undo, always)
+  local rep = edit and edit.repeated
+  if edit and edit.unread then
+    editor.flashNotification("Could not repeat: \"" .. edit.unread .. "\" is not an interval", "error")
+  end
+  if not rep and not always and page == editor.getCurrentPage() then return end
+  changed(rep and named(title) .. " done. " .. (edit.next or "Its date cannot be read: it stays as it is") or named(title) .. " moved to " .. tl.labelOf(state), undo)
+end
+
+-- Undo a state change (`edit` is what it wrote): `old` back, while the task is still
+-- in `state`.
+function tl.undoState(page, old, state, edit)
+  tl.doneClick = nil
+  local rep = edit and edit.repeated
+  if not tl.moveCard(page, old, nil, rep and edit.state or state, edit) then return end
+  if rep and tl.popoverPage == page then
+    tl.reopenPopover()
+  elseif tl.popoverPage == page then tl.markStateButtons(tl.popover, old) end
   return true
 end
 
@@ -2977,10 +3652,10 @@ local function projectionOn(line)
   return page and startsWith(page, tl.taskFolder()) and page or nil
 end
 
--- Whether the list item at line `at` of `ls` holds only the link it starts with:
+--[==[ Whether the list item at line `at` of `ls` holds only the link it starts with:
 -- links to projects, attributes, an $anchor, a comment and a full stop may
 -- follow, other text makes it a note. So does an indented line that its text goes
--- on over, not one at the margin: a paragraph, or a widget, without a blank line.
+-- on over, not one at the margin: a paragraph, or a widget, without a blank line. ]==]
 function tl.onlyLink(ls, at)
   local s = string.sub(ls[at], #itemMark(ls[at]) + 1)
   -- the lines its text goes on over
@@ -3042,9 +3717,9 @@ function tl.headingsIn(ls)
   return out
 end
 
--- The lines under the page's Tasks heading (or the heading `title`), up to the
+--[==[ The lines under the page's Tasks heading (or the heading `title`), up to the
 -- next heading of its level or above: the heading's line and the last one, or
--- nil without one. `heads` is tl.headingsIn(ls), when the caller has it already.
+-- nil without one. `heads` is tl.headingsIn(ls), when the caller has it already. ]==]
 local function tasksSection(ls, title, heads)
   local pattern = "^#+%s+" .. (title or "Tasks") .. "%s*$"
   local head, level
@@ -3058,11 +3733,11 @@ local function tasksSection(ls, title, heads)
   if head then return head, #ls end
 end
 
--- The lines of the project page's updates, as a set of their numbers: what is
+--[==[ The lines of the project page's updates, as a set of their numbers: what is
 -- under Updates, except a Tasks heading there, and under a dated heading with a
 -- health anywhere. An update that starts with a link to a task,
 -- `- [[Tasks/x]] is done`, is no list of tasks, and nothing moves its lines.
--- Also the lines of the Tasks part, as tasksSection.
+-- Also the lines of the Tasks part, as tasksSection. ]==]
 function tl.updateLines(ls)
   local out, heads = {}, tl.headingsIn(ls)
   local head, stop = tasksSection(ls, nil, heads)
@@ -3076,12 +3751,12 @@ function tl.updateLines(ls)
   return out, head, stop
 end
 
--- The task pages in the project page's lists, each with the line that gives its
+--[==[ The task pages in the project page's lists, each with the line that gives its
 -- card a place: under the Tasks heading the first item with only its link, else
 -- the first one with more text; else, in any other list, the first item with only
 -- its link. Elsewhere an item with more text,
 -- `- [[Tasks/x]] waits for Bob`, is a note, with all that is nested under it: it
--- lists nothing, and nothing moves it or is added next to it.
+-- lists nothing, and nothing moves it or is added next to it. ]==]
 local function listedOn(ls)
   local out, noted, others = {}, {}, {}
   local updates, head, stop = tl.updateLines(ls)
@@ -3112,10 +3787,10 @@ local function listOrder(project)
   return ok and text and listedOn(splitLines(text)) or nil
 end
 
--- Give list item `item`, its lines, the kind of marker of the item `line` that
+--[==[ Give list item `item`, its lines, the kind of marker of the item `line` that
 -- it goes next to, `below` it or above: a bullet or a number. A number other
 -- than 1 after a bullet starts no item but goes on the text before it. Lines
--- nested in the item move in when the new marker is too wide for them.
+-- nested in the item move in when the new marker is too wide for them. ]==]
 function tl.matchMarker(item, line, below)
   local number, sep = string.match(line, "^%s*(%d+)([.)])")
   if isNumbered(item[1]) == (number ~= nil) then return end
@@ -3133,10 +3808,10 @@ function tl.matchMarker(item, line, below)
   end
 end
 
--- Add the lines of a projection to the end of the project page's task list:
+--[==[ Add the lines of a projection to the end of the project page's task list:
 -- the one under its Tasks heading, else the last list that lists a task, else
 -- under a new `## Tasks`; never to an update or a note. They go after what is
--- nested under the item before them.
+-- nested under the item before them. ]==]
 local function appendToList(ls, item)
   if type(item) == "string" then item = { item } end
   local updates, head, stop = tl.updateLines(ls)
@@ -3183,9 +3858,9 @@ local function appendToList(ls, item)
   for j, l in ipairs(item) do table.insert(ls, at + j, l) end
 end
 
--- Right under text only the number 1 starts a list item. Where the one at line
+--[==[ Right under text only the number 1 starts a list item. Where the one at line
 -- `at` of `ls`, new there or with its neighbour gone, would become part of the
--- text above it, it gets that number.
+-- text above it, it gets that number. ]==]
 function tl.keepItem(ls, at)
   local above = ls[at - 1]
   if not above or not string.find(above, "%S") or not isNumbered(ls[at] or "") then return end
@@ -3208,9 +3883,9 @@ function tl.keepItem(ls, at)
   if k == 0 or not inNumbered(ls, k) then ls[at] = string.gsub(ls[at], "%d+", "1", 1) end
 end
 
--- Put list item `item`, its lines, into `ls` next to the item at line `beside`:
+--[==[ Put list item `item`, its lines, into `ls` next to the item at line `beside`:
 -- `below` all that is nested under it, or right above it. It takes that one's
--- indentation and kind of marker.
+-- indentation and kind of marker. ]==]
 function tl.placeBeside(ls, item, beside, below)
   local at = below and itemEnd(ls, beside) + 1 or beside
   local from, lead = indentOf(item[1]), string.match(ls[beside], "^[ \t]*")
@@ -3222,7 +3897,7 @@ function tl.placeBeside(ls, item, beside, below)
   tl.keepItem(ls, at)
 end
 
--- Move a projection in the project page's list, with everything nested under
+--[==[ Move a projection in the project page's list, with everything nested under
 -- it, to just before `beforePage`, else just after `afterPage`, else to the
 -- end of the list. `above` are the cards above it, { { page =, title = } }, for
 -- when the page lists neither neighbour. A listed card shows before all that are
@@ -3230,7 +3905,7 @@ end
 -- each goes after the one above it, where its place among the listed ones is, or
 -- with none to the end of the list. One without a title is not added. Only the
 -- line that gives the card its place moves (listedOn), not another that names it.
--- Returns the page's text before and after; nil when nothing changed.
+-- Returns the page's text before and after; nil when nothing changed. ]==]
 function tl.reorder(project, page, alias, beforePage, afterPage, above)
   return editLines(project, function(ls)
     local function find(p) return p and listedOn(ls)[p] end
@@ -3260,9 +3935,9 @@ function tl.reorder(project, page, alias, beforePage, afterPage, above)
       if before or after then tl.placeBeside(ls, item, before or after, not before) else appendToList(ls, item) end
       return
     end
-    -- an item with more text gives no place outside the Tasks part: there it goes
+    --[==[ an item with more text gives no place outside the Tasks part: there it goes
     -- under a new line with only the link. When cards are nested in it, only its
-    -- text does: what is under a note lists nothing
+    -- text does: what is under a note lists nothing ]==]
     local plain = tl.onlyLink(ls, at)
     local item, from = {}, indentOf(ls[at])
     for _ = at, itemEnd(ls, at) do table.insert(item, table.remove(ls, at)) end
@@ -3301,9 +3976,9 @@ local function restorePage(page, before, after)
   end)
 end
 
--- Note on every board of `project` on screen which cards its page lists now:
+--[==[ Note on every board of `project` on screen which cards its page lists now:
 -- after Throughline changed the list, and when the page is indexed after an
--- edit, which does not draw the board again.
+-- edit, which does not draw the board again. ]==]
 function tl.relist(project)
   local boards = js.window.document.querySelectorAll(".tl-board" .. attrSelector("data-project", project))
   if boards.length == 0 then return end
@@ -3320,11 +3995,11 @@ function tl.relist(project)
   end
 end
 
--- The "2 not in the list" button `el` under a board: add the open cards that
+--[==[ The "2 not in the list" button `el` under a board: add the open cards that
 -- the project page does not list to its list of tasks, in the order the board
 -- shows them. The page is read again first, so one listed meanwhile is not
 -- added twice. Undo is offered on the open page as well: Ctrl+Z needs the
--- cursor in the text, and the list may be out of sight.
+-- cursor in the text, and the list may be out of sight. ]==]
 function tl.addToList(project, el)
   local shown = {}
   for _, c in ipairs(tl.unlistedCards(el.closest(".tl-board"))) do
@@ -3362,9 +4037,9 @@ function tl.addToList(project, el)
   end)
 end
 
--- Drag and drop. While a card is dragged over a column, a marker line shows
+--[==[ Drag and drop. While a card is dragged over a column, a marker line shows
 -- where it will land; the drop puts the card there, changes its state if the
--- column changed, and moves its projection on the project page to match.
+-- column changed, and moves its projection on the project page to match. ]==]
 function tl.clearMarker()
   local m = js.window.document.querySelector(".tl-drop-marker")
   if m then m.remove() end
@@ -3392,12 +4067,12 @@ function tl.placeMarker(list, y)
   list.appendChild(m)
 end
 
--- Land the dragged card `page` at the marker in column `columnKey`, element
--- `col`. Everything is looked up on col's board: a page can show several
+--[==[ Land the dragged card `page` at the marker in column `columnKey`, element
+-- `col`; in Done it goes to the top and the project page's list stays as it is. Everything is looked up on col's board: a page can show several
 -- boards, and the same card on more than one. A card from another board is
 -- not taken. When a write fails the card goes back to where it was; when it
 -- changed another page than the open one, a notification offers to undo
--- the move, with what it changed on the open one.
+-- the move, with what it changed on the open one. ]==]
 function tl.dropCard(page, columnKey, project, col)
   local board = col.closest(".tl-board")
   local el = board.querySelector(".tl-card" .. attrSelector("data-page", page))
@@ -3410,7 +4085,9 @@ function tl.dropCard(page, columnKey, project, col)
   local state = tl.columnState(columnKey)
   local beforePage, afterPage
   local above = {}
-  if m then
+  if columnKey == "closed" then
+    tl.clearMarker()
+  elseif m then
     local n = m.nextElementSibling
     if n and n.getAttribute("data-page") == page then n = n.nextElementSibling end
     local p = m.previousElementSibling
@@ -3424,15 +4101,14 @@ function tl.dropCard(page, columnKey, project, col)
       local c = cards.item(i)
       local p = c.getAttribute("data-page")
       if p == page then break end
-      -- without a title, not to be added: the list can do without finished tasks
       if not tl.deleting[p] then
-        table.insert(above, { page = p, title = columnKey ~= "closed" and c.getAttribute("data-title") or nil })
+        table.insert(above, { page = p, title = c.getAttribute("data-title") })
       end
     end
   end
-  local old
+  local old, edit
   if fromKey ~= columnKey then
-    old = tl.moveCard(page, state, el)
+    old, edit = tl.moveCard(page, state, el)
     if not old then
       home.insertBefore(el, homeNext)
       return
@@ -3441,7 +4117,11 @@ function tl.dropCard(page, columnKey, project, col)
   end
   if not project then return end
   local title = el.getAttribute("data-title")
-  local ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage, above)
+  local ok, before, after = true, nil, nil
+  -- Done is in the order the tasks were finished, and the list does without them
+  if columnKey ~= "closed" then
+    ok, before, after = pcall(tl.reorder, project, page, title, beforePage, afterPage, above)
+  end
   if not ok then
     if not old then home.insertBefore(el, homeNext) end
     return tl.failed(el, "Could not change the order on " .. project .. ": " .. tostring(before))
@@ -3451,9 +4131,8 @@ function tl.dropCard(page, columnKey, project, col)
   local stateChanged = old and old ~= state
   local orderChanged = before ~= nil
   -- Undo takes back all of it, also what is on the open page
-  if not (stateChanged and page ~= here) and not (orderChanged and project ~= here) then return end
-  changed(named(title) .. (stateChanged and (" moved to " .. tl.labelOf(state)) or " reordered"), function()
-    if stateChanged and not tl.moveCard(page, old, nil, state) then return end
+  local function undo()
+    if stateChanged and not tl.undoState(page, old, state, edit) then return end
     if orderChanged then
       local done, back = pcall(restorePage, project, before, after)
       if not (done and back) then
@@ -3463,7 +4142,12 @@ function tl.dropCard(page, columnKey, project, col)
       tl.relist(project)
     end
     return true
-  end)
+  end
+  if stateChanged then
+    tl.sayMoved(page, title, state, edit, undo, orderChanged and project ~= here)
+  elseif orderChanged and project ~= here then
+    changed(named(title) .. " reordered", undo)
+  end
 end
 
 -- The Hide backlog button: hides backlog-category cards on every board, and
@@ -3480,10 +4164,10 @@ function tl.toggleBacklog(el)
   storeSet(HIDE_BACKLOG_KEY, hide and "1" or "0")
 end
 
--- Write a task page for `text` in `state`, linked to `project` when there is
+--[==[ Write a task page for `text` in `state`, linked to `project` when there is
 -- one, and add its projection to the project page's list. Returns the page.
 -- When only the list could not be written that is an error, or with
--- `partly` the reason, returned after the page.
+-- `partly` the reason, returned after the page. ]==]
 local function createTask(text, state, project, partly)
   local target = tl.taskFolder() .. tl.slugFor(text)
   local line = "- [" .. state .. "] " .. text
@@ -3503,9 +4187,9 @@ local function createTask(text, state, project, partly)
   return target, why
 end
 
--- The New task button at the end of the To do column. Asks for the task,
+--[==[ The New task button at the end of the To do column. Asks for the task,
 -- writes its task page (linked to the project, in the column's state), adds
--- the projection to the project page's list, and puts the card on the board.
+-- the projection to the project page's list, and puts the card on the board. ]==]
 function tl.newTaskCard(project, columnKey, el)
   local text = newTaskText(editor.prompt("New task in " .. basename(project), ""))
   if not text then return end
@@ -3520,9 +4204,9 @@ function tl.newTaskCard(project, columnKey, el)
   editor.flashNotification(named(tl.plainText(text)) .. " created")
 end
 
--- A board column. opts: `closed` folds its cards under a "N closed" summary;
+--[==[ A board column. opts: `closed` folds its cards under a "N closed" summary;
 -- `iconState` is the state whose icon heads the column; `backlog` adds the
--- Hide backlog button; `newTask` adds the New task button.
+-- Hide backlog button; `newTask` adds the New task button. ]==]
 local function column(title, columnKey, cards, project, opts)
   local closed = opts.closed
   local list = dom.div { class = "tl-cards", table.unpack(cards) }
@@ -3548,8 +4232,8 @@ local function column(title, columnKey, cards, project, opts)
         return
       end
       local l = e.currentTarget.querySelector(".tl-cards")
-      -- a folded Done column shows no line; the card lands at its end
-      if l and l.offsetParent then tl.placeMarker(l, e.clientY) end
+      -- a card has no place of its own in Done
+      if closed then tl.clearMarker() elseif l and l.offsetParent then tl.placeMarker(l, e.clientY) end
     end,
     ondrop = function(e)
       e.preventDefault()
@@ -3581,9 +4265,9 @@ local function column(title, columnKey, cards, project, opts)
   }
 end
 
--- How far the boards are scrolled sideways: place -> pixels. A board drawn again
+--[==[ How far the boards are scrolled sideways: place -> pixels. A board drawn again
 -- is a new element, at its first column. tl.onEditorChange calls tl.keepScroll,
--- which scrolls it to where the old one was before that shows.
+-- which scrolls it to where the old one was before that shows. ]==]
 tl.boardScroll = tl.boardScroll or {}
 
 -- The place of board `el`: the open page, its project, and which of the boards
@@ -3630,10 +4314,10 @@ function tl.keepScroll()
   end
 end
 
--- ${throughline.board()}: the board of the page it is on, or of `project`.
+--[==[ ${throughline.board()}: the board of the page it is on, or of `project`.
 -- Cards follow the page's list of projections; unlisted ones go last, by due,
 -- and a button under the board adds them to the list. A card that is not in
--- the page's lists has data-unlisted.
+-- the page's lists has data-unlisted. ]==]
 function tl.board(project)
   if type(project) == "table" then
     if project.project == nil and next(project) ~= nil then
@@ -3662,7 +4346,9 @@ function tl.board(project)
     if da ~= db then return da < db end
     return a.page < b.page -- the same at every draw
   end)
-  local subs = subtasksByPage(sources)
+  local pages = {}
+  for _, t in ipairs(tasks) do pages[#pages + 1] = t.page end
+  local subs = subtasksByPage(sources, pages)
   local function cardOf(t)
     local el = card(t, now, subs[t.page], project)
     if listed and not listed[t.page] then el.setAttribute("data-unlisted", "1") end
@@ -3697,10 +4383,16 @@ function tl.board(project)
       }))
     end
   end
-  local closed = {}
-  for _, t in ipairs(tasks) do
-    if isClosed(t) then table.insert(closed, cardOf(t)) end
+  -- the last one finished first; those without a date after them, in the order above
+  local finished, closed = {}, {}
+  for i, t in ipairs(tasks) do
+    if isClosed(t) then table.insert(finished, { t = t, on = tl.closedOn(t) or "", at = i }) end
   end
+  table.sort(finished, function(a, b)
+    if a.on ~= b.on then return a.on > b.on end
+    return a.at < b.at
+  end)
+  for _, f in ipairs(finished) do table.insert(closed, cardOf(f.t)) end
   table.insert(cols, column("Done", "closed", closed, project, { closed = true, iconState = "x" }))
   local hideBacklog = storeGet(HIDE_BACKLOG_KEY) == "1"
   table.insert(cols, dom.button {
@@ -3726,7 +4418,7 @@ function tl.board(project)
   return widget.htmlBlock(board)
 end
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Projects
 --
 -- A project is a page tagged #project. Its `status:` frontmatter names one of
@@ -3737,7 +4429,7 @@ end
 --   ## Updates
 --   ### 2026-10-19 [health: at-risk]
 --   Waiting on a delivery.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 local healthLabels = { ["on-track"] = "On track", ["at-risk"] = "At risk", ["off-track"] = "Off track" }
 
@@ -3796,9 +4488,9 @@ function tl.updateOn(line)
   return nil
 end
 
--- `### 2026-10-19 [health: at-risk]` headings and the text under each, newest
+--[==[ `### 2026-10-19 [health: at-risk]` headings and the text under each, newest
 -- first, read from the page text. The overview uses this only for the text,
--- when a card opens; dates and health come from the index (indexedUpdates).
+-- when a card opens; dates and health come from the index (indexedUpdates). ]==]
 function tl.updatesOf(text)
   local ups, cur = {}, nil
   local ls = splitLines(text)
@@ -3819,12 +4511,12 @@ function tl.updatesOf(text)
   return ups
 end
 
--- The same updates for every page in the set `pages`, without their text,
+--[==[ The same updates for every page in the set `pages`, without their text,
 -- from one query: SilverBullet indexes each heading with its attributes.
--- Page name -> updates, newest first.
+-- Page name -> updates, newest first. ]==]
 local function indexedUpdates(pages)
   local out = {}
-  for _, h in ipairs(query[[from h = index.headers() where h.health]]) do
+  for _, h in ipairs(tl.allOf("health")) do
     local date = pages[h.page] and tl.dateOf(string.match(tl.textOf(h.name) or "", "^%s*(%d%d%d%d%-%d%d?%-%d%d?)"))
     local health = normHealth(h.health)
     if date and health ~= "" then
@@ -3838,9 +4530,9 @@ local function indexedUpdates(pages)
   return out
 end
 
--- what the health pill shows: the latest health, or stale or missing when an
+--[==[ what the health pill shows: the latest health, or stale or missing when an
 -- active project's latest update is older than the cadence; nothing for
--- finished projects
+-- finished projects ]==]
 function tl.healthOf(status, ups, now)
   if status.category == "completed" or status.category == "canceled" then
     return { key = "none", label = "No update expected" }
@@ -3903,14 +4595,14 @@ local function yamlWrite(value)
   return "\"" .. string.gsub(value, "\"", "\\\"") .. "\""
 end
 
--- Where frontmatter `key` is in `text`: the line ending of the block, the
+--[==[ Where frontmatter `key` is in `text`: the line ending of the block, the
 -- first and last character of the key's line with its continuation lines
 -- (nil when missing), and where the closing `---` starts. nil when the text
 -- has no complete frontmatter block. Walks the block line by line, so an
 -- empty block, a closing `---` at the end of the file and CRLF line ends all
 -- count. Only a top-level key counts, also a quoted one. Its value goes on
 -- over indented lines, blank lines before those, and, when nothing follows
--- the colon, a list at the margin.
+-- the colon, a list at the margin. ]==]
 local function frontmatterFind(text, key)
   local nl = string.match(text, "^%-%-%-(\r?\n)")
   if not nl then return nil end
@@ -3942,10 +4634,10 @@ local function frontmatterFind(text, key)
   end
 end
 
--- `text` with frontmatter `key` set to `value`, adding the key, or the whole
+--[==[ `text` with frontmatter `key` set to `value`, adding the key, or the whole
 -- frontmatter block, when missing. A nil `value` takes the key out. A
 -- `key:` written as a list is replaced whole; a comment after a one-line
--- value stays.
+-- value stays. ]==]
 local function frontmatterSet(text, key, value)
   local nl, from, to, close = frontmatterFind(text, key)
   if value == nil then
@@ -3962,13 +4654,13 @@ local function frontmatterSet(text, key, value)
   return string.sub(text, 1, close - 1) .. key .. ": " .. value .. nl .. string.sub(text, close)
 end
 
--- Set a project's status; nil takes `status:` out. Returns the status it
+--[==[ Set a project's status; nil takes `status:` out. Returns the status it
 -- had (false when none) and { was =, now = }, the lines it was on before and
 -- after (nil when there were none), for tl.undoProjectStatus; or nil and why
 -- nothing was written. With `expect` (a status, or false), writes only while
 -- the page still has that status (an Undo).
 --
--- Not object.update: on an empty frontmatter block it writes a second block.
+-- Not object.update: on an empty frontmatter block it writes a second block. ]==]
 function tl.setProjectStatus(project, status, expect)
   return attempt(project, function()
     local text = tl.read(project)
@@ -3988,9 +4680,9 @@ function tl.setProjectStatus(project, status, expect)
   end)
 end
 
--- Undo a change to `status` that returned `old` and `edit`: put the old lines
+--[==[ Undo a change to `status` that returned `old` and `edit`: put the old lines
 -- back as they were, also a list or a comment, while the page still has the
--- lines the change wrote; else only the old status, while it has the new one.
+-- lines the change wrote; else only the old status, while it has the new one. ]==]
 function tl.undoProjectStatus(project, old, status, edit)
   if edit.was and edit.now then
     local back, why = attempt(project, function()
@@ -4019,10 +4711,10 @@ local function mentionOrder(text)
   return rank
 end
 
--- Time logged against a project: `[time: 2h30m]` on any list item or task
+--[==[ Time logged against a project: `[time: 2h30m]` on any list item or task
 -- that links to it. The day is the item's own `date`, else the ISO date in
 -- its page's name (journal pages). A time that cannot be read counts as none
--- and is in `odd`, with its page.
+-- and is in `odd`, with its page. ]==]
 local function timeEntries()
   local out, seen = {}, {}
   local function add(o)
@@ -4034,17 +4726,19 @@ local function timeEntries()
         odd = not minutes and "[time: " .. tl.textOf(o.time) .. "] on " .. o.page or nil })
     end
   end
-  for _, o in ipairs(cleanTasks(query[[from index.tag "item" where _.time]])) do add(o) end
-  for _, o in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.time]])) do add(o) end
+  for _, o in ipairs(tl.allOf("time")) do add(o) end
+  for _, o in ipairs(tl.allOf("task")) do
+    if o.time then add(o) end
+  end
   return out
 end
 
 -- How many days ahead the "Due in 7 days" stat looks.
 local SOON_DAYS = 7
 
--- `list` (tasks or time entries) grouped by the pages in the set `pages`
+--[==[ `list` (tasks or time entries) grouped by the pages in the set `pages`
 -- that each one links to: page name -> list. One pass over the list, rather
--- than one per project; an entry linking a page twice counts once.
+-- than one per project; an entry linking a page twice counts once. ]==]
 local function byLinkedPage(list, pages)
   local out = {}
   for _, o in ipairs(list) do
@@ -4060,11 +4754,11 @@ local function byLinkedPage(list, pages)
   return out
 end
 
--- Everything the overview shows, per project, gathered once per render:
+--[==[ Everything the overview shows, per project, gathered once per render:
 -- status, updates, health, its tasks counted per board column, progress,
 -- overdue and due-soon counts, the next due task, time logged and the latest
 -- change to the project page or any of its task pages. Nothing here reads a
--- page: the text of the latest update is read when its card opens.
+-- page: the text of the latest update is read when its card opens. ]==]
 local function projectData(now)
   local projects, names = tl.projectList(), {}
   for _, p in ipairs(projects) do names[p.name] = true end
@@ -4080,6 +4774,7 @@ local function projectData(now)
     d.health = tl.healthOf(d.status, d.updates, now)
     d.tasks = tasksOf[p.name] or {}
     local counts, open, done, cancelled, overdue, soon = {}, 0, 0, 0, 0, 0
+    local doneWeek, doneMonth = 0, 0
     local nextDue, nextTask
     local last = tostring(p.lastModified or "")
     local soonEnd = addDays(now, SOON_DAYS)
@@ -4087,7 +4782,8 @@ local function projectData(now)
       local cat = tl.taskCategory(t)
       local col = isClosed(t) and "closed" or tl.columnOf(t.state)
       counts[col] = (counts[col] or 0) + 1
-      if cat == "done" then done = done + 1
+      if cat == "done" then
+        done = done + 1
       elseif cat == "cancelled" then cancelled = cancelled + 1
       else
         open = open + 1
@@ -4097,10 +4793,17 @@ local function projectData(now)
           if not nextDue or due < nextDue then nextDue, nextTask = due, t end
         end
       end
+      -- a task that repeats is open again, but was done
+      local on = cat == "done" and tl.closedOn(t) or t.lastCompleted
+      if on and on <= now then
+        if on >= wk then doneWeek = doneWeek + 1 end
+        if on >= monthAgo then doneMonth = doneMonth + 1 end
+      end
       local m = tostring(t.pageLastModified or "")
       if m > last then last = m end
     end
     d.counts, d.open, d.done, d.overdue, d.soon = counts, open, done, overdue, soon
+    d.doneWeek, d.doneMonth = doneWeek, doneMonth
     d.total = #d.tasks - cancelled
     d.progress = d.total > 0 and math.floor(done * 100 / d.total + 0.5) or nil
     d.nextDue, d.nextTask, d.lastActivity = nextDue, nextTask, last
@@ -4142,9 +4845,9 @@ local function healthPill(h)
   return dom.span { class = cls, ["data-health"] = h.key, title = title, dom.span { class = "tl-health-dot" }, dom.text(h.label) }
 end
 
--- A ring filled to `pct` percent; the stylesheet draws it from --tl-pct. Without
+--[==[ A ring filled to `pct` percent; the stylesheet draws it from --tl-pct. Without
 -- a percentage none of the project's `tasks` counts: there are none, or all are
--- cancelled.
+-- cancelled. ]==]
 local function progressRing(pct, tasks)
   if not pct then
     return dom.span { class = "tl-progress tl-progress-none", dom.text(tasks > 0 and "All cancelled" or "No tasks") }
@@ -4237,6 +4940,8 @@ local function projectBody(d, now)
       class = "tl-stats",
       dom.div { class = "tl-stat", dom.span { class = "tl-stat-label", "Status" }, statusSelect(d) },
       stat("Progress", d.total > 0 and (d.done .. " of " .. d.total .. " done") or #d.tasks > 0 and "All cancelled" or "No task pages"),
+      stat("Done this week", tostring(d.doneWeek)),
+      stat("Done, 4 weeks", tostring(d.doneMonth)),
       stat("Open", tostring(d.open)),
       stat("Overdue", tostring(d.overdue), d.overdue > 0 and "tl-bad" or nil),
       stat("Due in " .. SOON_DAYS .. " days", tostring(d.soon)),
@@ -4256,16 +4961,16 @@ local function projectBody(d, now)
   }
 end
 
--- In the overview all text but the update's own goes in with dom.text: a plain
+--[==[ In the overview all text but the update's own goes in with dom.text: a plain
 -- string child of a dom element is run through SilverBullet's Markdown
 -- renderer, which costs time for every word and changes text that only looks
 -- like Markdown. (The cards are not SilverBullet's list rows, as in Focus: a
--- row has no room for the stats sheet.)
+-- row has no room for the stats sheet.) ]==]
 
--- A project card. Collapsed: name, health, progress, overdue count and tasks
+--[==[ A project card. Collapsed: name, health, progress, overdue count and tasks
 -- per board column. Expanded: projectBody, built when the card first opens,
 -- as board cards do. Clicking the name opens the project; clicking anywhere
--- else expands the card.
+-- else expands the card. ]==]
 local function projectCard(d, now, cols)
   local counts = {}
   for _, c in ipairs(cols) do
@@ -4309,6 +5014,7 @@ local function projectCard(d, now, cols)
         healthPill(d.health),
         progressRing(d.progress, #d.tasks),
         d.overdue > 0 and dom.span { class = "tl-chip tl-overdue", dom.text(d.overdue .. " overdue") } or nil,
+        d.doneWeek > 0 and dom.span { class = "tl-chip tl-c-completed", dom.text(d.doneWeek .. " done this week") } or nil,
       },
       #d.tasks > 0 and dom.div { class = "tl-pcard-counts", table.unpack(counts) } or nil,
     },
@@ -4327,10 +5033,10 @@ local function statusLabel(status)
   return status
 end
 
--- Write a project's status, from the overview's select `el` (nil from the
+--[==[ Write a project's status, from the overview's select `el` (nil from the
 -- command), and offer to undo it. When the write fails the select says why
 -- and goes back to `shown`, the status it showed. Returns the status the
--- page had, or nil.
+-- page had, or nil. ]==]
 function tl.changeProjectStatus(project, status, el, shown)
   local old, why = tl.setProjectStatus(project, status)
   if old == nil then
@@ -4392,9 +5098,9 @@ function tl.toggleClosed(el)
   storeSet("throughline.showClosed:" .. editor.getCurrentPage(), on and "1" or "0")
 end
 
--- Whether Done and Dropped show: the reader's last Show/Hide completed
+--[==[ Whether Done and Dropped show: the reader's last Show/Hide completed
 -- choice on the page ("1" or "0") wins over the showCompleted option, which
--- only sets where the page starts.
+-- only sets where the page starts. ]==]
 local function showsClosed(remembered, showCompleted)
   if remembered == "1" or remembered == "0" then return remembered == "1" end
   return showCompleted == true
@@ -4522,7 +5228,7 @@ local function chooseProject(project, question)
   local rows = {}
   for _, p in ipairs(tl.projectList()) do
     if p.name == project then return project end
-    table.insert(rows, { name = p.name })
+    table.insert(rows, { name = p.name, icon = "folder" })
   end
   if #rows == 0 then
     editor.flashNotification("No projects yet: tag a page #project, or run Throughline: New project", "error")
@@ -4532,10 +5238,10 @@ local function chooseProject(project, question)
   return choice and choice.name
 end
 
--- Throughline: Post update. Asks for a health and a line of text, and puts
+--[==[ Throughline: Post update. Asks for a health and a line of text, and puts
 -- the update first under `## Updates`, adding the heading if needed.
 -- With `health` and `text` it asks and says nothing: it returns the project's
--- page name, or nil and why nothing was written.
+-- page name, or nil and why nothing was written. ]==]
 function tl.postUpdate(project, health, text)
   local asks = health == nil and text == nil
   local h
@@ -4598,15 +5304,15 @@ function tl.pickProjectStatus(project)
   project = chooseProject(project, "Set the status of which project?")
   if not project then return end
   local rows = {}
-  for _, s in ipairs(tl.projectStatuses()) do table.insert(rows, { name = s.label, status = s.status }) end
+  for _, s in ipairs(tl.projectStatuses()) do table.insert(rows, { name = s.label, status = s.status, icon = tl.statusIcons[s.category] }) end
   local choice = pick("Status of " .. basename(project), rows)
   if choice then tl.changeProjectStatus(project, choice.status) end
 end
 
--- Why a project page cannot have this name, or nil. / [ and ] are our own
+--[==[ Why a project page cannot have this name, or nil. / [ and ] are our own
 -- rule; the rest is SilverBullet 3.0.1's: it refuses # @ $ < > | and a name
 -- ending in an extension such as .md, and never syncs a file whose name
--- starts with a dot.
+-- starts with a dot. ]==]
 local function projectNameError(name)
   if name == "" then return "Give the project a name" end
   if string.find(name, "[\r\n]") then return "A project name is one line" end
@@ -4619,10 +5325,10 @@ local function projectNameError(name)
   end
 end
 
--- Throughline: New project, and the overview's New project button. With
+--[==[ Throughline: New project, and the overview's New project button. With
 -- `name` it asks and says nothing and opens no page: it returns the new page's
 -- name, or nil and why there is none. `status` is a configured one, by default
--- the first started one.
+-- the first started one. ]==]
 function tl.newProject(name, status)
   local asks = name == nil
   local function refuse(why)
@@ -4650,9 +5356,9 @@ function tl.newProject(name, status)
   if err then return refuse(err) end
   local page = tl.projectFolder() .. name
   if pageExists(page) then return refuse(page .. " already exists") end
-  -- The empty line is for the text cursor, which SilverBullet puts on the first
+  --[==[ The empty line is for the text cursor, which SilverBullet puts on the first
   -- line after the frontmatter: on the board's line it shows the board's source.
-  -- object.createPage, so a page made meanwhile is not written over
+  -- object.createPage, so a page made meanwhile is not written over ]==]
   local ok, err = pcall(object.createPage, page, {}, "---\ntags: project\nstatus: " .. yamlWrite(status)
     .. "\n---\n\n${throughline.board()}\n\n## Tasks\n\n## Updates\n")
   if not ok then
@@ -4665,10 +5371,10 @@ function tl.newProject(name, status)
   return page
 end
 
--- tl.newTask with its text given: writes the task page in `state` (by
+--[==[ tl.newTask with its text given: writes the task page in `state` (by
 -- default the first planned one) without asking or saying anything. Returns
 -- the page's name, or nil and why there is none; or the name and what is
--- missing, when the project page could not be written.
+-- missing, when the project page could not be written. ]==]
 local function newTaskFrom(text, project, state)
   if type(text) ~= "string" then return nil, "Use throughline.newTask(text, project, state)" end
   text = trim(text)
@@ -4691,10 +5397,10 @@ local function newTaskFrom(text, project, state)
   return target, missing
 end
 
--- Throughline: New task, from any page: asks for the text and the project,
+--[==[ Throughline: New task, from any page: asks for the text and the project,
 -- and writes the task page without leaving the page you are on. The
 -- picker lists the open page first when it is a project, then No project,
--- then the other projects. With `text` it asks nothing; see newTaskFrom.
+-- then the other projects. With `text` it asks nothing; see newTaskFrom. ]==]
 function tl.newTask(text, project, state)
   if text ~= nil then return newTaskFrom(text, project, state) end
   local nobody = unattended("throughline.newTask(text, project, state)")
@@ -4704,22 +5410,22 @@ function tl.newTask(text, project, state)
   local here = editor.getCurrentPage()
   local projects, first = {}, nil
   for _, p in ipairs(tl.projectList()) do
-    if p.name == here then first = p.name else table.insert(projects, { name = p.name, project = p.name }) end
+    if p.name == here then first = p.name else table.insert(projects, { name = p.name, page = p.name, icon = "folder" }) end
   end
   table.sort(projects, function(a, b) return a.name < b.name end)
-  table.insert(projects, 1, { name = "No project" })
-  if first then table.insert(projects, 1, { name = first, project = first }) end
+  table.insert(projects, 1, { name = "No project", icon = "folder-x" })
+  if first then table.insert(projects, 1, { name = first, page = first, icon = "folder" }) end
   local choice = pick("Project for " .. text, projects)
   if not choice then return end
-  local ok, target = pcall(createTask, text, " ", choice.project)
+  local ok, target = pcall(createTask, text, " ", choice.page)
   if not ok then return tl.failed(nil, "Could not create the task: " .. tostring(target)) end
   editor.flashNotification(named(tl.plainText(text)) .. " created")
 end
 
--- The demo's pages: four projects, one per status and health, with tasks
+--[==[ The demo's pages: four projects, one per status and health, with tasks
 -- in every state, dates, a blocker, progress, subtasks and time. Task pages
 -- first, project pages last, so a project page is written once its tasks
--- exist. Built from `now` and the folder settings when the command runs.
+-- exist. Built from `now` and the folder settings when the command runs. ]==]
 local function demoPages(now)
   local pf = tl.projectFolder()
   local folder = tl.taskFolder() .. "Demo/"
@@ -4799,15 +5505,15 @@ function tl.createDemoProject()
   editor.navigate(project)
 end
 
-command.define { name = "Throughline: New task", key = "Mod-. n", opensInput = true, run = function() throughline.newTask() end }
+command.define { name = "Throughline: New task", key = "Mod-. n", icon = "square-pen", requireMode = "rw", priority = 10, opensInput = true, run = function() throughline.newTask() end }
 -- the same from the top bar, which phones show too
 actionButton.define { icon = "square-pen", description = "New task", command = "Throughline: New task" }
-command.define { name = "Throughline: New project", run = function() throughline.newProject() end }
-command.define { name = "Throughline: Create demo project", run = function() throughline.createDemoProject() end }
-command.define { name = "Throughline: Post update", run = function() throughline.postUpdate() end }
-command.define { name = "Throughline: Set project status", run = function() throughline.pickProjectStatus() end }
+command.define { name = "Throughline: New project", icon = "folder-plus", requireMode = "rw", opensInput = true, run = function() throughline.newProject() end }
+command.define { name = "Throughline: Create demo project", icon = "flask-conical", requireMode = "rw", run = function() throughline.createDemoProject() end }
+command.define { name = "Throughline: Post update", icon = "message-square", requireMode = "rw", opensInput = true, run = function() throughline.postUpdate() end }
+command.define { name = "Throughline: Set project status", icon = "circle-dot", requireMode = "rw", opensInput = true, run = function() throughline.pickProjectStatus() end }
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Focus
 --
 -- Every open task in the space, sorted into fixed sections. The list is
@@ -4817,7 +5523,7 @@ command.define { name = "Throughline: Set project status", run = function() thro
 -- The tree always holds every open task; the filter bar only hides rows,
 -- with a style sheet over the classes each row carries, so changing a filter
 -- does not wait for the tree to load again.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 local focusSections = {
   { key = "overdue",  label = "Overdue" },
@@ -4834,11 +5540,11 @@ local function earliest(a, b)
   return a or b
 end
 
--- The section a task belongs to. Dates come first, so a backlog task that is
+--[==[ The section a task belongs to. Dates come first, so a backlog task that is
 -- due still shows up when it is due. Only a passed due date is overdue; a
 -- scheduled date that has come means the task is ready to start, so it goes
 -- to Today unless the task is already being worked on. `horizon` is the end
--- of Upcoming.
+-- of Upcoming. ]==]
 local function focusSection(t, now, horizon)
   local cat = tl.categoryOf(t.state)
   local due = t.due and tostring(t.due) or nil
@@ -4853,27 +5559,25 @@ local function focusSection(t, now, horizon)
   return "later"
 end
 
--- Every open task in the space: task-page sources, every task on other
--- pages, and dated subtasks on task pages. Library pages are left out. The
--- second result maps a task page to its own task, open or not; those tasks
--- have the states Throughline just wrote (tl.sources).
-local function focusTasks()
-  local folder = tl.taskFolder()
-  local all = cleanTasks(query[[from index.tasks() where _.tag == "task"]])
-  local sourceOf = {}
-  for _, t in ipairs(tl.sources(nil, all)) do sourceOf[t.page] = t end
-  local out = {}
-  local gone = next(tl.deleting) and tl.deleting or {}
-  for _, t in ipairs(all) do
-    if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
-      local own = sourceOf[t.page]
-      local odd = t.written or {}
-      if not startsWith(t.page, folder) or (own and own.pos == t.pos) or t.due or t.scheduled or odd.due or odd.scheduled then
-        table.insert(out, t)
-      end
-    end
-  end
-  return out, sourceOf
+-- The tasks on `page` with the states Throughline just wrote: `list`, those the index
+-- has there, or a copy of it. Also the page's own task, on a task page.
+function tl.shownTasks(page, list, folder)
+  if string.sub(page, 1, #folder) ~= folder then return list, nil end
+  local own = tl.ownTask(list)
+  if not own or not tl.pending[page] or contains(list, own) then return list, own end
+  local shown = {}
+  for i, t in ipairs(list) do shown[i] = t.pos == own.pos and own or t end
+  return shown, own
+end
+
+--[==[ Whether Focus shows task `t`, on a page of its own when `own` is that page's task:
+-- open task-page sources, open tasks on other pages, and dated open subtasks on task
+-- pages. Library pages are left out, and those deleted. ]==]
+function tl.inFocus(t, own, folder)
+  if isClosed(t) then return false end
+  if own == t or string.sub(t.page, 1, #folder) ~= folder or t.due or t.scheduled then return true end
+  local odd = t.written
+  return odd ~= nil and (odd.due or odd.scheduled) ~= nil
 end
 
 -- the top-level folder of a page, "" for a page at the top level
@@ -4881,11 +5585,11 @@ local function folderOf(page)
   return string.match(page, "^([^/]+)/") or ""
 end
 
--- The date ranges a task falls in, as space-separated words for the "when"
+--[==[ The date ranges a task falls in, as space-separated words for the "when"
 -- filter: overdue (the due date has passed), today (due today, or scheduled
 -- today or earlier), week, month, or undated.
 -- `ends` holds the last day of the next 7 and 30 days, worked out once per
--- render: { week =, month = }.
+-- render: { week =, month = }. ]==]
 local function whenTokens(t, now, ends)
   local d = t._date
   if not d then return "undated" end
@@ -4911,19 +5615,19 @@ local function indexedText(text)
   return (string.gsub(s, "%s%$[%w_%-]+", " "))
 end
 
--- A task's text for telling tasks apart, from a page or from the index, which
+--[==[ A task's text for telling tasks apart, from a page or from the index, which
 -- joins lines: as indexedText, with one space between words. A task that is
--- only links keeps those.
+-- only links keeps those. ]==]
 local function taskWords(text)
   local s = trim(string.gsub(indexedText(text), "[%s\\]+", " "))
   local plain = tl.plainText(s)
   return plain ~= "" and plain or s
 end
 
--- Whether the task whose text starts at `from` of `text` is the one the index
+--[==[ Whether the task whose text starts at `from` of `text` is the one the index
 -- has as `name`, where the index's exact position leads: with all of `name`
 -- in the paragraph there, however its lines are broken, and at least the
--- task's whole first line, which ends at `e`, in `name`.
+-- task's whole first line, which ends at `e`, in `name`. ]==]
 local function sameTask(text, from, e, name)
   local function tight(s) return (string.gsub(indexedText(s), "[%s>\\]+", "")) end
   local want, line = tight(name), tight(string.sub(text, from, e))
@@ -4933,14 +5637,61 @@ local function sameTask(text, from, e, name)
   return startsWith(tight(string.sub(text, from, stop - 1)), want)
 end
 
--- Set the state of the task at `pos` on `page`, for tasks that are not a task
+--[==[ Keep the focus in Focus list `list`, an element. A picker that closes, a command that
+-- ran, or a row that is gone gives it to the editor or to nothing, now or a moment
+-- later, and the next keys would go into the page. It goes to the row of the task `row`
+-- was for, else to the list. With `lost`, only when nothing has it, not the editor. ]==]
+function tl.holdFocus(list, row, lost)
+  local path = row and string.match(tostring(row.getAttribute("data-path") or ""), "\t.*$")
+  local function hold()
+    local at = js.window.document.activeElement
+    if not list or not list.isConnected or tl.popover then return end
+    if at and at ~= js.window.document.body and (lost or not at.matches(".cm-content")) then return end
+    local to = path and list.querySelector(".tl-task" .. string.gsub(attrSelector("data-path", path), "=", "$=", 1))
+    if not to or to.getClientRects().length == 0 then to = list end
+    to.focus(js.tojs({ preventScroll = true }))
+  end
+  hold()
+  js.window.setTimeout(hold, 400)
+end
+
+-- What tells a task from another with the same text: its state and its attributes.
+function tl.twinPrint(state, text)
+  local out = { state }
+  for _, a in ipairs(attrsIn(text)) do table.insert(out, a.key .. "=" .. a.value) end
+  return table.concat(out, "\t")
+end
+
+-- Where the task at `pos` stands among those with its text in `tasks`, those the index
+-- has on its page: { nth =, prints = }, for tl.setTaskStateAt. nil when it is not there.
+function tl.twinsOf(tasks, pos)
+  local name
+  for _, t in ipairs(tasks or {}) do if t.pos == pos then name = taskWords(t.name) end end
+  if not name then return nil end
+  local same, twins = {}, { prints = {} }
+  for _, t in ipairs(tasks) do if taskWords(t.name) == name then table.insert(same, t) end end
+  table.sort(same, function(a, b) return a.pos < b.pos end)
+  for i, t in ipairs(same) do
+    if t.pos == pos then twins.nth = i end
+    twins.prints[i] = tl.twinPrint(t.state, t.text or "")
+  end
+  return twins
+end
+
+--[==[ Set the state of the task at `pos` on `page`, for tasks that are not a task
 -- page's own. `name` is the task's text as the index has it. The position
 -- comes from the index and goes stale once an earlier line on the page
 -- changes length, so the task there must have that text; otherwise it is
 -- looked up by its text, and must be the only one with it. Returns the state
 -- it had, or nil and why nothing was written; with `expect`, writes only
--- while the task is in that state (an Undo).
-function tl.setTaskStateAt(page, pos, name, state, expect)
+-- while the task is in that state (an Undo). The edit and `undo` are as for
+-- tl.setTaskPageState.
+--
+-- With `twins`, from tl.twinsOf, the position is not asked: the tasks on the page with
+-- that text must be as many as the index has, and when there are several, in the same
+-- states and with the same attributes. Then it is the one at the same place among them.
+-- For an Undo, `twins.after` is what they are once this is written. ]==]
+function tl.setTaskStateAt(page, pos, name, state, expect, undo, twins)
   return attempt(page, function()
     local text = tl.read(page)
     local want = taskWords(name or "")
@@ -4969,6 +5720,30 @@ function tl.setTaskStateAt(page, pos, name, state, expect)
       task = taskAt(st)
       if task and task.words ~= want then task = nil end
     end
+    -- the tasks on the page with this text, not those in code
+    local function alike()
+      local pg, out = tl.readPage(text), {}
+      for i, from in ipairs(pg.starts) do
+        local other = pg.ls[i] and pg.kinds[i] ~= "code" and taskAt(from)
+        if other and other.words == want then table.insert(out, other) end
+      end
+      return out
+    end
+    local function prints(list)
+      local out = {}
+      for i, o in ipairs(list) do out[i] = tl.twinPrint(o.cur, string.sub(text, o.from, taskEndIn(text, o.at, o.to))) end
+      return out
+    end
+    if twins and want ~= "" then
+      local all = alike()
+      local same = #all == #twins.prints
+      if same and #all > 1 then same = table.concat(prints(all), "\n") == table.concat(twins.prints, "\n") end
+      if same then
+        task = all[twins.nth]
+      elseif #all > 0 or #twins.prints > 1 then
+        return nil, "The tasks on " .. page .. " with that text have changed since. Nothing was changed."
+      end
+    end
     if not task and want ~= "" then
       local p = 1
       while p <= #text do
@@ -4982,14 +5757,24 @@ function tl.setTaskStateAt(page, pos, name, state, expect)
     end
     if not task then return nil, "Could not find that task on " .. page end
     if expect and task.cur ~= expect then return nil, "That task has changed since. Nothing was changed." end
-    if task.cur ~= state then writeState(page, task.at - 1, task.cur, state, text) end
-    return task.cur
+    local back = undo and tl.takeBack(text, task.at, undo)
+    if back then
+      tl.write(page, back)
+      return task.cur
+    end
+    if undo and undo.repeated then return nil, "That task has changed since. Nothing was changed." end
+    local edit = task.cur ~= state and writeState(page, task.at - 1, task.cur, state, text, undo and undo.dates) or nil
+    if twins and not undo then
+      text = tl.read(page)
+      twins.after = { nth = twins.nth, prints = prints(alike()) }
+    end
+    return task.cur, edit
   end)
 end
 
--- The states the stylesheet has an icon for, as shownState names them. A
+--[==[ The states the stylesheet has an icon for, as shownState names them. A
 -- tree row carries its state as a class, tl-s-<state>, tl-s-other for any
--- state that is not in this list.
+-- state that is not in this list. ]==]
 local ICON_STATES = { "todo", "done", "DOING", "WAITING", "BLOCKED", "CANCELLED", "BACKLOG" }
 
 local function stateClass(state)
@@ -5006,29 +5791,32 @@ local function markRow(row, state)
   if tl.isClosedState(state) then row.classList.add("tl-row-closed") else row.classList.remove("tl-row-closed") end
 end
 
--- A click on a Focus row's icon, or Change state in its ⋯ menu. `o` is the
+--[==[ A click on a Focus row's icon, or Change state in its ⋯ menu. `o` is the
 -- task as focusRows describes it, `row` its element. A task page's task opens
 -- the task panel, as a projection does. Any other task gets the state picker:
 -- the state is written, the row updated in place, and a notification offers
 -- to undo it when the task is on another page. `anchor` is what the panel
--- opens under; `keyboard`: focus goes to the panel, and back to the row.
-function tl.pickRowState(o, row, anchor, keyboard)
+-- opens under; `keyboard`: focus goes to the panel, and back to the row. ]==]
+function tl.pickRowState(o, row, anchor, keyboard, twins)
   local page, pos, title, text = o.page, o.pos, o.label, o.text or o.label
   if o.source then
     tl.openTaskPopover(page, anchor, keyboard)
     return
   end
-  local choice = pickState("State: " .. title)
+  local list = row.closest(".tl-focus")
+  local choice = pickState("State: " .. title, o.state)
+  tl.holdFocus(list, row)
   if not choice then return end
   local state = choice.state
-  local old, why = tl.setTaskStateAt(page, pos, text, state)
+  local old, why = tl.setTaskStateAt(page, pos, text, state, nil, nil, twins)
   if not old then return tl.failed(row, why) end
   tl.clearFailed(row)
-  markRow(row, state)
+  local now = why and why.repeated and why.state or state
+  markRow(row, now)
   tl.refreshStates()
-  if old ~= state and page ~= editor.getCurrentPage() then
-    changed(named(title) .. " moved to " .. tl.labelOf(state), function()
-      local back, err = tl.setTaskStateAt(page, pos, text, old, state)
+  if old ~= state then
+    tl.sayMoved(page, title, state, why, function()
+      local back, err = tl.setTaskStateAt(page, pos, text, old, now, why, twins and twins.after)
       if not back then return tl.failed(nil, "Could not undo: " .. err) end
       if row.isConnected then markRow(row, old) end
       return true
@@ -5054,10 +5842,10 @@ local function decodeFilter(s)
   return f
 end
 
--- What the filter bar can match task `t` on, as a set of "key=value"
+--[==[ What the filter bar can match task `t` on, as a set of "key=value"
 -- strings in the filter's own words. A task passes a filter when it has
 -- every pair of the filter. `t` has the _project and _date tl.focus works
--- out; `folder` is the task folder, `now` and `ends` are as in whenTokens.
+-- out; `folder` is the task folder, `now` and `ends` are as in whenTokens. ]==]
 local function facetsOf(t, now, ends, folder)
   local top = folderOf(t.page)
   local out = {
@@ -5072,9 +5860,9 @@ local function facetsOf(t, now, ends, folder)
   return out
 end
 
--- A class name for a facet: tl-f1, tl-f2, ... in the order they are first
+--[==[ A class name for a facet: tl-f1, tl-f2, ... in the order they are first
 -- seen, the same until the tab reloads. Names of projects and tags can hold
--- anything, so they are not made into class names themselves.
+-- anything, so they are not made into class names themselves. ]==]
 tl.facetClasses = tl.facetClasses or { n = 0, of = {} }
 local function facetClass(facet)
   local c = tl.facetClasses
@@ -5085,18 +5873,12 @@ local function facetClass(facet)
   return c.of[facet]
 end
 
--- Group `tasks`, a list of { section =, facets = }, for filterCounts: how many
--- there are, how many per section, and the tasks that have each facet.
+-- `tasks`, a list of { section =, facets = }, for filterCounts: how many there are, how
+-- many per section, and the list.
 local function facetIndex(tasks)
-  local index = { total = #tasks, sections = {}, having = {} }
-  for _, t in ipairs(tasks) do
-    index.sections[t.section] = (index.sections[t.section] or 0) + 1
-    for f in pairs(t.facets) do
-      index.having[f] = index.having[f] or {}
-      table.insert(index.having[f], t)
-    end
-  end
-  return index
+  local sections = {}
+  for _, t in ipairs(tasks) do sections[t.section] = (sections[t.section] or 0) + 1 end
+  return { total = #tasks, sections = sections, all = tasks }
 end
 
 -- What filter `f` leaves of the tasks in `index`: how many there are, and how
@@ -5109,10 +5891,12 @@ local function filterCounts(index, f)
   if #want == 0 then return index.total, index.sections end
   local total, by = 0, {}
   for s in pairs(index.sections) do by[s] = 0 end
-  for _, t in ipairs(index.having[want[1]] or {}) do
-    local ok = true
+  local first = want[1]
+  for _, t in ipairs(index.all) do
+    local ok = t.facets[first]
     for i = 2, #want do
-      if not t.facets[want[i]] then ok = false; break end
+      if not ok then break end
+      ok = t.facets[want[i]]
     end
     if ok then
       total = total + 1
@@ -5122,9 +5906,9 @@ local function filterCounts(index, f)
   return total, by
 end
 
--- The style sheet that shows filter `f` in the Focus list `scope` (a
+--[==[ The style sheet that shows filter `f` in the Focus list `scope` (a
 -- selector): it hides the rows without the filter's classes and the sections
--- left empty, and writes each section's count after its name.
+-- left empty, and writes each section's count after its name. ]==]
 local function filterCss(scope, f, by)
   local need, css = "", {}
   for _, k in ipairs(filterKeys) do
@@ -5163,14 +5947,19 @@ local function applyFilter(list, remember)
   local shown, by = filterCounts(list.index, f)
   list.style.textContent = filterCss(list.scope, f, by)
   list.count.textContent = tostring(shown)
-  list.empty.textContent = list.index.total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
+  if list.filterButton then
+    local set = 0
+    for _ in pairs(f) do set = set + 1 end
+    list.filterButton.textContent = set > 0 and "Filter · " .. set or "Filter"
+  end
+  list.empty.textContent = list.total == 0 and "No open tasks. Write one on any page, - [ ] like this, or type /task."
     or "Nothing matches. Clear a filter, or enjoy the quiet."
   if shown == 0 then list.empty.classList.remove("tl-hide") else list.empty.classList.add("tl-hide") end
 end
 
--- Throughline: Filter Focus, the filter bar from the keyboard. Pick a Focus
+--[==[ Throughline: Filter Focus, the filter bar from the keyboard. Pick a Focus
 -- list on screen, a filter, then one of that dropdown's own options; repeat
--- until Escape. It works the widget's own dropdowns and Reset button.
+-- until Escape. It works the widget's own dropdowns and Reset button. ]==]
 local FILTER_NAMES = { project = "Project", state = "State", when = "When", tag = "Tag", source = "Pages" }
 
 local function focusRoot(key)
@@ -5192,7 +5981,7 @@ function tl.filterFocus()
     local rows = {}
     for i = 0, roots.length - 1 do
       local k = roots.item(i).getAttribute("data-key")
-      table.insert(rows, { name = "Focus list " .. (i + 1), description = k, key = k })
+      table.insert(rows, k == tl.focusPanelKey and { name = "Focus panel", key = k } or { name = "Focus list " .. (i + 1), description = k, key = k })
     end
     local c = pick("Which Focus list?", rows)
     if not c then return end
@@ -5235,7 +6024,7 @@ function tl.filterFocus()
   end
 end
 
-command.define { name = "Throughline: Filter Focus", run = function() throughline.filterFocus() end }
+command.define { name = "Throughline: Filter Focus", icon = "list-filter", opensInput = true, run = function() throughline.filterFocus() end }
 
 -- One filter dropdown of Focus list `list`. `options` holds { value, label }
 -- entries or { group, options } groups; `value` is the current choice.
@@ -5262,34 +6051,26 @@ local function filterSelect(list, key, allLabel, options, value)
   }
 end
 
--- The project a Focus row belongs to: the first project the task links to,
+--[==[ The project a Focus row belongs to: the first project the task links to,
 -- else the project page it sits on, else (for a subtask on a task page) the
--- project its task page's task links to. `projects` is a set of page names.
-local function focusProjectOf(t, projects, sourceOf)
+-- project its task page's task links to. `projects` is a set of page names. ]==]
+local function focusProjectOf(t, projects, own)
   for _, l in ipairs(t.links or {}) do
     if projects[l] then return l end
   end
   if projects[t.page] then return t.page end
-  local src = sourceOf[t.page]
-  if src and src ~= t then
-    for _, l in ipairs(src.links or {}) do
+  if own and own ~= t then
+    for _, l in ipairs(own.links or {}) do
       if projects[l] then return l end
     end
   end
 end
 
-local function sortedKeys(set)
-  local out = {}
-  for k in pairs(set) do table.insert(out, k) end
-  table.sort(out)
-  return out
-end
-
--- The dropdowns of the filter bar. Their choices are built from what the list
+--[==[ The dropdowns of the filter bar. Their choices are built from what the list
 -- actually contains (projects, tags and folders in use), plus the configured
 -- open states. `inUse` holds sets of projects, tags and folders. What the
 -- filter is set to, or starts from, is a choice even with no task there, and
--- also when Focus does not know it: dropped, it would leave every task on show.
+-- also when Focus does not know it: dropped, it would leave every task on show. ]==]
 local fillFilterBar
 local function focusFilters(list, inUse)
   local current = list.filter
@@ -5388,11 +6169,11 @@ local function isLinkTarget(inner)
     or string.find(inner, "^%s*[^%s<]%S*%s+%([^()]*%)%s*$")
 end
 
--- Escape what SilverBullet's Markdown would drop or run instead of showing:
+--[==[ Escape what SilverBullet's Markdown would drop or run instead of showing:
 -- HTML tags, ${...}, [x] without a link after it, and unclosed backticks.
 -- Code, links, <https://...> and what is already escaped stay as they are.
 -- A space before code or a link gets a zero-width space after it: without it
--- SilverBullet moves the space into the code or link, where it shows.
+-- SilverBullet moves the space into the code or link, where it shows. ]==]
 local function escapeTitle(s)
   local out = ""
   local function add(piece)
@@ -5447,12 +6228,12 @@ local function escapeTitle(s)
   return out
 end
 
--- The title of a task as Markdown for a Focus row, or nil when it has no
+--[==[ The title of a task as Markdown for a Focus row, or nil when it has no
 -- markup and the plain label will do. That is faster: SilverBullet parses
 -- only the titles that get one. A title is one line of text, so what would
 -- start a heading, list, quote, rule or code block is escaped; SilverBullet
 -- leaves those marks, or the whole line, out.
--- `page`, where the task is, is what a relative link in it starts from.
+-- `page`, where the task is, is what a relative link in it starts from. ]==]
 local function titleMarkdown(title, page)
   if not string.find(title, "[%*_`~=%[<\\]") and not string.find(title, "://", 1, true) then return nil end
   local text = string.gsub(title, "^(%d+)([%.%)] )", "%1\\%2")
@@ -5471,92 +6252,321 @@ function tl.titleElement(title, page)
   return markdown.renderToDom(widget.markdownSummary(md.text, md))
 end
 
--- Every open task as rows for SilverBullet's tree: a folder row per
+--[==[ Every open task as rows for SilverBullet's tree: a folder row per
 -- section, and under it a row per task, its chips, and in `cls` the classes
 -- for its state and for each thing it can be filtered on. The tree reads the
 -- hierarchy from `name`, "<section>TAB<task>"; a task page's own task is
 -- "p:<page>" there, so tl.syncWidgets can find its row. Every Focus list has
--- the same rows; what differs is the filter. Returns { rows =, byName = (the
--- task rows by `name`), index = (for filterCounts), used = (for focusFilters),
--- choices = (`used` as text, to see whether it changed) }.
-local function focusData()
+-- the same rows; what differs is the filter.
+--
+-- An entry is one task in Focus: { section =, key = (what it is sorted by), facets =,
+-- row =, project =, blocker = (the page of the task that blocks it, which its chip tells
+-- of), t = (the task), mates = (every task on its page, as tl.shownTasks has
+-- them) }. `t` and `mates` are always of one moment, so that where `t` stands among tasks
+-- with the same text can be told (tl.twinsOf). ]==]
+
+-- What the entries of one drawing have in common.
+function tl.focusFrom()
   local now = today()
-  local horizon = addDays(now, tl.upcomingDays())
-  local ends = { week = addDays(now, 7), month = addDays(now, 30) }
-  local folder = tl.taskFolder()
-  local tasks, sourceOf = focusTasks()
   local projects = {}
   for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
+  return { now = now, horizon = addDays(now, tl.upcomingDays()), projects = projects, folder = tl.taskFolder(),
+    ends = { week = addDays(now, 7), month = addDays(now, 30) }, looks = {}, dates = {} }
+end
 
-  -- sort every task into its section, and note what the filter bar can offer
-  local bySection = {}
-  for _, s in ipairs(focusSections) do bySection[s.key] = {} end
-  local used = { projects = {}, tags = {}, folders = {} }
-  for _, t in ipairs(tasks) do
-    t._project = focusProjectOf(t, projects, sourceOf)
-    t._date = earliest(t.due and tostring(t.due) or nil, t.scheduled and tostring(t.scheduled) or nil)
-    -- sort keys, worked out once rather than in every comparison
-    t._title = tl.titleText(t.name, t.page)
-    t._rank = tl.categoryOf(t.state) == "active" and 0 or 1
-    table.insert(bySection[focusSection(t, now, horizon)], t)
-    if t._project then used.projects[t._project] = true end
-    for _, tag in ipairs(t.tags or {}) do used.tags[tag] = true end
-    used.folders[folderOf(t.page)] = true
+-- The facets of a task and the classes of its row. Many tasks have the same: they are
+-- worked out once for each project, state, dates, folder and tags. `date` tells the dates.
+function tl.lookOf(t, date, from)
+  local top = string.match(t.page, "^([^/]+)/") or ""
+  local id = (t._project or "") .. "\t" .. t.state .. "\t" .. date .. "\t" .. top
+    .. (string.sub(t.page, 1, #from.folder) == from.folder and "\tt\t" or "\t\t")
+  if t.tags and #t.tags > 0 then id = id .. table.concat(t.tags, "\t") end
+  local look = from.looks[id]
+  if not look then
+    local facets = facetsOf(t, from.now, from.ends, from.folder)
+    local cls = "tl-task " .. stateClass(t.state)
+    for f in pairs(facets) do cls = cls .. " " .. facetClass(f) end
+    look = { facets = facets, cls = cls }
+    from.looks[id] = look
   end
+  return look
+end
 
-  -- within a section: started work first, then by date, then by name
-  local rows, byName, all = {}, {}, {}
-  for _, s in ipairs(focusSections) do
-    local inSection = bySection[s.key]
-    table.sort(inSection, function(a, b)
-      if a._rank ~= b._rank then return a._rank < b._rank end
-      local da, db = a._date or "9999", b._date or "9999"
-      if da ~= db then return da < db end
-      return a._title < b._title
-    end)
-    if #inSection > 0 then
-      table.insert(rows, { name = s.key, label = s.label, cls = "tl-sec tl-sec-" .. s.key, isFolder = true })
-    end
-    for _, t in ipairs(inSection) do
-      local own = sourceOf[t.page]
-      local isSource = own ~= nil and own.pos == t.pos
-      local facets = facetsOf(t, now, ends, folder)
-      local cls = "tl-task " .. stateClass(t.state)
-      for f in pairs(facets) do cls = cls .. " " .. facetClass(f) end
-      local chips = {}
+-- Within a section: started work first, then by date, then by name, then by where it is.
+-- As one text, which is compared at once.
+local function sortKey(e)
+  local t = e.t
+  return (tl.categoryOf(t.state) == "active" and "0" or "1") .. (t._date or "9999") .. "\t" .. e.row.label
+    .. "\t" .. t.page .. "\t" .. string.sub("0000000" .. t.pos, -8)
+end
+
+-- Add the entries for the tasks on `page` to `out`; `list` as the index has them.
+function tl.addEntries(out, page, list, own, from)
+  if string.sub(page, 1, 8) == "Library/" or tl.deleting[page] or tl.gonePages[page] then return end
+  local now, folder = from.now, from.folder
+  for _, t in ipairs(list) do
+    if tl.inFocus(t, own, folder) then
+      local isSource = own == t
+      t._project = focusProjectOf(t, from.projects, own)
+      t._date = earliest(t.due and tostring(t.due) or nil, t.scheduled and tostring(t.scheduled) or nil)
+      local title = tl.titleText(t.name, page)
+      local date = t._date and (t.due or "") .. "\t" .. (t.scheduled or "") or ""
+      local look, chips = tl.lookOf(t, date, from), {}
       if t._project then
         table.insert(chips, { cssClass = "tl-chip tl-pchip", title = t._project, text = basename(t._project) })
       end
       -- a task page's own task needs no "where"; any other task names its page
       if not isSource then
-        table.insert(chips, { cssClass = "tl-chip tl-src", title = "on " .. t.page, text = t.page })
+        table.insert(chips, { cssClass = "tl-chip tl-src", title = "on " .. page, text = page })
       end
-      for _, c in ipairs(dateChips(t, now)) do table.insert(chips, c) end
-      local blocked = blockedChip(t.blockedBy)
+      if t.written then
+        for _, c in ipairs(dateChips(t, now)) do table.insert(chips, c) end
+      elseif t._date then
+        local dates = from.dates[date]
+        if not dates then
+          dates = dateChips(t, now)
+          from.dates[date] = dates
+        end
+        for _, c in ipairs(dates) do table.insert(chips, c) end
+      end
+      local again = t["repeat"] ~= nil and tl.repeatChip(t)
+      if again then table.insert(chips, again) end
+      local blocked = t.blockedBy ~= nil and blockedChip(t.blockedBy)
       if blocked then table.insert(chips, blocked) end
+      local section = focusSection(t, now, from.horizon)
       -- not t.ref in the name: SilverBullet makes that the bare word for a task
       -- with a $word in it, so two tasks can share it
-      local row = {
-        name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.page .. "@" .. t.pos),
-        label = t._title, title = titleMarkdown(t._title, t.page), cls = cls, chips = chips,
-        text = t.name, page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
-      }
-      table.insert(rows, row)
-      byName[row.name] = row
-      table.insert(all, { section = s.key, facets = facets })
+      local e = { section = section, facets = look.facets, project = t._project, blocker = blocked and tl.parentIn(t.blockedBy) or nil,
+        t = t, mates = list, row = {
+        name = section .. "\t" .. (isSource and "p:" .. page or page .. "@" .. t.pos),
+        label = title, title = titleMarkdown(title, page), cls = look.cls, chips = chips,
+        text = t.name, page = page, pos = t.pos, ref = tl.placeOf(t), state = t.state, source = isSource,
+      } }
+      e.key = sortKey(e)
+      out[#out + 1] = e
     end
   end
+end
+
+--[==[ `data` with all that follows from data.sections, section -> its entries in order:
+-- rows, byName (the task rows by `name`), entries (the same for the entries), all (every entry), index (for
+-- filterCounts), used (for focusFilters) and choices (`used` as text, to see whether it
+-- changed). ]==]
+function tl.focusAssemble(data)
+  local rows, byName, entries, all = {}, {}, {}, {}
+  local projects, tags, folders = {}, {}, {}
+  for _, s in ipairs(focusSections) do
+    local list = data.sections[s.key]
+    if #list > 0 then
+      rows[#rows + 1] = { name = s.key, label = s.label, cls = "tl-sec tl-sec-" .. s.key, isFolder = true }
+    end
+    for _, e in ipairs(list) do
+      local row = e.row
+      rows[#rows + 1] = row
+      byName[row.name] = row
+      entries[row.name] = e
+      all[#all + 1] = e
+      if e.project then projects[e.project] = true end
+      if e.t.tags then
+        for _, tag in ipairs(e.t.tags) do tags[tag] = true end
+      end
+      folders[row.page] = true
+    end
+  end
+  local used = { projects = projects, tags = tags, folders = {} }
+  for page in pairs(folders) do used.folders[folderOf(page)] = true end
   local choices = {}
   for _, set in ipairs({ used.projects, used.tags, used.folders }) do
     table.insert(choices, table.concat(sortedKeys(set), "\n"))
   end
-  return { rows = rows, byName = byName, index = facetIndex(all), used = used, choices = table.concat(choices, "\t") }
+  data.rows, data.byName, data.entries, data.all, data.index = rows, byName, entries, all, facetIndex(all)
+  data.used, data.choices = used, table.concat(choices, "\t")
+  return data
 end
 
--- How tall each Focus list last was: `box`, the element SilverBullet puts the
+function tl.setOf(...)
+  local out = {}
+  for _, set in ipairs({ ... }) do
+    for k in pairs(set) do out[k] = true end
+  end
+  return out
+end
+
+--[==[ The whole list, made anew. Beside what tl.focusAssemble adds: from (focusFrom), tasks (page ->
+-- every task on it, open or not, as tl.shownTasks has them), and what tl.focusPatch goes by:
+-- turn and made (those of the index it is from), hidden (the pages being deleted) and
+-- pending (the pages Throughline had just written). ]==]
+local function focusData()
+  tl.checkAllPending()
+  local known = tl.indexed("task") -- before the projects: see tl.focusPatch
+  local data = { turn = known.turn, made = known.made, tasks = {}, sections = {},
+    hidden = tl.setOf(tl.deleting), pending = tl.setOf(tl.pending) }
+  local from = tl.focusFrom()
+  data.from = from
+  local found, bySection, byKey = {}, {}, {}
+  for _, page in ipairs(tl.pageNames(known)) do
+    local list, own = tl.shownTasks(page, known.pages[page] or {}, from.folder)
+    data.tasks[page] = list
+    tl.addEntries(found, page, list, own, from)
+  end
+  for _, s in ipairs(focusSections) do bySection[s.key] = {} end
+  for _, e in ipairs(found) do
+    local keys = bySection[e.section]
+    keys[#keys + 1] = e.key
+    byKey[e.key] = e
+  end
+  for section, keys in pairs(bySection) do
+    table.sort(keys)
+    local list = {}
+    for i, key in ipairs(keys) do list[i] = byKey[key] end
+    data.sections[section] = list
+  end
+  return tl.focusAssemble(data)
+end
+
+-- What of a task a row is made from, its place on the page aside, as one text.
+function tl.taskPrint(t)
+  local out = { tostring(t.state), tostring(t.name), tostring(t.text), tostring(t.parent ~= nil), tostring(t.done) }
+  for _, key in ipairs({ "due", "scheduled", "repeat", "blockedBy" }) do table.insert(out, tl.textOf(t[key]) or "") end
+  for _, list in ipairs({ t.links or {}, t.tags or {} }) do table.insert(out, table.concat(list, "\n")) end
+  return table.concat(out, "\t")
+end
+
+--[==[ `data`, from focusData, brought up to date with the pages that changed since: the cost
+-- is that of those pages, not of the space. Returns `data` itself when no row looks
+-- different: its rows only got their tasks' new places; else the list as focusData would
+-- make it. nil when it has to be made anew: on another day, when a page became a project
+-- or is none any more, when more than 50 pages changed, and when the index was asked for
+-- everything again.
+--
+-- An entry of a page that changed is not altered but replaced: a list on screen can still
+-- have the one before. ]==]
+function tl.focusPatch(data)
+  tl.checkAllPending()
+  local from, turn = data.from, data.turn
+  if from.now ~= today() or from.folder ~= tl.taskFolder() then return nil end
+  -- The index first, and only then what changed and up to which turn: pages are indexed
+  -- while it is read, and another call can have read those by the time this one is done.
+  local known = tl.indexed("task")
+  local upTo, changed = known.turn, tl.changedSince(turn, 50)
+  local hidden, pending = tl.setOf(tl.deleting), tl.setOf(tl.pending)
+  if not changed or known.made ~= data.made then return nil end
+  if turn ~= upTo or #changed > 0 then
+    local n, was = 0, 0
+    for _, p in ipairs(tl.projectList()) do
+      if not from.projects[p.name] then return nil end
+      n = n + 1
+    end
+    for _ in pairs(from.projects) do was = was + 1 end
+    if n ~= was then return nil end
+  end
+  local pages = tl.setOf(pending, data.pending)
+  for _, page in ipairs(changed) do pages[page] = true end
+  for page in pairs(tl.deleting) do if not data.hidden[page] then pages[page] = true end end
+  for page in pairs(data.hidden) do if not tl.deleting[page] then pages[page] = true end end
+
+  local differ, moved, ownOf, any = {}, {}, {}, false
+  for page in pairs(pages) do
+    local was = data.tasks[page] or {}
+    local list, own = tl.shownTasks(page, known.pages[page] or {}, from.folder)
+    local same = #was == #list and (data.hidden[page] or false) == (tl.deleting[page] or false)
+    if same and was ~= list then
+      for i, t in ipairs(was) do
+        if tl.taskPrint(t) ~= tl.taskPrint(list[i]) then same = false; break end
+      end
+    end
+    if not same then
+      differ[page], ownOf[page], any = list, own or false, true
+    elseif was ~= list then
+      moved[page], any = { was = was, list = list }, true
+    end
+  end
+  -- while this read, another call can have been faster
+  if data.turn ~= turn then return tl.focusLast and tl.focusLast.turn >= data.turn and tl.focusLast or nil end
+  if not any then
+    data.turn, data.hidden, data.pending = upTo, hidden, pending
+    return data
+  end
+
+  if next(moved) then
+    for _, e in ipairs(data.all) do
+      local m = moved[e.t.page]
+      if m then
+        for i, t in ipairs(m.was) do
+          if t == e.t then
+            local now = m.list[i]
+            now._project, now._date = t._project, t._date
+            e.t, e.mates = now, m.list
+            e.row.pos, e.row.ref = now.pos, tl.placeOf(now)
+            e.key = sortKey(e)
+            break
+          end
+        end
+      end
+    end
+    for page, m in pairs(moved) do data.tasks[page] = m.list end
+  end
+  if not next(differ) then
+    data.turn, data.hidden, data.pending = upTo, hidden, pending
+    return data
+  end
+
+  -- what another page's task blocks shows its title and whether it is done
+  for _, e in ipairs(data.all) do
+    local page = e.row.page
+    if e.blocker and differ[e.blocker] and not differ[page] then
+      local list, own = tl.shownTasks(page, known.pages[page] or {}, from.folder)
+      differ[page], ownOf[page] = list, own or false
+    end
+  end
+
+  local new = { from = from, turn = upTo, made = known.made, tasks = {}, sections = {}, hidden = hidden, pending = pending }
+  for page, list in pairs(data.tasks) do new.tasks[page] = list end
+  local added, touched = {}, {}
+  for page, list in pairs(differ) do
+    new.tasks[page] = list
+    tl.addEntries(added, page, list, ownOf[page] or nil, from)
+  end
+  for _, e in ipairs(data.all) do
+    if differ[e.row.page] then touched[e.section] = true end
+  end
+  for _, e in ipairs(added) do touched[e.section] = true end
+  table.sort(added, function(a, b) return a.key < b.key end)
+  for _, s in ipairs(focusSections) do
+    local list = data.sections[s.key]
+    if touched[s.key] then
+      local coming, at, merged = {}, 1, {}
+      for _, e in ipairs(added) do if e.section == s.key then coming[#coming + 1] = e end end
+      for _, e in ipairs(list) do
+        if not differ[e.row.page] then
+          while coming[at] and coming[at].key < e.key do
+            merged[#merged + 1] = coming[at]
+            at = at + 1
+          end
+          merged[#merged + 1] = e
+        end
+      end
+      for i = at, #coming do merged[#merged + 1] = coming[i] end
+      list = merged
+    end
+    new.sections[s.key] = list
+  end
+  return tl.focusAssemble(new)
+end
+
+-- The list as it is now: the last one, brought up to date, or a new one. `data` when the
+-- caller has it from tl.focusPatch.
+tl.focusLast = nil -- one made before Throughline was loaded again is no use
+function tl.focusNow(data)
+  data = data or tl.focusLast and tl.focusPatch(tl.focusLast) or focusData()
+  if not tl.focusLast or data.turn >= tl.focusLast.turn then tl.focusLast = data end
+  return data
+end
+
+--[==[ How tall each Focus list last was: `box`, the element SilverBullet puts the
 -- list in, and `tree`, the rows. They keep the list's place while it loads, so
 -- the page under it does not move. Kept in the browser, for the next time the
--- page is loaded.
+-- page is loaded. ]==]
 tl.focusHeights = tl.focusHeights or {}
 local heights = { store = "throughline.focusHeight:" }
 
@@ -5569,10 +6579,11 @@ end
 -- called when the tree changes size: rows came, a section was folded, the
 -- window is narrower
 function heights.remember(list)
-  if list.measuring then return end
+  if list.measuring or list.phrase ~= "" then return end
   list.measuring = true
   js.window.setTimeout(function()
     list.measuring = false
+    if list.phrase ~= "" then return end -- what the find box leaves
     if not list.tree.isConnected or not list.tree.querySelector(".sb-tree") then return end
     -- embedded, it has no element of its own: the one round it is the embed's
     local box = list.root.closest(".sb-lua-directive-block:has(> div > .content > .sb-inline-view)")
@@ -5587,6 +6598,7 @@ end
 
 -- no rows, no tree: the list is as short as it looks
 function heights.forget(list)
+  if not list.heightKey or not list.tree then return end -- the panel, or not drawn yet
   list.tree.style.removeProperty("--tl-tree-height")
   local box = list.root.closest(".tl-focus-box")
   if box then box.classList.remove("tl-focus-box") end
@@ -5596,11 +6608,11 @@ function heights.forget(list)
   end
 end
 
--- SilverBullet keeps the place of a widget that is loading, but gives it up
+--[==[ SilverBullet keeps the place of a widget that is loading, but gives it up
 -- when it calls a content widget's function: until that has built the list, the
 -- element is empty and the page under it jumps up. So as soon as such an
 -- element is there (see tl.onEditorChange) it gets the height its list last
--- had. Nothing in it tells whose it is; the page's text at its place does.
+-- had. Nothing in it tells whose it is; the page's text at its place does. ]==]
 function heights.hold()
   local waiting = js.window.document.querySelectorAll("#sb-main .cm-line .sb-lua-directive-block:not(.tl-focus-box):has(> div > .content > .sb-inline-view:empty)")
   local page = waiting.length > 0 and js.window.client.currentName()
@@ -5617,22 +6629,83 @@ function heights.hold()
   end
 end
 
--- The rows for the tree of Focus list `list`; SilverBullet asks for them when
--- the list appears and again when the tasks they were made from change. A
--- list that appears starts with the rows of the last one, on this page or
--- another, and asks to be loaded again, which SilverBullet does about half a
--- second later: working them out is most of the time a list takes to appear,
--- and they have rarely changed.
-local function focusRows(list)
-  local data
-  if not list.index and tl.focusLast then
-    data = tl.focusLast
-    event.dispatch(list.refresh)
-  else
-    data = focusData()
-    tl.focusLast = data
+--[==[ What of `data`, from focusData, has every word of `phrase` in its title, for the
+-- find box: rows, byName and index as there. The sections have other names than in the
+-- whole list, so that those folded there are open here. ]==]
+function tl.findInFocus(data, phrase)
+  local words = {}
+  for w in string.gmatch(string.lower(phrase), "%S+") do table.insert(words, w) end
+  local found, inSection = {}, {}
+  for _, t in ipairs(data.all) do
+    local title, all = string.lower(t.row.label), true
+    for _, w in ipairs(words) do all = all and string.find(title, w, 1, true) ~= nil end
+    if all then
+      table.insert(found, t)
+      inSection[t.section] = inSection[t.section] or {}
+      table.insert(inSection[t.section], t.row)
+    end
   end
-  list.rows, list.index, list.used = data.byName, data.index, data.used
+  local function renamed(row)
+    local copy = {}
+    for k, v in pairs(row) do copy[k] = v end
+    copy.name = "find:" .. row.name
+    return copy
+  end
+  local rows, byName = {}, {}
+  for _, row in ipairs(data.rows) do
+    if row.isFolder and inSection[row.name] then
+      table.insert(rows, renamed(row))
+      for _, r in ipairs(inSection[row.name]) do
+        local copy = renamed(r)
+        table.insert(rows, copy)
+        byName[copy.name] = copy
+      end
+    end
+  end
+  return { rows = rows, byName = byName, index = facetIndex(found) }
+end
+
+--[==[ The rows for the tree of Focus list `list`; SilverBullet asks for them when the list
+-- appears, again when the tasks they were made from change, and when the text in the find
+-- box, `phrase`, does: those rows come from the ones the list has. A list that appears
+-- starts with the rows of the last one, on this page or another, brought up to date. When
+-- they have to be made anew it shows them as they are and asks to be loaded again, which
+-- SilverBullet does about half a second later.
+--
+-- The panel's rows read nothing here, so SilverBullet does not ask for them again:
+-- tl.loadPanel has them made and asks for it. The first time they are made here, by an
+-- event's listener: what that reads does not count. ]==]
+event.listen { name = "throughline:focusNow", run = function() tl.focusNow() end }
+local function focusRows(list, phrase)
+  list.asked = nil
+  phrase = trim(phrase or "")
+  local data = tl.focusLast
+  if not list.heightKey then
+    if not data then
+      event.dispatch("throughline:focusNow")
+      data = tl.focusLast
+    end
+    if not data then return {} end
+  elseif list.data and phrase ~= list.phrase and phrase ~= "" then
+    index.tasks() -- SilverBullet asks again only when something changes that was read the last time
+    data = list.data
+  else
+    index.tasks()
+    local now = data and tl.focusPatch(data)
+    if data and not now and not list.data and not list.reload then
+      list.reload = true
+      event.dispatch(list.refresh)
+    else
+      list.reload = nil
+      data = tl.focusNow(now)
+      tl.projectsDrawn = data.from.projects
+    end
+  end
+  if data == list.data and phrase == list.phrase then return list.shown.rows end
+  if data ~= list.data then list.before = list.data end -- the tree has its rows a moment longer
+  list.data, list.phrase, list.total = data, phrase, data.index.total
+  local shown = phrase ~= "" and tl.findInFocus(data, phrase) or data
+  list.shown, list.rows, list.index, list.used = shown, shown.byName, shown.index, data.used
 
   -- the bar is drawn again only when its choices changed, and not while one
   -- of its dropdowns is in use
@@ -5643,14 +6716,14 @@ local function focusRows(list)
   applyFilter(list, false)
 
   if #data.rows == 0 then heights.forget(list) end
-  return data.rows
+  return shown.rows
 end
 
--- Later and Backlog start folded. The tree has no option for that: with
+--[==[ Later and Backlog start folded. The tree has no option for that: with
 -- expandAll everything starts open and the sections the user folded are kept
 -- in SilverBullet's datastore. So the first time a list is shown, those two
 -- are put there. Should SilverBullet keep them elsewhere one day, they start
--- open, nothing worse.
+-- open, nothing worse. ]==]
 local function foldByDefault(host, stateKey)
   local where = { "navigator", "inline", host, stateKey, "collapsed" }
   pcall(function()
@@ -5663,12 +6736,147 @@ local function foldByDefault(host, stateKey)
   end)
 end
 
--- The frame of a Focus list: title, filter bar, and the tree. Only the tree
+-- Where to navigate to for task `t`. Not t.ref: that is the bare word for a task with a
+-- $word in it, and opens a page of that name.
+function tl.placeOf(t) return t.page .. "@" .. t.pos end
+
+-- The same for Focus entry `e`, from the index as it is now: lines may have moved since
+-- its row was made.
+function tl.placeNow(e)
+  local twins, now = tl.twinsOf(e.mates, e.t.pos), {}
+  for _, t in ipairs(tl.indexed("task").pages[e.t.page] or {}) do
+    if t.name == e.t.name then table.insert(now, t) end
+  end
+  return tl.placeOf(twins and #now == #twins.prints and now[twins.nth] or e.t)
+end
+
+--[==[ Every task for Throughline: Find task, as rows for the picker: what is being worked on,
+-- planned or on hold, backlog, done, cancelled; in each by due date, then title, and
+-- the closed ones by the day they were closed, the last one first. Task pages, tasks on
+-- other pages and subtasks; not Library pages.
+--
+-- The rows of a page are kept for the next time, until its tasks change. ]==]
+tl.foundOn = {}
+function tl.findRows()
+  tl.checkAllPending()
+  local known, from = tl.indexed("task"), tl.focusFrom()
+  local now, rank = from.now, { active = 1, planned = 2, held = 2, backlog = 3, done = 4, cancelled = 5 }
+  local id = now .. "\n" .. from.folder .. "\n" .. table.concat(sortedKeys(from.projects), "\n")
+  if tl.foundOn.id ~= id then tl.foundOn = { id = id, pages = {} } end
+  local kept, groups = tl.foundOn.pages, {}
+  for _, page in ipairs(tl.pageNames(known)) do
+    if string.sub(page, 1, 8) ~= "Library/" and not tl.deleting[page] and not tl.gonePages[page] then
+      local list, own = tl.shownTasks(page, known.pages[page] or {}, from.folder)
+      local on = kept[page]
+      if not on or on.list ~= list then
+        on = { list = list, found = {} }
+        for _, t in ipairs(list) do
+          local closed, project, chips = isClosed(t), focusProjectOf(t, from.projects, own), {}
+          if project then table.insert(chips, { cssClass = "tl-chip", title = project, text = basename(project) }) end
+          if own ~= t then table.insert(chips, { cssClass = "tl-chip", title = "on " .. page, text = page }) end
+          if closed then
+            table.insert(chips, tl.closedChip(t))
+          elseif t.due or t.written then
+            for _, c in ipairs(dateChips(t, now)) do
+              if string.find(c.cssClass, "tl-d-due", 1, true) then
+                c.text = "Due " .. (c.text == "Today" and "today" or c.text)
+                table.insert(chips, c)
+              end
+            end
+          end
+          local row = {
+            name = tl.titleText(t.name, page), project = project and basename(project) or "", chips = chips,
+            icon = tl.stateIcon(t.state), closed = closed, open = not closed, at = own == t and page or tl.placeOf(t),
+          }
+          table.insert(on.found, { row = row, rank = rank[tl.taskCategory(t)] or 2, date = closed and tl.closedOn(t) or t.due or closed and "" or "9999",
+            key = row.name .. "\t" .. row.at })
+        end
+        kept[page] = on
+      end
+      for _, f in ipairs(on.found) do
+        local group = groups[f.rank]
+        if not group then group = {}; groups[f.rank] = group end
+        local day = group[f.date]
+        if not day then day = { keys = {}, of = {} }; group[f.date] = day end
+        day.keys[#day.keys + 1] = f.key
+        day.of[f.key] = f.row
+      end
+    end
+  end
+  local rows = {}
+  for r = 1, 5 do
+    local group = groups[r] or {}
+    local days = sortedKeys(group)
+    for i = 1, #days do
+      local day = group[days[r >= 4 and #days + 1 - i or i]]
+      table.sort(day.keys)
+      for _, key in ipairs(day.keys) do rows[#rows + 1] = day.of[key] end
+    end
+  end
+  return rows
+end
+
+-- Throughline: Find task. The picker reads the tasks once, when it opens. While you
+-- type, SilverBullet puts the best match first.
+function tl.findTask()
+  local nobody = unattended("a query on index.tasks()")
+  if nobody then return nil, nobody end
+  local rows = tl.findRows()
+  if #rows == 0 then
+    editor.flashNotification("No tasks yet")
+    return
+  end
+  local choice = view.pick {
+    title = "Find task",
+    placeholder = "Title or project",
+    source = function() return rows end,
+    filter = { fields = { name = 1, project = 0.5 } },
+    segments = {
+      { label = "All", default = true },
+      { label = "Open", where = function(o) return o.open end },
+      { label = "Closed", where = function(o) return o.closed end },
+    },
+    presentation = { row = {
+      primary = "name",
+      icon = function(o) return o.icon end,
+      cssClass = function(o) return o.closed and "tl-find tl-find-closed" or "tl-find" end,
+      decorations = function(o) return o.chips end,
+    } },
+  }
+  if choice then editor.navigate(choice.at) end
+end
+command.define { name = "Throughline: Find task", key = "Mod-. f", icon = "search", opensInput = true, run = function() throughline.findTask() end }
+
+-- Keys in the find box: down goes to the rows, Enter opens the first task found, once
+-- the rows are those for what is typed.
+function tl.findKey(list, e)
+  if e.isComposing or not e.target.matches(".sb-nav-input") or e.key ~= "Enter" and e.key ~= "ArrowDown" then return end
+  e.preventDefault()
+  e.stopPropagation()
+  local enter, typed = e.key == "Enter", trim(e.target.value)
+  if enter and typed == "" then return end
+  local function go(tries)
+    if list.phrase ~= typed or list.root.querySelector('[aria-busy="true"]') then
+      if tries > 0 then js.window.setTimeout(function() go(tries - 1) end, 50) end
+      return
+    end
+    local rows = list.root.querySelectorAll(enter and ".tl-task" or ".sb-nav-row")
+    for i = 0, rows.length - 1 do
+      if rows.item(i).offsetParent then
+        if enter then rows.item(i).click() else rows.item(i).focus() end
+        return
+      end
+    end
+  end
+  go(40)
+end
+
+--[==[ The frame of a Focus list: title, filter bar, and the tree. Only the tree
 -- reads the index, so when tasks change SilverBullet updates its rows and
 -- leaves the rest alone. `opts` as for tl.focus; `this` is the page that
--- project = "this" stands for, else false.
+-- project = "this" stands for, else false. `heightKey` is nil in the Focus panel. ]==]
 local function focusFrame(opts, this, heightKey)
-  local host = editor.getCurrentPage()
+  local host, panel = editor.getCurrentPage(), heightKey == nil
 
   -- the starting filter, in the filter bar's own encoding
   local defaults = {}
@@ -5679,7 +6887,7 @@ local function focusFrame(opts, this, heightKey)
   if opts.tag then defaults.tag = opts.tag end
   if opts.source then defaults.source = opts.source end
   -- the lists of two projects embedded in one page each keep their own filter
-  local key = (this or host) .. "#" .. (opts.id or "")
+  local key = panel and tl.focusPanelKey or (this or host) .. "#" .. (opts.id or "")
   local remembered = storeGet("throughline.focus:" .. key)
 
   -- a number of its own; kept, as another list can be built while this one waits
@@ -5695,17 +6903,57 @@ local function focusFrame(opts, this, heightKey)
     count = dom.span { class = "tl-ptoolbar-count" },
     bar = dom.div { class = "tl-filterbar" },
     empty = dom.div { class = "tl-focus-empty tl-hide" },
+    filterButton = panel and tl.panelFilterButton() or nil,
     style = dom.style {},
+  }
+
+  -- before the tree, which can ask for its rows, that fill the rest, at once
+  list.root = dom.div {
+    -- sb-lua-view: SilverBullet's own styles for a tree on a page
+    class = panel and "tl-focus tl-focus-panel sb-lua-view" .. (storeGet(tl.panelStore .. "filters") and " tl-filters-open" or "")
+      or "tl-focus sb-lua-view",
+    tabindex = "-1",
+    ["data-key"] = key,
+    ["data-n"] = tostring(n),
+    list.style,
+    dom.div { class = "tl-ftoolbar", dom.span { class = "tl-ptoolbar-title", dom.text(panel and "Open tasks" or "Focus") }, list.count, list.filterButton },
+    list.bar,
+    list.empty,
   }
 
   -- the element of the row for `o`, one of focusRows' rows
   local function rowOf(o) return list.root.querySelector(".tl-task" .. attrSelector("data-path", o.name)) end
-  local stateKey = "throughline.focus" .. (opts.id and ":" .. opts.id or "")
+  -- the entry of `o`: the tree has copies of the rows, which are not told when lines
+  -- on a page move, nor are those the find box made
+  local function live(o)
+    local name = string.gsub(o.name, "^find:", "")
+    for _, data in ipairs({ list.data, list.before or list.data }) do
+      local e = data.entries[name]
+      if e and e.row.text == o.text then return e end
+    end
+  end
+  local function pickState(o, row, anchor, keyboard)
+    local e = live(o)
+    tl.pickRowState(e and e.row or o, row, anchor, keyboard, e and tl.twinsOf(e.mates, e.t.pos))
+  end
+  local function openRow(o)
+    local e = live(o)
+    local body = panel and list.root.closest(".sb-nav-body")
+    local top = body and body.scrollTop or 0
+    editor.navigate(o.source and o.page or e and tl.placeNow(e) or tl.placeOf(o))
+    if panel then tl.leavePanel(list, top) end
+  end
+  local stateKey = panel and "throughline.focus-panel" or "throughline.focus" .. (opts.id and ":" .. opts.id or "")
+  if panel then tl.keepPanelFolds(host, stateKey) end
   foldByDefault(host, stateKey)
   list.tree = markdown.renderToDom(widget.new {
     stateKey = stateKey,
-    source = function() return focusRows(list) end,
-    refreshOn = { list.refresh },
+    source = function(ctx) return focusRows(list, ctx and ctx.phrase) end,
+    -- the find box above the list: the source has the text in it
+    search = "source",
+    filter = { inline = true },
+    placeholder = "Find in Focus…",
+    refreshOn = panel and { list.refresh } or { list.refresh, "throughline:page-gone" }, -- no nil in it: SilverBullet fails on one
     presentation = {
       mode = "tree",
       expandAll = true,
@@ -5717,9 +6965,9 @@ local function focusFrame(opts, this, heightKey)
     -- a task page opens at the top; any other task at its line
     onSelect = function(o)
       if o.isFolder then
-        list.root.querySelector(".tl-sec-" .. o.name .. " .sb-nav-chevron").click()
+        list.root.querySelector(".tl-sec-" .. string.gsub(o.name, "^find:", "") .. " .sb-nav-chevron").click()
       else
-        editor.navigate(o.source and o.page or o.ref)
+        openRow(o)
       end
     end,
     actions = {
@@ -5729,33 +6977,30 @@ local function focusFrame(opts, this, heightKey)
         when = function(o) return not o.isFolder end,
         run = function(o)
           local row = rowOf(o)
-          if row then tl.pickRowState(o, row, row, true) end
+          if row then pickState(o, row, row, true) end
         end,
       },
       {
         label = "Open",
         when = function(o) return not o.isFolder end,
-        run = function(o) editor.navigate(o.source and o.page or o.ref) end,
+        run = openRow,
       },
     },
   })
 
-  local height = tl.focusHeights[heightKey]
-  if height then list.tree.style.setProperty("--tl-tree-height", height.tree .. "px") end
-  js.new(js.window.ResizeObserver, function() heights.remember(list) end).observe(list.tree)
+  if not panel then
+    local height = tl.focusHeights[heightKey]
+    if height then list.tree.style.setProperty("--tl-tree-height", height.tree .. "px") end
+    js.new(js.window.ResizeObserver, function() heights.remember(list) end).observe(list.tree)
+  end
 
-  list.root = dom.div {
-    -- sb-lua-view: SilverBullet's own styles for a tree on a page
-    class = "tl-focus sb-lua-view",
-    tabindex = "-1",
-    ["data-key"] = key,
-    ["data-n"] = tostring(n),
-    list.style,
-    dom.div { class = "tl-ftoolbar", dom.span { class = "tl-ptoolbar-title", dom.text("Focus") }, list.count },
-    list.bar,
-    list.empty,
-    list.tree,
-  }
+  list.root.appendChild(list.tree)
+  if panel then
+    tl.panelList = list
+    -- when another page opens, SilverBullet draws the panel again and takes down every
+    -- tree with this mark in it, also when it is the same one
+    list.tree.removeAttribute("data-sb-disposable")
+  end
   -- A press on a row's icon changes the state instead of opening the task.
   -- The tree has one click for the whole row, so this looks first.
   list.root.addEventListener("click", function(e)
@@ -5764,8 +7009,16 @@ local function focusFrame(opts, this, heightKey)
     e.stopPropagation()
     local row = icon.parentElement
     local o = list.rows[row.getAttribute("data-path")]
-    if o then tl.pickRowState(o, row, icon) end
+    if o then pickState(o, row, icon) end
   end, true)
+  -- In a panel SilverBullet gives the keys the tree leaves to the editor: Tab would indent
+  -- a line of the page. tl.passKey has seen to the shortcuts.
+  if panel then
+    list.root.addEventListener("keydown", function(e)
+      if e.key ~= "Escape" then e.stopPropagation() end
+    end)
+  end
+  list.root.addEventListener("keydown", function(e) tl.findKey(list, e) end, true)
   -- Enter on a link in a title follows the link; the tree would open the task
   list.root.addEventListener("keydown", function(e)
     if e.key == "Enter" and e.target.closest(".tl-task a[href]") then e.stopPropagation() end
@@ -5785,7 +7038,7 @@ local function focusFrame(opts, this, heightKey)
   return list.root
 end
 
--- ${throughline.focus()}, or with a starting filter for this placement:
+--[==[ ${throughline.focus()}, or with a starting filter for this placement:
 -- ${throughline.focus { project = "Projects/Website", when = "week" }}
 -- Keys: project (a page, "this" for the page it is on, or "none"), state (a
 -- state like "DOING"), category (e.g. "held"), when (overdue, today, week,
@@ -5795,7 +7048,7 @@ end
 --
 -- The result is a content widget: SilverBullet runs the function each time the
 -- list comes on screen. A plain element would not do, since SilverBullet
--- keeps it when the list scrolls out of view but takes the tree in it down.
+-- keeps it when the list scrolls out of view but takes the tree in it down. ]==]
 function tl.focus(opts)
   local given = type(opts) == "table" and opts or { project = opts }
   opts = {}
@@ -5809,7 +7062,143 @@ function tl.focus(opts)
   return widget.new { content = function() return focusFrame(opts, this, heightKey) end }
 end
 
----------------------------------------------------------------------------
+--[==[ The Focus panel: the same list beside the page, whichever page is open, in a panel of
+-- SilverBullet's, which keeps where it is docked, how wide it is and whether it is open.
+-- Its filter, folds and open filter bar are the same on every page. A panel that covers
+-- the page, as on a phone, closes when a row is opened.
+--
+-- The list is made once and stays for as long as the browser tab does. ]==]
+tl.focusPanelKey = "#panel" -- no page has a # in its name
+tl.panelStore = "throughline.focusPanel:"
+tl.panelList = nil -- one made before Throughline was loaded again is no use
+
+function tl.panelFilterButton()
+  return dom.button {
+    class = "tl-button tl-ghost tl-filter-button",
+    ["aria-expanded"] = storeGet(tl.panelStore .. "filters") and "true" or "false",
+    onclick = function(e)
+      local button = e.target.closest("button")
+      local open = button.closest(".tl-focus").classList.toggle("tl-filters-open")
+      button.setAttribute("aria-expanded", open and "true" or "false")
+      storeSet(tl.panelStore .. "filters", open and true or nil)
+    end,
+    "Filter",
+  }
+end
+
+-- The tree keeps the folded sections by page; the panel's go along to page `host`.
+function tl.keepPanelFolds(host, stateKey)
+  local last = storeGet(tl.panelStore .. "page")
+  if last == host then return end
+  pcall(function()
+    local function where(page) return { "navigator", "inline", page, stateKey, "collapsed" } end
+    local folded = last and datastore.get(where(last))
+    if folded then
+      datastore.set(where(host), folded)
+      datastore.delete(where(last))
+    end
+    storeSet(tl.panelStore .. "page", host)
+  end)
+end
+
+--[==[ A row of `list` in the panel was opened. When the panel covers the page, close it. Else
+-- it stays where it was scrolled to, `top`: SilverBullet puts the list in anew for the
+-- other page, within a moment. ]==]
+function tl.leavePanel(list, top)
+  local function keep(tries)
+    local body = list.root.closest(".sb-nav-body")
+    if body and body.scrollTop == 0 then body.scrollTop = top end
+    if tries > 0 then js.window.setTimeout(function() keep(tries - 1) end, 100) end
+  end
+  if top > 0 then keep(6) end
+  local nav = list.root.closest(".sb-nav-root")
+  local close = nav and nav.querySelector(".sb-nav-close")
+  if not close then return end
+  local box, w = nav.getBoundingClientRect(), js.window
+  if box.width > w.innerWidth * 0.8 and box.height > w.innerHeight * 0.6 then close.click() end
+end
+
+--[==[ The panel of `list` is on screen; false when it is not yet. SilverBullet gives the focus
+-- to a hidden field in the panel's title bar, where arrows and Tab go nowhere useful. It
+-- goes to the find box, except on a touch screen, where that opens the keyboard. ]==]
+function tl.mountPanel(list)
+  if not list.root.isConnected or not list.root.querySelector(".sb-nav-input") then return false end
+  local nav = list.root.closest(".sb-nav-root")
+  if not nav then return true end -- at the top of the page
+  local function toFind(el)
+    local box = nav.querySelector(".tl-focus-panel .sb-nav-input")
+    if box and el.matches("input") and not el.closest(".tl-focus") and not js.window.matchMedia("(pointer: coarse)").matches then
+      box.focus()
+    end
+  end
+  if nav.getAttribute("data-tl-panel") ~= "1" then
+    nav.setAttribute("data-tl-panel", "1")
+    nav.addEventListener("focusin", function(e)
+      if not (e.relatedTarget and nav.contains(e.relatedTarget)) then toFind(e.target) end -- not on Shift+Tab
+    end)
+  end
+  local at = js.window.document.activeElement
+  if at and nav.contains(at) then toFind(at) end
+  return true
+end
+
+-- Have SilverBullet ask for the rows of `list`. It hears that only once the tree is up,
+-- and the first rows can take a while: then it is told again.
+function tl.refreshPanel(list, tries)
+  local asked = {}
+  list.asked = asked
+  event.dispatch(list.refresh)
+  js.window.setTimeout(function()
+    if list.asked == asked and tries > 1 and list.root.isConnected then tl.refreshPanel(list, tries - 1) end
+  end, 1000)
+end
+
+-- Bring the panel up to date, when it is open and its rows no longer hold. `changedPage`
+-- is the page that was indexed; when that is the one you are typing in, once you pause.
+function tl.loadPanel(changedPage)
+  local list = tl.panelList
+  if not list or not list.root.isConnected then return end
+  local at = js.window.document.activeElement
+  local typing = changedPage and at and at.matches(".cm-content") and changedPage == editor.getCurrentPage()
+  if list.timer then js.window.clearTimeout(list.timer) end
+  list.timer = js.window.setTimeout(function()
+    list.timer = nil
+    if not list.root.isConnected then return end
+    if list.data == tl.focusNow() then return end
+    local had = js.window.document.activeElement
+    had = had and list.root.contains(had) and had
+    tl.refreshPanel(list, 5)
+    -- the row with the focus may go
+    if had then js.window.setTimeout(function() tl.holdFocus(list.root, had.closest(".tl-task"), true) end, 200) end
+  end, typing and 300 or changedPage and 50 or 0)
+end
+
+view.define {
+  name = "throughline.focus",
+  title = "Focus",
+  command = "Throughline: Toggle Focus",
+  key = "Mod-. m",
+  dock = "rhs",
+  -- not "bhs": the bottom panel is outside #sb-main, where no list style reaches
+  supportedDocks = { "rhs", "lhs", "page-top" },
+  content = function()
+    if not tl.panelList then focusFrame({}, false) end
+    local list = tl.panelList
+    local function mount(tries)
+      if tl.mountPanel(list) then
+        tl.loadPanel()
+      elseif tries > 0 then
+        js.window.setTimeout(function() mount(tries - 1) end, 50)
+      end
+    end
+    js.window.setTimeout(function() mount(40) end, 0)
+    -- an element of its own each time: the old one is taken away after this
+    return widget.html(dom.div { list.root })
+  end,
+}
+command.define { name = "Throughline: Toggle Focus", icon = "panel-right" }
+
+--[==[ -------------------------------------------------------------------------
 -- Projections
 --
 -- A projection is an ordinary link to a task page, `- [[Tasks/x|alias]]`.
@@ -5817,13 +7206,13 @@ end
 -- data-tl-due attributes to every such link in the editor, and the
 -- stylesheet draws the state's icon in front of it and the due date after
 -- it. Pressing the icon or the date opens a panel for editing the task.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
--- The state of task page `page`, or nil if it is not one. Cached in
+--[==[ The state of task page `page`, or nil if it is not one. Cached in
 -- tl.stateMap, which is cleared when SilverBullet indexes a page in the task
 -- folder (see below) and rebuilt the next time something asks. In case an
 -- index event is missed, a map older than STATE_MAX_AGE seconds is also
--- dropped when it is next read: no timer, so an idle page costs nothing.
+-- dropped when it is next read: no timer, so an idle page costs nothing. ]==]
 local STATE_MAX_AGE = 60
 local function stateCacheFresh()
   if tl.stateMap and clock() - (tl.stateMapAt or 0) > STATE_MAX_AGE then tl.stateMap = nil end
@@ -5832,22 +7221,26 @@ end
 
 function tl.stateOf(page)
   if not stateCacheFresh() then
-    local m, due, title, done = {}, {}, {}, {}
+    local turn, m, due, tasks = tl.turn, {}, {}, {}
     for _, t in ipairs(tl.sources(nil)) do
       m[t.page] = t.state
-      done[t.page] = tl.taskCategory(t) == "done" and not tl.isClosedState(t.state)
-      due[t.page] = t.due or t.written and t.written.due or false
-      title[t.page] = tl.titleText(t.name, t.page)
+      tasks[t.page] = t
     end
     -- task pages written moments ago, which the index does not know yet
     for p, w in pairs(tl.pending) do
       if m[p] == nil and clock() - w.at <= 20 then m[p] = w.state end
     end
-    -- due dates set moments ago, likewise
+    -- due dates set moments ago, likewise; the others come from the task when asked for
     for p, w in pairs(tl.pendingDue) do
-      if clock() - w.at > 20 or due[p] == w.due then tl.pendingDue[p] = nil else due[p] = w.due end
+      local t = tasks[p]
+      if clock() - w.at > 20 or t and (t.due or t.written and t.written.due or false) == w.due then
+        tl.pendingDue[p] = nil
+      else
+        due[p] = w.due
+      end
     end
-    tl.stateMap, tl.dueMap, tl.titleMap, tl.doneMap, tl.stateMapAt = m, due, title, done, clock()
+    -- a page indexed meanwhile may be missing: then the map is made again next time
+    tl.stateMap, tl.dueMap, tl.sourceMap, tl.titleMap, tl.stateMapAt = m, due, tasks, {}, clock() - (turn == tl.turn and 0 or 1000)
   end
   return tl.stateMap[page]
 end
@@ -5856,15 +7249,22 @@ end
 -- attribute, which the board and the overview count too.
 function tl.isFinished(page)
   local st = tl.stateOf(page)
-  return st ~= nil and (tl.isClosedState(st) or tl.doneMap ~= nil and tl.doneMap[page] == true)
+  if st == nil or tl.isClosedState(st) then return st ~= nil end
+  local t = tl.sourceMap and tl.sourceMap[page]
+  return t ~= nil and tl.taskCategory(t) == "done" and not tl.isClosedState(t.state)
 end
 
--- The title of task page `page`, from the same cache. A page just written can be
+--[==[ The title of task page `page`, from the same cache. A page just written can be
 -- out of the index for a moment: then from its text. The page name when that has
--- no task.
+-- no task. ]==]
 function tl.titleOf(page)
   if not stateCacheFresh() then tl.stateOf(page) end
   local title = tl.titleMap and tl.titleMap[page]
+  local t = not title and tl.sourceMap and tl.sourceMap[page]
+  if t then
+    title = tl.titleText(t.name, page)
+    if tl.titleMap then tl.titleMap[page] = title end
+  end
   if title or not startsWith(page, tl.taskFolder()) then return title or basename(page) end
   local ok, text = pcall(tl.read, page)
   local s, e = taskLineIn(ok and text or "")
@@ -5876,7 +7276,10 @@ end
 -- or false; from the same cache.
 function tl.dueOf(page)
   if not stateCacheFresh() then tl.stateOf(page) end
-  return tl.dueMap and tl.dueMap[page]
+  local due = tl.dueMap and tl.dueMap[page]
+  if due ~= nil then return due end
+  local t = tl.sourceMap and tl.sourceMap[page]
+  return t and (t.due or t.written and t.written.due) or false
 end
 
 -- Record that Throughline just gave task page `page` the state `state`.
@@ -5885,10 +7288,28 @@ function tl.noteState(page, state)
   if tl.stateMap then tl.stateMap[page] = state end
 end
 
--- Mark every link to a task page in the editor with its state. Links
+--[==[ Mark every link to a task page in the editor with its state. Links
 -- outside the task folder are skipped before the cache is asked, so a page
 -- without task links never rebuilds it.
+--
+-- One at a time: as a page opens this is asked for in every frame, while the first
+-- still waits for the index. It then looks once more. ]==]
 function tl.markLinks()
+  if tl.marking and clock() - tl.marking.at < 10 then
+    tl.marking.again = true
+    return
+  end
+  local run = { at = clock() }
+  tl.marking = run
+  local ok, err = pcall(function()
+    tl.markLinksNow()
+    if run.again then tl.markLinksNow() end
+  end)
+  if tl.marking == run then tl.marking = nil end
+  if not ok then error(err) end
+end
+
+function tl.markLinksNow()
   local links = js.window.document.querySelectorAll("#sb-main a.sb-wiki-link")
   local now = today()
   local folder = tl.taskFolder()
@@ -5913,10 +7334,10 @@ function tl.markLinks()
   end
 end
 
--- Bring board cards and Focus rows on screen in line with the current task
+--[==[ Bring board cards and Focus rows on screen in line with the current task
 -- states, right after Throughline changed one from a projection's panel.
 -- Changes made anywhere else reach the widgets when SilverBullet re-runs
--- them after indexing.
+-- them after indexing. ]==]
 function tl.syncWidgets()
   local doc = js.window.document
   local cards = doc.querySelectorAll(".tl-card[data-state]")
@@ -5940,13 +7361,13 @@ function tl.refreshStates()
   pcall(tl.syncWidgets)
 end
 
--- The popover a projection's icon opens: the task's state as a row of icons,
+--[==[ The popover a projection's icon opens: the task's state as a row of icons,
 -- its dates and progress (attrForm), and Delete. It is plain DOM appended to
 -- <body>, outside the editor, placed under the link. Every change writes at
 -- once; Escape, Done, scrolling or a click outside closes it. It has the focus
 -- while it is open, so that keys are for it and not for the page.
 -- The focus goes back at once with `back`; else a click or a window that opens
--- may take it, and it goes back when that did not happen.
+-- may take it, and it goes back when that did not happen. ]==]
 function tl.closePopover(back)
   if tl.popover then
     tl.popover.remove()
@@ -5961,14 +7382,14 @@ function tl.focusBackSoon(ms)
   js.window.setTimeout(function() tl.focusBack() end, ms or 100)
 end
 
--- With the focus nowhere, Backspace, Enter, Tab and the like change the page at
+--[==[ With the focus nowhere, Backspace, Enter, Tab and the like change the page at
 -- a text cursor that does not show. So once a panel has closed, and later when
 -- what had the focus since is gone (tl.onEditorChange), it goes to where it was
 -- before the panel (tl.popoverBack), to what was drawn in its place, or to the
 -- editor, which shows its cursor. A press of the mouse on the page ends
 -- that; one in a window or a notification does not, as those go away.
 -- The editor's scroller, which a click beside the text can give the focus, is
--- nowhere too.
+-- nowhere too. ]==]
 function tl.focusBack()
   local to, doc = tl.popoverBack, js.window.document
   -- not one that is hidden: a deleted card, a row the filter now leaves out
@@ -5995,11 +7416,11 @@ function tl.focusBack()
   to.focus(js.tojs({ preventScroll = true }))
 end
 
--- The box of the panel's task on screen: its link, the Edit task button, or its
+--[==[ The box of the panel's task on screen: its link, the Edit task button, or its
 -- whole row in Focus. What was drawn again since is found: the row by its task,
 -- as the list may have given the old element to another one, and of the links on
 -- screen to the task page the one nearest to where the old one was. Nil when
--- there is none.
+-- there is none. ]==]
 function tl.popoverTask()
   local a, w = tl.popoverAnchor, js.window
   local row = a.closest(".tl-task")
@@ -6030,13 +7451,13 @@ function tl.popoverTask()
   return box
 end
 
--- Place the panel: under its task, else above it, else beside it, else above or
+--[==[ Place the panel: under its task, else above it, else beside it, else above or
 -- under, where there is more room. It is held by the edge next to the task (or
 -- the window) and is as high as the room there at most, with a scroll bar: so
 -- the task stays in sight, also when a long blocker makes the panel higher. On
 -- a phone the stylesheet makes it a sheet at the bottom, or with tl-pop-over at
 -- the top. When the task is gone, the panel stays where it is, inside the window,
--- and may use all of its height.
+-- and may use all of its height. ]==]
 function tl.placePopover()
   local pop, w = tl.popover, js.window
   local css, scrolled = pop.style, pop.scrollTop
@@ -6089,16 +7510,18 @@ function tl.clearOfPopover()
   if r and p.left < r.right and r.left < p.right and p.top < r.bottom and r.top < p.bottom then tl.placePopover() end
 end
 
--- Open the panel for task page `page` next to element `anchor`. With
+--[==[ Open the panel for task page `page` next to element `anchor`. With
 -- `keyboard`, the current state's button gets focus, so the panel can be
 -- used without a mouse, and Escape gives focus back to `anchor`; else the
--- panel itself gets it, and Escape gives it back to what had it before.
+-- panel itself gets it, and Escape gives it back to what had it before. ]==]
 function tl.openTaskPopover(page, anchor, keyboard)
   tl.closePopover()
   local states = stateButtons(tl.stateOf(page), function(state, button)
-    return tl.changeState(page, state, button)
+    local ok, edit = tl.changeState(page, state, button)
+    if not (edit and edit.repeated) then return ok end
+    if tl.popoverPage == page then tl.reopenPopover() end
   end)
-  local subs = subtasksByPage()[page]
+  local subs = subtasksByPage(nil, { page })[page]
   local pop = dom.div {
     class = "tl-pop",
     role = "dialog",
@@ -6146,10 +7569,17 @@ function tl.openTaskPopover(page, anchor, keyboard)
   to.focus(js.tojs({ preventScroll = true }))
 end
 
--- The projection whose icon or due date is under the pointer of event `e`, or
+-- Open the panel anew where it is: its task has other dates now.
+function tl.reopenPopover()
+  local back, widget, editing = tl.popoverBack, tl.popoverWidget, tl.popoverEditing
+  tl.openTaskPopover(tl.popoverPage, tl.popoverAnchor, true)
+  tl.popoverBack, tl.popoverWidget, tl.popoverEditing = back, widget, editing
+end
+
+--[==[ The projection whose icon or due date is under the pointer of event `e`, or
 -- nil. The stylesheet draws them before and after the link's text, so they are
 -- what the link has left of its first line of text and right of its last. A
--- long link wraps; the date can be on a line of its own under the text.
+-- long link wraps; the date can be on a line of its own under the text. ]==]
 local function projectionHit(e)
   local a = e.target.closest and e.target.closest("a.sb-wiki-link")
   if not a or not a.getAttribute("data-tl-state") then return nil end
@@ -6165,13 +7595,13 @@ local function projectionHit(e)
   return nil
 end
 
--- Pressing the mouse on a projection's icon or date opens the popover. It
+--[==[ Pressing the mouse on a projection's icon or date opens the popover. It
 -- acts on mousedown, before the editor does: once the editor has focus, a
 -- press on a line moves the cursor there and SilverBullet swaps the link for
 -- its raw markdown, so a click handler would never see the link. The click
 -- that follows is swallowed, so the link does not navigate; a press let go
 -- outside the window has none, so the next press or key ends that. A press
--- outside an open popover closes it.
+-- outside an open popover closes it. ]==]
 function tl.onLinkPress(e)
   tl.swallowClick = false
   if not tl.popover and e.target.closest and e.target.closest("#sb-main") then tl.popoverBack = nil end
@@ -6193,9 +7623,9 @@ function tl.onLinkClick(e)
     e.stopPropagation()
     return
   end
-  -- a click on a task state in the editor text (not in a widget) only places
+  --[==[ a click on a task state in the editor text (not in a widget) only places
   -- the cursor (that happened on mousedown): SilverBullet would cycle the
-  -- state, which gets in the way of editing it as text
+  -- state, which gets in the way of editing it as text ]==]
   local st = e.target.closest and e.target.closest("#sb-main .cm-line [data-task-state]")
   if st and not st.closest('[contenteditable="false"]') then
     e.stopPropagation()
@@ -6209,9 +7639,9 @@ function tl.onLinkClick(e)
   tl.openTaskPopover(a.getAttribute("href"), a)
 end
 
--- After a command, such as Undo with Ctrl+. z, and after a picker, SilverBullet
+--[==[ After a command, such as Undo with Ctrl+. z, and after a picker, SilverBullet
 -- gives the editor the focus, and keys would change the page behind an open panel.
--- The panel takes it back, at the control that had it.
+-- The panel takes it back, at the control that had it. ]==]
 function tl.onFocus(e)
   local pop = tl.popover
   if not pop or tl.picking then return end
@@ -6233,11 +7663,11 @@ function tl.onKeyDown(e)
   if e.key == "Escape" and tl.popover and not tl.picking then tl.closePopover(true) end
 end
 
--- One set of document listeners, registered once: Space Lua re-runs this
+--[==[ One set of document listeners, registered once: Space Lua re-runs this
 -- file on every config reload, so a marker on <html> guards it. Clicks are
 -- caught in the capture phase, before SilverBullet follows the link. Scrolling
 -- closes the panel, as it stays where it is while its link moves; not the
--- scroll event, which also comes when a widget drawn again changes its height.
+-- scroll event, which also comes when a widget drawn again changes its height. ]==]
 local root = js.window.document.documentElement
 if root.getAttribute("data-tl-click") ~= "4" then
   root.setAttribute("data-tl-click", "4")
@@ -6265,10 +7695,10 @@ if root.getAttribute("data-tl-resize") ~= "1" then
   end)
 end
 
--- The editor watcher: whenever the editor adds or replaces elements (a page
+--[==[ The editor watcher: whenever the editor adds or replaces elements (a page
 -- opens, lines scroll into view, a widget draws), mark the new projection
 -- links in the next frame, instead of waiting for the tick. Our own attribute
--- changes add no elements, so they do not loop.
+-- changes add no elements, so they do not loop. ]==]
 function tl.onEditorChange()
   pcall(heights.hold) -- not in the next frame: this one would show the jump
   pcall(tl.keepScroll)
@@ -6290,14 +7720,14 @@ if main and root.getAttribute("data-tl-watch") ~= "1" then
   observer.observe(main, js.tojs({ childList = true, subtree = true }))
 end
 
--- The bar at the top of a task page: an Edit task button that opens the same
+--[==[ The bar at the top of a task page: an Edit task button that opens the same
 -- panel as a projection's icon. The task line itself stays plain text. It is
 -- a page-top view: SilverBullet runs `content` when a page opens, and again
 -- when a query it ran changes. When the task is already known (the tl.stateOf
 -- cache, a recent change of its state, or a positive answer remembered for
 -- 20 seconds), no query runs, so edits to the page do not re-run it.
 -- Otherwise the query below runs, and on a fresh client the bar appears once
--- the index has the task.
+-- the index has the task. ]==]
 tl.taskPageSeen = tl.taskPageSeen or {}
 local function isTaskPage(page)
   local p = tl.pending[page]
@@ -6305,8 +7735,21 @@ local function isTaskPage(page)
   if tl.stateMap and tl.stateMap[page] then return true end
   local seen = tl.taskPageSeen[page]
   if seen and clock() - seen <= 20 then return true end
-  local current = page
-  if #query[[from t = index.tasks() where t.tag == "task" and t.page == current and not t.parent limit 1]] > 0 then
+  local own
+  if tl.known.task then
+    own = tl.ownTask(tl.indexed("task").pages[page] or {})
+  else -- as the page loads
+    --[==[ A task read straight from the index's storage will do, and is there at once: the
+    -- query looks at every task. It decides when there is none, or no such storage. ]==]
+    tl.kinds.task.ask()
+    local ok, there = pcall(function() return tl.byPage(tl.kinds.task, tl.stored(tl.kinds.task, page))[page] end)
+    own = ok and there and tl.ownTask(there)
+  end
+  if not own and not tl.known.task then
+    local current = page
+    own = #query[[from t = index.tasks() where t.tag == "task" and t.page == current and not t.parent limit 1]] > 0
+  end
+  if own then
     tl.taskPageSeen[page] = clock()
     return true
   end
@@ -6333,19 +7776,22 @@ view.define {
   end,
 }
 
--- On project pages the board replaces SilverBullet's Linked Tasks and Linked
+--[==[ On project pages the board replaces SilverBullet's Linked Tasks and Linked
 -- Mentions panels. The `project` tag gives those pages the class
 -- tl-project-page (the boot block at the end of this page), and the
--- stylesheet hides the panels on them; no code runs for it.
+-- stylesheet hides the panels on them; no code runs for it. ]==]
 
--- The state cache goes stale when SilverBullet indexes a task page: after a
+--[==[ The state cache goes stale when SilverBullet indexes a task page: after a
 -- write from Throughline, an edit, or a change synced from elsewhere. The
 -- next markLinks, on the tick, rebuilds it once. A project page's lists may
--- have changed: its boards on screen count again what they leave out.
+-- have changed: its boards on screen count again what they leave out. ]==]
 event.listen {
   name = "page:indexed",
   run = function(e)
     local page = tostring(e.data or "")
+    tl.pageChanged(page) -- one that was deleted is there again
+    tl.tellTabs(page)
+    tl.loadPanel(page)
     tl.projectSet, tl.projectTurn = nil, tl.projectTurn + 1
     if startsWith(page, tl.taskFolder()) then
       tl.stateMap = nil
@@ -6358,19 +7804,53 @@ event.listen {
       end
     end
     pcall(tl.relist, page)
+    pcall(tl.projectChanged, page)
   end,
 }
+-- A page that became a project, or is none any more, changes the chips in the Focus lists
+-- on pages. SilverBullet draws those again for tasks only.
+function tl.projectChanged(page)
+  local drawn = tl.projectsDrawn
+  if not drawn or not js.window.document.querySelector(".tl-focus:not(.tl-focus-panel)") then return end
+  if (tl.projectPages()[page] ~= nil) ~= (drawn[page] ~= nil) then event.dispatch("throughline:page-gone") end
+end
+--[==[ The tabs of one browser share the index, and only the tab that indexed a page hears of
+-- it: it tells the others, so that they do not go on with what they kept (tl.known). A
+-- page that was deleted goes with a line break before its name, which no name has. ]==]
+function tl.tellTabs(page, gone)
+  if tl.channel then tl.channel.postMessage((gone and "\n" or "") .. page) end
+end
+function tl.heard(said)
+  local gone = string.sub(said, 1, 1) == "\n"
+  tl.pageChanged(gone and string.sub(said, 2) or said, gone)
+  tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1
+end
+pcall(function()
+  if tl.channel then tl.channel.close() end
+  tl.channel = js.new(js.window.BroadcastChannel, "throughline:" .. js.window.document.baseURI)
+  tl.channel.onmessage = function(e) tl.heard(tostring(e.data or "")) end
+end)
 event.listen {
   name = "file:deleted",
-  run = function() tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1 end,
+  run = function(e)
+    -- the index has its tasks for a moment more, and does not say when they are gone
+    local page = string.match(tostring(e.data or ""), "^(.*)%.md$")
+    if page then
+      tl.pageChanged(page, true)
+      tl.tellTabs(page, true)
+    end
+    tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1
+    tl.loadPanel()
+    event.dispatch("throughline:page-gone") -- the Focus lists on pages
+  end,
 }
 
 event.listen {
   name = "editor:pageLoaded",
   run = function()
-    -- SilverBullet gives the editor the focus before the page has loaded, and the
+    --[==[ SilverBullet gives the editor the focus before the page has loaded, and the
     -- panel took it (tl.onFocus): the new page's editor gets it back. On a touch
-    -- screen only then: tl.focusBack does not give it the focus of itself.
+    -- screen only then: tl.focusBack does not give it the focus of itself. ]==]
     if tl.popover then
       local doc = js.window.document
       tl.popoverBack, tl.popoverWidget = tl.popoverEditing and doc.querySelector("#sb-main .cm-content") or doc.body, nil
@@ -6382,14 +7862,14 @@ event.listen {
   end,
 }
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Background tick
 --
 -- Once a second, while the tab is visible: mark projection links (their
 -- states change when a task page is indexed). It is cheap when nothing
 -- changed. Board cards and Focus rows need no step: SilverBullet re-runs
 -- those widgets when a task they show changes.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 event.listen {
   name = "cron:secondPassed",
@@ -6400,13 +7880,13 @@ event.listen {
   end,
 }
 
----------------------------------------------------------------------------
+--[==[ -------------------------------------------------------------------------
 -- Task commands
 --
 -- Make task page (and Promote subtask, the same command) moves a task into a
 -- page of its own and leaves a projection where it was. Delete task page
 -- removes the page and every projection of it.
----------------------------------------------------------------------------
+--------------------------------------------------------------------------- ]==]
 
 -- a free page name in the task folder for a task's text: "rerun-load-test",
 -- "rerun-load-test-2", ...
@@ -6424,9 +7904,9 @@ function tl.slugFor(text)
   return candidate
 end
 
--- Where the whole lines `want`, at offset `from` of `before`, are in `now`:
+--[==[ Where the whole lines `want`, at offset `from` of `before`, are in `now`:
 -- still at `from` if nothing above them changed, else at their only
--- occurrence. nil when they are gone or there are several.
+-- occurrence. nil when they are gone or there are several. ]==]
 local function lineSpan(before, now, from, want)
   local n = #want
   local function whole(p)
@@ -6452,10 +7932,10 @@ local function lineSpan(before, now, from, want)
   return found - 1, found - 1 + n
 end
 
--- A prompt lets the page change under it: another client's edit merges into
+--[==[ A prompt lets the page change under it: another client's edit merges into
 -- the editor while it is open. So offsets read before a prompt are found
 -- again in the current text before anything is written at them. Returns
--- the fresh from, to and the current text, or nil after saying why.
+-- the fresh from, to and the current text, or nil after saying why. ]==]
 local function relocate(before, from, to)
   local now = editor.getText()
   local f, t = lineSpan(before, now, from, string.sub(before, from + 1, to))
@@ -6503,10 +7983,10 @@ local function blockAt(text, cursor, pg)
   }
 end
 
--- Move the task under the cursor, with its subtasks, to a new task page and
+--[==[ Move the task under the cursor, with its subtasks, to a new task page and
 -- leave a projection in its place. On a nested task of a task page this is
 -- promotion: the new page records `partOf` its parent. With `suggested`
--- the page takes the suggested name without asking.
+-- the page takes the suggested name without asking. ]==]
 function tl.makeTaskPage(suggested, oneLine)
   local nobody = unattended("throughline.newTask(text, project, state)")
   if nobody then return nil, nobody end
@@ -6545,9 +8025,9 @@ function tl.makeTaskPage(suggested, oneLine)
     editor.flashNotification(target .. " already exists", "error")
     return
   end
-  -- the source names its project explicitly: its own, else that of the nearest
+  --[==[ the source names its project explicitly: its own, else that of the nearest
   -- line above it that has one, else that of the task page or project page it
-  -- came from
+  -- came from ]==]
   local own = tl.ownWords(pg, tl.lineAt(before, b.from + 1))
   local project = projectIn(own) or b.inheritedProject
     or startsWith(page, folder) and tl.projectOfPage(pg, b.from)
@@ -6602,9 +8082,9 @@ local function taskPageAtCursor()
   return taskLinkOnLine(line and line.text)
 end
 
--- Throughline: Open task. Open the task linked from the cursor line (a
+--[==[ Throughline: Open task. Open the task linked from the cursor line (a
 -- projection, a blockedBy, ...) with the cursor inside its state brackets,
--- so the keyboard edits the task as text. Alt+Left comes back.
+-- so the keyboard edits the task as text. Alt+Left comes back. ]==]
 function tl.openTaskAtCursor()
   local line = editor.getCurrentLine()
   local target = taskLinkOnLine(line and line.text)
@@ -6621,10 +8101,10 @@ function tl.openTaskAtCursor()
   editor.navigate(s and (target .. "@" .. (s + 2)) or target)
 end
 
--- The subtasks of the task on task page text `text`: each task line nested
+--[==[ The subtasks of the task on task page text `text`: each task line nested
 -- directly under it, with everything nested below that line, unindented. And
 -- what else is on the page, which goes with it: { notes = true when there is
--- any text, tasks = how many tasks }. And the words of each subtask (tl.ownWords).
+-- any text, tasks = how many tasks }. And the words of each subtask (tl.ownWords). ]==]
 local function subtaskBlocks(text)
   text = string.gsub(text, "\r\n", "\n")
   local other = { notes = false, tasks = 0 }
@@ -6665,10 +8145,10 @@ local function subtaskBlocks(text)
   return blocks, other, own
 end
 
--- Make each subtask block a task page of its own, linked to `project` unless
+--[==[ Make each subtask block a task page of its own, linked to `project` unless
 -- it names one itself in `words`, the words of each, and listed on its project's
 -- page, as Make task page would. Each write that succeeds is noted in `done`, so a caller can say
--- what happened if one throws.
+-- what happened if one throws. ]==]
 local function promoteSubtasks(blocks, words, project, done)
   local folder = tl.taskFolder()
   local order, listed = {}, {}
@@ -6699,10 +8179,10 @@ local function promoteSubtasks(blocks, words, project, done)
   end
 end
 
--- What to do with a task page's subtasks when it is deleted, asked in one
+--[==[ What to do with a task page's subtasks when it is deleted, asked in one
 -- picker that also says which projections go: "keep" makes them task pages
 -- of their own, "delete" deletes them too, nil cancels. The choice is then
--- confirmed once more, with the subtasks listed.
+-- confirmed once more, with the subtasks listed. ]==]
 local function askAboutSubtasks(target, blocks, words, project, projections, other)
   local n = #blocks
   local name = tl.titleOf(target)
@@ -6739,10 +8219,10 @@ local function askAboutSubtasks(target, blocks, words, project, projections, oth
   return choice.value
 end
 
--- Deletes not finished yet, in clientStore: target -> { at (os.time()),
+--[==[ Deletes not finished yet, in clientStore: target -> { at (os.time()),
 -- title, text (the task page's own text), pages = { { page, before, after } } },
 -- enough to check the page is unchanged and for
--- tl.undoDelete. Read and written only when a delete starts or ends.
+-- tl.undoDelete. Read and written only when a delete starts or ends. ]==]
 local PENDING_DELETES_KEY = "throughline.pendingDeletes"
 local function pendingDeletes()
   local out = {}
@@ -6767,10 +8247,10 @@ local function rememberDelete(target, title, pages, text)
   storeSet(PENDING_DELETES_KEY, all)
 end
 
--- `text` without the projections of task page `target`, how many there were,
+--[==[ `text` without the projections of task page `target`, how many there were,
 -- and how many of those lines stay without the link: a line with more on it
 -- (a time entry, a note) or something nested under it keeps that, with the
--- task's title as plain text.
+-- task's title as plain text. ]==]
 local function dropProjections(text, target, title)
   if not string.find(text, "[[" .. target, 1, true) then return text, 0, 0 end
   local ls = {}
@@ -6815,12 +8295,12 @@ local function projectionsOf(target)
   return pages, count, kept
 end
 
--- Bring the widgets on screen in line with tl.deleting. A delete, or its Undo,
+--[==[ Bring the widgets on screen in line with tl.deleting. A delete, or its Undo,
 -- can leave the index as it was, and then nothing draws them again. A style
 -- hides the cards and rows at once; the event, SilverBullet's own for "the
 -- index of tasks changed", has the widgets drawn again without them, which
 -- puts the counts right; not when a page went for good (`gone`), as the index
--- can still have it.
+-- can still have it. ]==]
 function tl.showDeleting(gone)
   local doc, id = js.window.document, "tl-deleting"
   local style = doc.getElementById(id)
@@ -6842,11 +8322,11 @@ function tl.showDeleting(gone)
   if not gone then event.dispatch("index:tag:task") end
 end
 
--- The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
+--[==[ The page itself goes once the Undo is no longer offered (UNDO_WINDOW).
 -- Writing a page back right after deleting it races SilverBullet's sync,
 -- which can carry the deletion to the server after the page was written
 -- again. Until then the widgets leave it out (tl.deleting), and clientStore
--- remembers it, in case the tab closes first.
+-- remembers it, in case the tab closes first. ]==]
 local function delayDelete(target, title, pages, here, msg, text)
   tl.deleting[target] = true
   tl.showDeleting()
@@ -6857,13 +8337,13 @@ local function delayDelete(target, title, pages, here, msg, text)
   js.window.setTimeout(function() tl.finishDelete(target, run) end, UNDO_WINDOW * 1000)
 end
 
--- Delete a task page and every projection of it, after confirmation. A
+--[==[ Delete a task page and every projection of it, after confirmation. A
 -- projection here is a list item that starts with a link to the page; other
 -- links to it stay, as links to a missing page. When the task has subtasks,
 -- the user chooses whether they become tasks of their own or go too.
 -- With `subtasks`, that choice ("keep" or "delete"), it asks and says nothing
 -- and deletes the page at once, without an Undo: it returns the page's name,
--- or nil and why the page is still there.
+-- or nil and why the page is still there. ]==]
 function tl.deleteTaskPage(target, subtasks)
   local asks = subtasks == nil
   if asks then
@@ -6947,9 +8427,9 @@ function tl.deleteTaskPage(target, subtasks)
   delayDelete(target, title, pages, here, named(title) .. " deleted", pageText)
 end
 
--- Whether task page `target` differs from what its delete saw: its text was
+--[==[ Whether task page `target` differs from what its delete saw: its text was
 -- edited, or a page lists it again. The pages the delete took projections
--- from are read directly as well as asked of the index.
+-- from are read directly as well as asked of the index. ]==]
 local function changedSince(target, text, pages)
   local ok, now = pcall(tl.read, target)
   if not ok or text == nil or now ~= text then return true end
@@ -6963,9 +8443,9 @@ local function changedSince(target, text, pages)
   return false
 end
 
--- Delete task page `target` for good, unless its delete was undone. `run` is
+--[==[ Delete task page `target` for good, unless its delete was undone. `run` is
 -- the delete this belongs to: after an Undo and another delete, the first
--- one's timer does nothing. A page edited or listed again meanwhile stays.
+-- one's timer does nothing. A page edited or listed again meanwhile stays. ]==]
 function tl.finishDelete(target, run)
   if not tl.deleting[target] or (run and tl.deleteRuns[target] ~= run) then return end
   run = run or tl.deleteRuns[target]
@@ -6982,16 +8462,21 @@ function tl.finishDelete(target, run)
     return
   end
   local ok, err = pcall(space.deletePage, target)
-  tl.showDeleting(ok)
-  if not ok then
+  if ok then
+    tl.pageChanged(target, true)
+    tl.tellTabs(target, true)
+    -- the lists on screen are a moment behind, and would show it once more
+    js.window.setTimeout(function() tl.showDeleting(true) end, 2000)
+  else
+    tl.showDeleting()
     editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err) ..
       ". The page is still there; its projections are gone.", "error")
   end
 end
 
--- Undo a delete: keep the task page, and put each projection back by
+--[==[ Undo a delete: keep the task page, and put each projection back by
 -- restoring the page it was on, as long as that page has not changed since
--- the delete. A page changed since is left alone and named.
+-- the delete. A page changed since is left alone and named. ]==]
 function tl.undoDelete(target, pages, navigateBack)
   if not tl.deleting[target] then
     editor.flashNotification("Too late to undo: " .. target .. " is deleted", "error")
@@ -7016,7 +8501,7 @@ function tl.undoDelete(target, pages, navigateBack)
   return true
 end
 
--- A delete whose page was never deleted (the tab closed within its Undo
+--[==[ A delete whose page was never deleted (the tab closed within its Undo
 -- window) is remembered in clientStore and resumed on the next load: the
 -- page is kept out of the widgets again, Undo is offered again for
 -- UNDO_WINDOW seconds, and then the page goes. A delete less than
@@ -7026,7 +8511,7 @@ end
 -- delete is only resumed while the page's text is exactly what it was and
 -- no projection of it exists again; otherwise it is forgotten and the page
 -- stays. This browser's copy of the space can be a sync behind, so it syncs
--- first (once per resumed delete, which is rare).
+-- first (once per resumed delete, which is rare). ]==]
 local RESUME_AFTER = UNDO_WINDOW + 5
 function tl.resumeDelete(target)
   local e = pendingDeletes()[target]
@@ -7062,23 +8547,28 @@ if not tl.deletesResumed then
   js.window.setTimeout(function() pcall(tl.resumeDeletes) end, 10000)
 end
 
-command.define { name = "Throughline: Make task page", run = function() throughline.makeTaskPage() end }
-command.define { name = "Throughline: Promote subtask", run = function() throughline.makeTaskPage() end }
-command.define { name = "Throughline: Delete task page", run = function() throughline.deleteTaskPage() end }
+command.define { name = "Throughline: Make task page", icon = "file-plus", requireMode = "rw", opensInput = true, run = function() throughline.makeTaskPage() end }
+command.define { name = "Throughline: Promote subtask", icon = "arrow-up-from-line", requireMode = "rw", opensInput = true, run = function() throughline.makeTaskPage() end }
+command.define { name = "Throughline: Delete task page", icon = "trash-2", requireMode = "rw", run = function() throughline.deleteTaskPage() end }
 -- Ctrl+Z stays the editor's own undo
-command.define { name = "Throughline: Undo", key = "Mod-. z", run = function() throughline.undoLast() end }
+command.define { name = "Throughline: Undo", key = "Mod-. z", icon = "undo-2", requireMode = "rw", run = function() throughline.undoLast() end }
 
-command.define { name = "Throughline: Open task", key = "Mod-. o", run = function() throughline.openTaskAtCursor() end }
+command.define { name = "Throughline: Open task", key = "Mod-. o", icon = "square-arrow-out-up-right", run = function() throughline.openTaskAtCursor() end }
 
--- /task, on any line: an empty line, "- ", "- [ ] text", "- [DOING] text",
+--[==[ /task, on any line: an empty line, "- ", "- [ ] text", "- [DOING] text",
 -- a heading or plain text. SilverBullet's own /task is merged under this one
 -- and is not offered on a task line, so exceptContexts says where this one
 -- is not. The line becomes a task (asking for its text when it has none)
 -- and then gets its task page. After asking for the text it does not ask for
 -- the page name too: an Enter pressed between two prompts would land in the
--- page and leave an empty task line (#43).
+-- page and leave an empty task line (#43). ]==]
 slashCommand.define {
   name = "task",
+  displayName = "task", -- not the one of SilverBullet's own
+  icon = "square-check",
+  aliases = { "todo", "checkbox" },
+  group = "Throughline",
+  priority = 70,
   description = "Make a task page from this line",
   exceptContexts = { "FencedCode", "FrontMatter", "LuaDirective" },
   run = function()
@@ -7129,15 +8619,19 @@ slashCommand.define {
 -- lines of a main page, where the slash command ran.
 slashCommand.define {
   name = "throughline-overview",
+  icon = "layout-dashboard",
+  aliases = { "overview" },
+  group = "Throughline",
+  priority = 10,
   description = "Add the projects overview and the Focus list here",
   run = function()
     slashCommand.insertBlock("${throughline.projects()}\n\n${throughline.focus()}")
   end,
 }
 
--- The snippets: /due, /scheduled, /progress and /blocked write the same
+--[==[ The snippets: /due, /scheduled, /repeat, /progress and /blocked write the same
 -- [key: value] text you could type, for the names and formats that are hard
--- to remember. They act on the task line under the cursor.
+-- to remember. They act on the task line under the cursor. ]==]
 
 -- the cursor line if it is a task line, else nil after saying why
 local function taskLineAtCursor()
@@ -7154,9 +8648,9 @@ local function taskLineAtCursor()
   return line
 end
 
--- Write [key: value] at the end of the task's text, or over the one there.
+--[==[ Write [key: value] at the end of the task's text, or over the one there.
 -- With `keep`, a value already there stays, and the value ends up selected
--- so typing replaces it; otherwise the cursor goes after the attribute.
+-- so typing replaces it; otherwise the cursor goes after the attribute. ]==]
 local function attrSnippet(key, value, keep)
   local line = taskLineAtCursor()
   if not line then return end
@@ -7185,21 +8679,45 @@ end
 
 slashCommand.define {
   name = "due",
+  icon = "calendar",
+  aliases = { "deadline" },
+  group = "Throughline",
+  priority = 60,
   description = "Due date on this task: [due: today]",
   run = function() attrSnippet("due", today(), true) end,
 }
 slashCommand.define {
   name = "scheduled",
+  icon = "calendar-clock",
+  aliases = { "start" },
+  group = "Throughline",
+  priority = 50,
   description = "Scheduled date on this task: [scheduled: today]",
   run = function() attrSnippet("scheduled", today(), true) end,
 }
 slashCommand.define {
+  name = "repeat",
+  icon = "repeat",
+  aliases = { "recurring" },
+  group = "Throughline",
+  priority = 40,
+  description = "Repeat this task when it is done: [repeat: weekly]",
+  run = function() attrSnippet("repeat", "weekly", true) end,
+}
+slashCommand.define {
   name = "progress",
+  icon = "percent",
+  group = "Throughline",
+  priority = 20,
   description = "Progress on this task, 0 to 100: [progress: ]",
   run = function() attrSnippet("progress", "", true) end,
 }
 slashCommand.define {
   name = "blocked",
+  icon = "octagon-pause",
+  aliases = { "waiting-on" },
+  group = "Throughline",
+  priority = 30,
   description = "Blocked by another task, chosen by its title",
   run = function()
     if not taskLineAtCursor() then return end
@@ -7229,6 +8747,7 @@ tl._test = {
   cleanTasks = cleanTasks, projectData = projectData, isUnknownState = isUnknownState,
   subtasksByPage = subtasksByPage, taskProgress = taskProgress, listedOn = listedOn,
   dateChips = dateChips, focusFilters = focusFilters, shortDate = shortDate,
+  isTaskPage = isTaskPage,
 }
 ```
 
@@ -7572,7 +9091,7 @@ html[data-sb-scheme="dark"] {
 /* a date or progress that cannot be read, as it is written; its tooltip says why */
 .tl-odd { text-decoration: underline wavy var(--tl-red-text); text-underline-offset: 2px; }
 /* the icons of the date and blocked-by chips, in the chip's own colour */
-:is(.tl-d-due, .tl-d-scheduled, .tl-blocked)::before {
+:is(.tl-d-due, .tl-d-scheduled, .tl-blocked, .tl-c-completed, .tl-c-cancelled, .tl-repeat)::before {
   content: "";
   flex: none;
   width: 1em;
@@ -7584,6 +9103,9 @@ html[data-sb-scheme="dark"] {
 .tl-d-due { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 14.2V2.6M3.5 3.2h8.6l-2 2.7 2 2.7H3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .tl-d-scheduled { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2.3' y='3.4' width='11.4' height='10.2' rx='2.2' fill='none' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M2.6 6.9h10.8M5.4 1.9v2.6M10.6 1.9v2.6' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
 .tl-blocked { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.9' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M3.9 12.1l8.2-8.2' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E"); }
+.tl-c-completed { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E"); } /* Lucide circle-check */
+.tl-repeat { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3'/%3E%3C/svg%3E"); } /* Lucide repeat */
+.tl-c-cancelled { --tl-i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E"); } /* Lucide circle-x */
 .tl-button {
   font: inherit;
   font-size: 12px;
@@ -8017,7 +9539,7 @@ html[data-sb-scheme="dark"] {
 }
 
 /* ---- Focus list --------------------------------------------------------- */
-.tl-focus { margin: 4px 0 12px; }
+.tl-focus { margin: 4px 0 12px; container: tl-focus / inline-size; }
 .tl-filterbar {
   min-height: 24px; /* it is filled when the tasks are there */
   display: flex;
@@ -8070,12 +9592,37 @@ html[data-sb-scheme="dark"] {
    a section is a card, its folder row the card's head. The selectors are
    long to win over SilverBullet's own. */
 /* until the rows are there, the space they had last time */
-.tl-focus .sb-inline-view:not(:has(.sb-tree)) { min-height: var(--tl-tree-height, 0); }
+.tl-focus .sb-inline-view:not(:has(.sb-tree, .sb-nav-input:not(:placeholder-shown))) { min-height: var(--tl-tree-height, 0); }
 /* the same for the whole element, from before the list is there until a moment
    after its rows are */
 #sb-main .cm-editor .tl-focus-box { box-sizing: border-box; min-height: var(--tl-focus-height); }
 .tl-focus-box .tl-focus .sb-inline-view { min-height: 0 !important; }
 #sb-main .tl-focus .sb-inline-view > .sb-inline-view-body { padding: 0; min-height: 0; }
+/* the find box, which SilverBullet draws above the rows: on the line of the title */
+.tl-focus { position: relative; }
+#sb-main .tl-focus .sb-inline-view-header {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: min(220px, 50%);
+  padding: 0;
+  border: none;
+  background: none;
+}
+#sb-main .tl-focus .sb-inline-view-header .sb-nav-header-row { padding: 0; }
+#sb-main .tl-focus .sb-inline-view-header .sb-nav-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--tl-font);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--tl-ink);
+  background: var(--tl-surface);
+  border: 1px solid var(--tl-line-strong);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+#sb-main .tl-focus .sb-inline-view-header .sb-nav-input::placeholder { color: var(--tl-muted); opacity: 1; }
 /* as wide as the text and the overview */
 #sb-main .sb-inline-view-body:has(> .sb-nav-content > .tl-focus) { padding-inline: 0; }
 #sb-main .tl-focus .sb-inline-view-body .sb-tree > .sb-treeitem {
@@ -8144,6 +9691,19 @@ html[data-sb-scheme="dark"] {
   border-radius: 2px;
   background: var(--tl-accent);
 }
+
+/* the same list in a panel beside the page: narrow */
+.tl-focus-panel { margin: 0; white-space: normal; font-family: var(--tl-font); }
+.tl-focus-panel .tl-filter-button { margin-left: auto; }
+#sb-main .tl-focus-panel .tl-filterbar { flex-wrap: wrap; overflow: visible; }
+/* at the top of the page SilverBullet gives rows a bullet, and the colour of links */
+.tl-focus-panel .sb-treeitem::before { content: none !important; }
+.sb-page-widget-body .tl-focus-panel :is(.tl-sec:not(.tl-sec-overdue), .tl-task) > .sb-nav-primary { color: inherit; }
+.tl-focus-panel:not(.tl-filters-open) .tl-filterbar { display: none; }
+#sb-main .tl-focus-panel .sb-inline-view-header { position: static; width: auto; margin-bottom: 8px; }
+
+/* Throughline: Find task */
+.tl-find-closed .sb-nav-primary { text-decoration: line-through; color: var(--tl-muted); }
 
 /* ---- Task popover and attribute form ------------------------------------
    The popover opens from a projection's icon; the same form sits in an
@@ -8415,11 +9975,8 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   .tl-bl-toggle { min-height: 32px; }
 }
 
-@media (max-width: 640px) {
-  /* the board scrolls sideways one readable column at a time */
-  .tl-board { grid-auto-columns: minmax(min(78vw, 18em), 1fr); scroll-snap-type: x proximity; }
-  .tl-col { scroll-snap-align: start; }
-
+/* a narrow list, on a phone or in the panel */
+@container tl-focus (max-width: 600px) {
   /* a Focus row: the title wraps, and what is known about the task follows
      on one line under it; the ⋯ menu keeps the right edge */
   #sb-main .tl-focus .sb-inline-view-body .tl-task {
@@ -8434,6 +9991,12 @@ body:has(#sb-current-page.tl-project-page) .sb-page-widget[data-view="std.linked
   #sb-main .tl-focus .sb-inline-view-body .tl-task > .sb-nav-primary { white-space: normal; }
   .tl-focus .tl-task > .sb-nav-trailing { grid-area: 2 / 2; max-width: none; overflow: visible; flex-wrap: wrap; gap: 2px 12px; }
   #sb-main .tl-focus .tl-task > .sb-row-actions { grid-area: 1 / 3 / 3 / 4; align-self: center; margin: 0; }
+}
+
+@media (max-width: 640px) {
+  /* the board scrolls sideways one readable column at a time */
+  .tl-board { grid-auto-columns: minmax(min(78vw, 18em), 1fr); scroll-snap-type: x proximity; }
+  .tl-col { scroll-snap-align: start; }
 
   /* the filters stay on one line and scroll */
   .tl-filterbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }

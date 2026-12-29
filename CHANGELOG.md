@@ -7,11 +7,21 @@ the same as 0.1.0.
 
 Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
-## Unreleased
+## 0.3.0
 
+- Faster in a space with many tasks: Throughline keeps what it read from the index and
+  reads only the pages that changed. A change shows in the Focus panel sooner and
+  without the pause while you type, project pages open faster, and so does
+  Throughline: Find task. (#40)
+- Fixed: a page that stops being a project, or becomes one, changes the chips in a
+  Focus list on a page at once. (#40)
 - Fixed (#76): with a library that makes SilverBullet's widget wrappers scroll,
   such as AdvancedPanelControl, a board on a project page was cut off on both
   sides on a wide screen, and the cards in To do could not be clicked.
+- Fixed: of several tasks with the same text on a page, a state picked in Focus goes
+  to the one you clicked, also when lines above it moved. When that cannot be told,
+  nothing is written and Focus says so. (#40)
+- Fixed: the tasks on a deleted page leave Focus at once. (#40)
 - Fixed: on a task whose text goes on over indented lines, `/task`, `/due`,
   `/scheduled`, `/progress`, `/blocked`, the task panel and Delete task page
   keeping subtasks put the link or attribute at the end of the first line, in
@@ -28,6 +38,27 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   a folded column leaves the focus on the line that unfolds it. (#74)
 - Fixed: shortcuts such as `Ctrl+.` then `z` did nothing with the focus on a
   control inside a board card or a project card, or on a row of Focus. (#65)
+- New: a task finished or cancelled from Throughline gets the date,
+  `[completed: 2026-12-28]` or `[cancelled: 2026-12-28]`, and loses it when it is
+  opened again. The Done column shows the last one first, with the date on the
+  card, and a project card says how many tasks were done this week. A state typed
+  by hand gets no date. Dragging a card into Done no longer adds it to the project
+  page's list. (#17)
+- New: recurring tasks. `[repeat: weekly]` (or daily, monthly, yearly, `3d`, `2w`)
+  on a task opens it again when you finish it from Throughline, with its due and
+  scheduled dates moved to the next time, and writes `[lastCompleted: ...]`. Set it
+  with Repeat in the task panel or an open card, or with `/repeat`. (#24)
+- New: Throughline: Find task (`Ctrl+.` `f`) finds any task by its title or project,
+  open or closed, and opens it. Focus has a find box beside its title, which leaves
+  the tasks with your words in the title. (#26)
+- Throughline's commands have icons in the palette, and its slash commands a group
+  of their own with icons and other names that find them: `/todo` for `/task`,
+  `/deadline` for `/due`, `/start`, `/recurring`, `/waiting-on` and `/overview`. The
+  pickers show the icon of a state or project status, the state a task has, and the
+  project of a task. (#39)
+- New: Throughline: Toggle Focus (`Ctrl+.` `m`) shows the Focus list in a panel
+  beside whichever page is open. It can also sit on the left or at the top of the
+  page. (#40)
 - New: an AI that connects over SilverBullet's MCP server gets Throughline's
   rules. A second page, `Throughline-Skill.md`, is installed with the library;
   it says how tasks, projects and updates are written, which functions to call

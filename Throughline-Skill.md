@@ -60,6 +60,8 @@ Use `edit` for the rest:
 * Another project: change the link on the task line, and move the projection to the new project's list.
 * A board's order: it is the order of the projections on the project page.
 
+Setting a state of category done or cancelled also writes `[completed: <today>]` or `[cancelled: <today>]`, and an open state removes it. Do not write these yourself, unless you change the state with `edit`. A task with `[repeat: weekly]` (`daily`, `weekly`, `monthly`, `yearly`, `3d`, `2w`, `6m`, `1y`) that is set to done opens again with its next dates and `[lastCompleted: <today>]`; that is no failure. Cancel it to end the series.
+
 # The task line
 `- [DOING] Fix the footer [[Projects/Website relaunch]] [due: 2027-01-15] [blockedBy: [[Tasks/call-the-printer]]]`
 
