@@ -97,6 +97,47 @@ return function(t)
     eq(fake.pages["Tasks/a"], "- [ ] A [scheduled: 2026-12-01] [repeat: weekly]\n")
   end)
 
+  test("a date that cannot be read is never replaced", function()
+    for _, due in ipairs({ "next friday", D .. ", after standup", "2026-13-45", '"soon"' }) do
+      repeats("- [ ] A [due: " .. due .. "] [repeat: weekly]\n", "- [ ] A [due: " .. due .. "] [repeat: weekly]" .. LAST .. "\n")
+    end
+    repeats("- [ ] A [scheduled: soon] [repeat: weekly]\n", "- [ ] A [scheduled: soon] [repeat: weekly]" .. LAST .. "\n")
+    repeats("- [ ] A [due: soon] [scheduled: " .. D .. "] [repeat: daily]\n",
+      "- [ ] A [due: soon] [scheduled: " .. day(1) .. "] [repeat: daily]" .. LAST .. "\n")
+    repeats("- [ ] A [due: " .. D .. "] [repeat: daily] [progress: nearly]\n  - [x] sub [completed: with Sam]\n",
+      "- [ ] A [due: " .. day(1) .. "] [repeat: daily] [progress: nearly]" .. LAST .. "\n  - [ ] sub [completed: with Sam]\n")
+  end)
+
+  test("monthly on the 31st and yearly on 29 Feb come back to that day", function()
+    local real = os.date
+    local function done(now)
+      os.date = function(f, ...) return f == "%Y-%m-%d" and select("#", ...) == 0 and now or real(f, ...) end
+      local ok, err = pcall(tl.setTaskPageState, "Tasks/a", "x")
+      os.date = real
+      if not ok then error(err, 0) end
+      return string.match(fake.pages["Tasks/a"], "%[due: ([^%]]+)"), string.match(fake.pages["Tasks/a"], "%[repeatDay: (%d+)")
+    end
+    fake.pages["Tasks/a"] = "- [ ] A [due: 2027-01-31] [repeat: monthly]\n"
+    eq({ done("2027-01-31") }, { "2027-02-28", "31" })
+    eq({ done("2027-02-28") }, { "2027-03-31" })
+    eq({ done("2027-03-31") }, { "2027-04-30", "31" })
+    -- moved by hand since: the new day counts
+    fake.pages["Tasks/a"] = string.gsub(fake.pages["Tasks/a"], "2027%-04%-30", "2027-04-12")
+    eq({ done("2027-04-12") }, { "2027-05-12" })
+    fake.pages["Tasks/a"] = "- [ ] A [due: 2028-02-29] [repeat: yearly]\n"
+    eq({ done("2028-02-29") }, { "2029-02-28", "29" })
+    eq({ done("2031-02-28") }, { "2032-02-29" })
+  end)
+
+  test("a second click on Done at once does not repeat again", function()
+    fake.pages["Tasks/a"] = "- [ ] A [due: " .. D .. "] [repeat: daily]\n"
+    eq(tl.changeState("Tasks/a", "x"), true)
+    local after = fake.pages["Tasks/a"]
+    eq(tl.changeState("Tasks/a", "x"), false)
+    eq(fake.pages["Tasks/a"], after)
+    tl.doneClick = nil
+  end)
+
   test("the overview counts the last time it was done, once", function()
     fake.pages["Projects/P"] = "---\ntags: project\n---\n"
     fake.tasks = { { tag = "task", ref = "Tasks/a@0", page = "Tasks/a", pos = 0, name = "a", state = " ",

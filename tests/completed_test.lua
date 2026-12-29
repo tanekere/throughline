@@ -93,4 +93,18 @@ return function(t)
     local d = fn.projectData("2026-12-25")[1]
     eq({ d.doneWeek, d.doneMonth }, { 2, 3 })
   end)
+
+  test("what is written by hand in completed or cancelled stays", function()
+    local D = os.date("%Y-%m-%d")
+    local function to(text, state, want)
+      fake.pages["Tasks/a"] = text
+      tl.setTaskPageState("Tasks/a", state)
+      eq(fake.pages["Tasks/a"], want)
+    end
+    to("- [CANCELLED] A [cancelled: too dear]\n", " ", "- [ ] A [cancelled: too dear]\n")
+    to("- [ ] A [cancelled: too dear]\n", "CANCELLED", "- [CANCELLED] A [cancelled: too dear]\n")
+    to("- [CANCELLED] A [cancelled: too dear]\n", "x", "- [x] A [cancelled: too dear] [completed: " .. D .. "]\n")
+    to("- [x] A [completed: 2026-12-01 by Sam]\n", " ", "- [ ] A [completed: 2026-12-01 by Sam]\n")
+    to("- [x] A [completed: 2026-12-01]\n", "CANCELLED", "- [CANCELLED] A [cancelled: " .. D .. "]\n")
+  end)
 end

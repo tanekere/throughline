@@ -207,7 +207,9 @@ Undo takes back whole:
 - it is planned again, `[ ]`;
 - its due and scheduled dates move by whole intervals until the due date (or the
   scheduled one, without a due date) is after today. Without a date it gets a due date.
-  The 31st becomes the last day of a shorter month;
+  The 31st becomes the last day of a shorter month, and `[repeatDay: 31]` remembers it
+  for the next one. A date that cannot be read, such as `[due: next friday]`, stays as
+  you wrote it;
 - `[lastCompleted: <today>]` is written, which "done this week" counts too;
 - its progress is cleared and its finished subtasks are open again. Cancelled ones, and
   subtasks with a page of their own, stay as they are.

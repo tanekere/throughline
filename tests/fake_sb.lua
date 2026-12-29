@@ -190,9 +190,10 @@ function fake.install()
       local top = string.find(q, "not _.parent", 1, true)
       local nested = not top and string.find(q, "_.parent", 1, true)
       local timed = string.find(q, "_.time", 1, true)
+      local page = string.find(q, "_.page == changedPage", 1, true) and callerLocal("changedPage")
       local out = {}
       for _, o in ipairs(fake.tasks) do
-        if not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
+        if not (page and o.page ~= page) and not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
           and not (nested and not o.parent) and not (timed and not o.time) then
           out[#out + 1] = o
         end
@@ -201,8 +202,9 @@ function fake.install()
     end
     if string.find(q, 'index.pages("project")', 1, true) then
       local out = {}
+      local only = string.find(q, "_.name == changedPage", 1, true) and callerLocal("changedPage")
       for name, text in pairs(fake.pages) do
-        if string.find(text, "^%-%-%-\n.-tags: project\n") then out[#out + 1] = { name = name } end
+        if (not only or name == only) and string.find(text, "^%-%-%-\n.-tags: project\n") then out[#out + 1] = { name = name } end
       end
       table.sort(out, function(a, b) return a.name < b.name end)
       return out

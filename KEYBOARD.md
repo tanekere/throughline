@@ -127,7 +127,7 @@ screen; with two on one page, the command asks which.
 ## Finding in the Focus list
 
 Tab from the list's filters, or a click, gets into "Find in Focus…". Escape
-empties it.
+empties it, Down goes to the rows, and Enter opens the first task found.
 
 ## Focus list rows
 

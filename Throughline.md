@@ -2098,6 +2098,10 @@ function tl.putAttr(text, s, key, value)
   return string.sub(text, 1, s - 1) .. new .. string.sub(text, e + 1)
 end
 
+-- Whether an attribute's written value `v` is a date and nothing else, as Throughline
+-- writes `completed` and `cancelled`.
+function tl.isDay(v) return v ~= false and v ~= nil and string.match(v, "^%d%d%d%d%-%d%d%-%d%d$") ~= nil end
+
 -- How often a task repeats, from its [repeat: ...]: daily, weekly, monthly or yearly,
 -- or a number of days, weeks, months or years, as 3d, 2w, 6m, 1y. Returns { n =, unit = },
 -- or nil when `v` is no interval.
@@ -2117,8 +2121,9 @@ function tl.intervalLabel(iv)
 end
 
 -- The first date after both `base` and `now` that is a whole number of intervals `iv`
--- after `base`. In a month without that day it is the month's last one.
-function tl.nextDate(base, iv, now)
+-- after `base`, on `day` of the month when that is given. In a month without that day it is
+-- the month's last one.
+function tl.nextDate(base, iv, now, day)
   local from, today = dayNumber(base), dayNumber(now)
   if iv.unit == "d" or iv.unit == "w" then
     local step = iv.unit == "w" and iv.n * 7 or iv.n
@@ -2126,7 +2131,8 @@ function tl.nextDate(base, iv, now)
   end
   local function month(iso) return tonumber(string.sub(iso, 1, 4)) * 12 + tonumber(string.sub(iso, 6, 7)) - 1 end
   local function first(m) return dayNumber(string.format("%04d-%02d-01", math.floor(m / 12), m % 12 + 1)) end
-  local step, day = iv.unit == "y" and iv.n * 12 or iv.n, tonumber(string.sub(base, 9, 10))
+  local step = iv.unit == "y" and iv.n * 12 or iv.n
+  day = day or tonumber(string.sub(base, 9, 10))
   local at = month(base) + step * math.max(1, math.floor((month(now) - month(base)) / step))
   while true do
     local n = math.min(first(at) + day - 1, first(at + 1) - 1)
@@ -2139,7 +2145,8 @@ end
 -- first planned state, `due` and `scheduled` moved on by the same number of days, to
 -- after today (with neither, `due` is added), [lastCompleted: <today>], no progress,
 -- and the finished subtasks under it open again. The dates keep what is written with
--- them, such as a time. Returns the edit, as tl.stateEdit, with `repeated`, the
+-- them, such as a time, and one that cannot be read stays as it is. When the next month
+-- has no such day, [repeatDay: <day>] keeps it for the one after. Returns the edit, as tl.stateEdit, with `repeated`, the
 -- `state` it has now, `next` (the message's date) and its `due` as written, before
 -- (`dueWas`) and after; or nil when the task does not repeat.
 function tl.repeatEdit(text, s, iv)
@@ -2153,7 +2160,7 @@ function tl.repeatEdit(text, s, iv)
     local to = string.find(new, "]", from, true)
     new = string.sub(new, 1, from) .. state .. string.sub(new, to)
     for _, key in ipairs({ "completed", "cancelled" }) do
-      if tl.attrAt(new, at, key) then new = tl.putAttr(new, at, key, false) end
+      if tl.isDay(tl.attrAt(new, at, key)) then new = tl.putAttr(new, at, key, false) end
     end
   end
   -- from the last subtask up, so that those above stay where they are
@@ -2172,22 +2179,33 @@ function tl.repeatEdit(text, s, iv)
     local day = raw and tl.dateOf(string.gsub(raw, "[%[%]\"']", ""))
     if day then dates[key] = { raw = raw, day = day }; base = base or day end
   end
-  local moved = tl.nextDate(base or now, iv, now)
-  local by = dayNumber(moved) - dayNumber(base or now)
+  -- the 31st, when the last time was the last day of a shorter month
+  local from = base or now
+  local day, kept = tonumber(string.sub(from, 9, 10)), tonumber(unquote(tl.attrAt(text, s, "repeatDay") or ""))
+  local monthly = iv.unit == "m" or iv.unit == "y"
+  if monthly and kept and kept > day and kept <= 31 and string.sub(addDays(from, 1), 9, 10) == "01" then day = kept end
+  local moved = tl.nextDate(from, iv, now, day)
+  local by = dayNumber(moved) - dayNumber(from)
   local due = tl.attrAt(text, s, "due")
   local edit = { repeated = true, state = state, dueWas = due, due = due }
   for _, key in ipairs({ "due", "scheduled" }) do
     local d = dates[key]
     local value = d and string.gsub(d.raw, "%d%d%d%d%-%d%d?%-%d%d?", addDays(d.day, by), 1)
-      or not base and key == "due" and moved
+      -- nothing else is written there; what cannot be read stays
+      or not base and key == "due" and unquote(due or "") == "" and unquote(tl.attrAt(text, s, "scheduled") or "") == "" and moved
     if value then
       new = tl.putAttr(new, s, key, value)
       if key == "due" then edit.due = value end
       edit.next = edit.next or "Next " .. key .. " " .. shortDate(d and addDays(d.day, by) or moved)
     end
   end
+  if monthly and edit.next and tonumber(string.sub(moved, 9, 10)) < day then
+    new = tl.putAttr(new, s, "repeatDay", tostring(day))
+  elseif kept then
+    new = tl.putAttr(new, s, "repeatDay", false)
+  end
   new = tl.putAttr(new, s, "lastCompleted", now)
-  if tl.attrAt(new, s, "progress") then new = tl.putAttr(new, s, "progress", false) end
+  if tonumber(unquote(tl.attrAt(new, s, "progress") or "")) then new = tl.putAttr(new, s, "progress", false) end
   local e = pg.starts[stop + 1] - 2
   if string.sub(text, e, e) == "\r" then e = e - 1 end
   e = math.max(e, tl.taskSpanEnd(text, s))
@@ -2220,11 +2238,13 @@ function tl.stateEdit(text, s, state, dates)
   end
   local had = { completed = tl.attrAt(text, s, "completed"), cancelled = tl.attrAt(text, s, "cancelled") }
   if not dates then
-    dates = { completed = false, cancelled = false }
+    -- what is written there and is no bare date, such as a reason, is not Throughline's
+    dates = {}
+    for key, v in pairs(had) do dates[key] = v and v ~= "" and not tl.isDay(v) and v or false end
     if to == "cancelled" then
-      dates.cancelled = today()
+      dates.cancelled = dates.cancelled or today()
     elseif to == "done" and not tl.dateOf(unquote(tl.attrAt(text, s, "done") or "")) then
-      dates.completed = today()
+      dates.completed = dates.completed or today()
     end
   end
   local new = string.sub(text, 1, open) .. state .. string.sub(text, open + #old + 1)
@@ -3301,8 +3321,15 @@ end
 -- Give task page `page` the state `state` from widget control `el`: the
 -- cards move at once, and when the page is not the open one a notification
 -- offers to undo it. Returns true when it was written, and the edit.
+--
+-- A second click on Done within a second does nothing: a task that repeats is open again
+-- after the first, and would go on to the date after the next.
 function tl.changeState(page, state, el)
+  local again = tl.doneClick
+  tl.doneClick = tl.categoryOf(state) == "done" and { page = page, at = clock() } or nil
+  if again and tl.doneClick and again.page == page and clock() - again.at < 1 then return false end
   local old, edit = tl.moveCard(page, state, el)
+  if tl.doneClick then tl.doneClick.at = clock() end
   if not old then return false end
   if old ~= state then
     tl.sayMoved(page, tl.titleOf(page), state, edit, function() return tl.undoState(page, old, state, edit) end)
@@ -3319,12 +3346,13 @@ function tl.sayMoved(page, title, state, edit, undo, always)
     editor.flashNotification("Could not repeat: \"" .. edit.unread .. "\" is not an interval", "error")
   end
   if not rep and not always and page == editor.getCurrentPage() then return end
-  changed(rep and named(title) .. " done. " .. edit.next or named(title) .. " moved to " .. tl.labelOf(state), undo)
+  changed(rep and named(title) .. " done. " .. (edit.next or "Its date cannot be read: it stays as it is") or named(title) .. " moved to " .. tl.labelOf(state), undo)
 end
 
 -- Undo a state change (`edit` is what it wrote): `old` back, while the task is still
 -- in `state`.
 function tl.undoState(page, old, state, edit)
+  tl.doneClick = nil
   local rep = edit and edit.repeated
   if not tl.moveCard(page, old, nil, rep and edit.state or state, edit) then return end
   if rep and tl.popoverPage == page then
@@ -5245,15 +5273,18 @@ end
 -- Every open task in the space: task-page sources, every task on other
 -- pages, and dated subtasks on task pages. Library pages are left out. The
 -- second result maps a task page to its own task, open or not; those tasks
--- have the states Throughline just wrote (tl.sources).
+-- have the states Throughline just wrote (tl.sources). The third is every task,
+-- page -> list.
 local function focusTasks()
   local folder = tl.taskFolder()
   local all = cleanTasks(query[[from index.tasks() where _.tag == "task"]])
   local sourceOf = {}
   for _, t in ipairs(tl.sources(nil, all)) do sourceOf[t.page] = t end
   local out = {}
-  local gone = next(tl.deleting) and tl.deleting or {}
+  local gone, onPage = next(tl.deleting) and tl.deleting or {}, {}
   for _, t in ipairs(all) do
+    local list = onPage[t.page]
+    if list then table.insert(list, t) else onPage[t.page] = { t } end
     if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
       local own = sourceOf[t.page]
       local odd = t.written or {}
@@ -5262,7 +5293,7 @@ local function focusTasks()
       end
     end
   end
-  return out, sourceOf
+  return out, sourceOf, onPage
 end
 
 -- the top-level folder of a page, "" for a page at the top level
@@ -5414,7 +5445,18 @@ function tl.pickRowState(o, row, anchor, keyboard)
     tl.openTaskPopover(page, anchor, keyboard)
     return
   end
+  local list = row.closest(".tl-focus")
   local choice = pickState("State: " .. title, o.state)
+  -- closing the picker gives the editor the focus, now and a moment later: keys would go
+  -- into the page
+  local function refocus()
+    local at = js.window.document.activeElement
+    if list and list.isConnected and not list.contains(at) and (at == js.window.document.body or at.matches(".cm-content")) then
+      (row.isConnected and row or list).focus(js.tojs({ preventScroll = true }))
+    end
+  end
+  refocus()
+  js.window.setTimeout(refocus, 400)
   if not choice then return end
   local state = choice.state
   local old, why = tl.setTaskStateAt(page, pos, text, state)
@@ -5882,11 +5924,13 @@ end
 -- task rows by `name`), all = (the tasks in `index`, with their row), index = (for filterCounts), used = (for focusFilters),
 -- choices = (`used` as text, to see whether it changed) }.
 local function focusData()
+  local changedPages = {}
+  tl.focusChanged = changedPages -- from here on, see tl.focusFresh
   local now = today()
   local horizon = addDays(now, tl.upcomingDays())
   local ends = { week = addDays(now, 7), month = addDays(now, 30) }
   local folder = tl.taskFolder()
-  local tasks, sourceOf = focusTasks()
+  local tasks, sourceOf, every = focusTasks()
   local projects = {}
   for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
 
@@ -5943,8 +5987,9 @@ local function focusData()
       local row = {
         name = s.key .. "\t" .. (isSource and "p:" .. t.page or t.page .. "@" .. t.pos),
         label = t._title, title = titleMarkdown(t._title, t.page), cls = cls, chips = chips,
-        text = t.name, page = t.page, pos = t.pos, ref = t.ref, state = t.state, source = isSource,
+        text = t.name, page = t.page, pos = t.pos, ref = tl.placeOf(t), state = t.state, source = isSource,
       }
+      t._row = row
       table.insert(rows, row)
       byName[row.name] = row
       table.insert(all, { section = s.key, facets = facets, row = row })
@@ -5954,7 +5999,46 @@ local function focusData()
   for _, set in ipairs({ used.projects, used.tags, used.folders }) do
     table.insert(choices, table.concat(sortedKeys(set), "\n"))
   end
-  return { rows = rows, byName = byName, all = all, index = facetIndex(all), used = used, choices = table.concat(choices, "\t") }
+  return { rows = rows, byName = byName, all = all, index = facetIndex(all), used = used, choices = table.concat(choices, "\t"),
+    tasks = every, projects = projects, day = now, deleting = table.concat(sortedKeys(tl.deleting), "\n"), pages = changedPages }
+end
+
+-- What of a task a row is made from, its place on the page aside, as one text.
+function tl.taskPrint(t)
+  local out = { tostring(t.state), tostring(t.name), tostring(t.text), tostring(t.parent ~= nil), tostring(t.done) }
+  for _, key in ipairs({ "due", "scheduled", "repeat", "blockedBy" }) do table.insert(out, tl.textOf(t[key]) or "") end
+  for _, list in ipairs({ t.links or {}, t.tags or {} }) do table.insert(out, table.concat(list, "\n")) end
+  return table.concat(out, "\t")
+end
+
+-- Whether `data`, the last from focusData, still holds. Working it out takes most of a
+-- second in a space with thousands of tasks, and SilverBullet asks for it each time a
+-- page is indexed: while you type, every other second. So the pages indexed since are
+-- looked at (tl.focusChanged, page -> true): when the tasks on them are as they were,
+-- the rows are too, and only get the tasks' new places on the page. false when a file was
+-- deleted since, when more than a few pages were indexed, and on another day.
+function tl.focusFresh(data)
+  if not data.pages or data.pages ~= tl.focusChanged or data.day ~= today() or next(tl.pending) or next(tl.pendingDue)
+    or data.deleting ~= table.concat(sortedKeys(tl.deleting), "\n") then return false end
+  local pages = sortedKeys(data.pages)
+  if #pages > 5 then return false end
+  local function byPlace(a, b) return a.pos < b.pos end
+  for _, changedPage in ipairs(pages) do
+    local project = query[[from index.pages("project") where _.name == changedPage]]
+    if (data.projects[changedPage] or false) ~= (#project > 0) then return false end
+    local was, now = data.tasks[changedPage] or {}, cleanTasks(query[[from index.tasks() where _.tag == "task" and _.page == changedPage]])
+    if #was ~= #now then return false end
+    table.sort(was, byPlace)
+    table.sort(now, byPlace)
+    for i, t in ipairs(was) do
+      if tl.taskPrint(t) ~= tl.taskPrint(now[i]) then return false end
+    end
+    for i, t in ipairs(was) do
+      t.pos = now[i].pos
+      if t._row then t._row.pos, t._row.ref = t.pos, tl.placeOf(t) end
+    end
+  end
+  return true
 end
 
 -- How tall each Focus list last was: `box`, the element SilverBullet puts the
@@ -6059,31 +6143,47 @@ function tl.findInFocus(data, phrase)
   return { rows = rows, byName = byName, index = facetIndex(found) }
 end
 
--- The rows for the tree of Focus list `list`; SilverBullet asks for them when
--- the list appears and again when the tasks they were made from change. A
--- list that appears starts with the rows of the last one, on this page or
--- another, and asks to be loaded again, which SilverBullet does about half a
--- second later: working them out is most of the time a list takes to appear,
--- and they have rarely changed. It also asks when the text in the find box, `phrase`,
--- changes: those rows come from the ones the list has.
+-- The rows for the tree of Focus list `list`; SilverBullet asks for them when the list
+-- appears, again when the tasks they were made from change, and when the text in the find
+-- box, `phrase`, does: those rows come from the ones the list has. A list that appears
+-- starts with the rows of the last one, on this page or another. When those no longer
+-- hold (tl.focusFresh) it asks to be loaded again, which SilverBullet does about half a
+-- second later.
+--
+-- The panel's rows read nothing here, so SilverBullet does not ask for them again:
+-- tl.loadPanel has them made and asks for it.
 local function focusRows(list, phrase)
   phrase = trim(phrase or "")
-  local data
-  if not list.index and tl.focusLast then
-    data = tl.focusLast
-    if list.phrase then phrase = list.phrase end -- see tl.mountPanel, which has the rows loaded again
-    if phrase == "" then event.dispatch(list.refresh) end
-  elseif list.data and phrase ~= "" and phrase ~= list.phrase then
-    data = list.data
-    -- SilverBullet asks again only when something changes that was read the last time
-    local _ = query[[from index.tasks() limit 1]]
+  local data = tl.focusLast
+  if not list.heightKey then
+    if not data then return {} end
   else
-    data = focusData()
-    tl.focusLast = data
+    local typed = list.data and phrase ~= list.phrase
+    if typed and phrase ~= "" then
+      data = list.data
+    elseif list.reload then
+      data = nil
+    elseif data and not tl.focusFresh(data) then
+      if list.data then
+        data = nil
+      else
+        list.reload = true
+        event.dispatch(list.refresh)
+      end
+    end
+    if data then
+      -- SilverBullet asks again only when something changes that was read the last time
+      local _ = query[[from index.tasks() limit 1]]
+    else
+      list.reload = nil
+      data = focusData()
+      tl.focusLast = data
+    end
   end
+  if data == list.data and phrase == list.phrase then return list.shown.rows end
   list.data, list.phrase, list.total = data, phrase, data.index.total
   local shown = phrase ~= "" and tl.findInFocus(data, phrase) or data
-  list.rows, list.index, list.used = shown.byName, shown.index, data.used
+  list.shown, list.rows, list.index, list.used = shown, shown.byName, shown.index, data.used
 
   -- the bar is drawn again only when its choices changed, and not while one
   -- of its dropdowns is in use
@@ -6114,6 +6214,10 @@ local function foldByDefault(host, stateKey)
   end)
 end
 
+-- Where to navigate to for task `t`. Not t.ref: that is the bare word for a task with a
+-- $word in it, and opens a page of that name.
+function tl.placeOf(t) return t.page .. "@" .. t.pos end
+
 -- Every task for Throughline: Find task, as rows for the picker: what is being worked on,
 -- planned or on hold, backlog, done, cancelled; in each by due date, then title, and
 -- the closed ones by the day they were closed, the last one first. Task pages, tasks on
@@ -6143,7 +6247,7 @@ function tl.findRows()
       end
       table.insert(rows, {
         name = tl.titleText(t.name, t.page), project = project and basename(project) or "", chips = chips,
-        icon = tl.stateIcon(t.state), closed = closed, open = not closed, at = isSource and t.page or t.ref,
+        icon = tl.stateIcon(t.state), closed = closed, open = not closed, at = isSource and t.page or tl.placeOf(t),
         rank = rank[tl.taskCategory(t)] or 2, date = closed and tl.closedOn(t) or t.due,
       })
     end
@@ -6191,6 +6295,30 @@ function tl.findTask()
   if choice then editor.navigate(choice.at) end
 end
 command.define { name = "Throughline: Find task", key = "Mod-. f", icon = "search", opensInput = true, run = function() throughline.findTask() end }
+
+-- Keys in the find box: down goes to the rows, Enter opens the first task found, once
+-- the rows are those for what is typed.
+function tl.findKey(list, e)
+  if e.isComposing or not e.target.matches(".sb-nav-input") or e.key ~= "Enter" and e.key ~= "ArrowDown" then return end
+  e.preventDefault()
+  e.stopPropagation()
+  local enter, typed = e.key == "Enter", trim(e.target.value)
+  if enter and typed == "" then return end
+  local function go(tries)
+    if list.phrase ~= typed or list.root.querySelector('[aria-busy="true"]') then
+      if tries > 0 then js.window.setTimeout(function() go(tries - 1) end, 50) end
+      return
+    end
+    local rows = list.root.querySelectorAll(enter and ".tl-task" or ".sb-nav-row")
+    for i = 0, rows.length - 1 do
+      if rows.item(i).offsetParent then
+        if enter then rows.item(i).click() else rows.item(i).focus() end
+        return
+      end
+    end
+  end
+  go(40)
+end
 
 -- The frame of a Focus list: title, filter bar, and the tree. Only the tree
 -- reads the index, so when tasks change SilverBullet updates its rows and
@@ -6244,6 +6372,12 @@ local function focusFrame(opts, this, heightKey)
 
   -- the element of the row for `o`, one of focusRows' rows
   local function rowOf(o) return list.root.querySelector(".tl-task" .. attrSelector("data-path", o.name)) end
+  local function openRow(o)
+    local body = panel and list.root.closest(".sb-nav-body")
+    local top = body and body.scrollTop or 0
+    editor.navigate(o.source and o.page or o.ref)
+    if panel then tl.leavePanel(list, top) end
+  end
   local stateKey = panel and "throughline.focus-panel" or "throughline.focus" .. (opts.id and ":" .. opts.id or "")
   if panel then tl.keepPanelFolds(host, stateKey) end
   foldByDefault(host, stateKey)
@@ -6268,9 +6402,7 @@ local function focusFrame(opts, this, heightKey)
       if o.isFolder then
         list.root.querySelector(".tl-sec-" .. string.gsub(o.name, "^find:", "") .. " .sb-nav-chevron").click()
       else
-        if panel then list.scroll = tl.panelScroll(list) end
-        editor.navigate(o.source and o.page or o.ref)
-        if panel then tl.leavePanel(list) end
+        openRow(o)
       end
     end,
     actions = {
@@ -6286,10 +6418,7 @@ local function focusFrame(opts, this, heightKey)
       {
         label = "Open",
         when = function(o) return not o.isFolder end,
-        run = function(o)
-          editor.navigate(o.source and o.page or o.ref)
-          if panel then tl.leavePanel(list) end
-        end,
+        run = openRow,
       },
     },
   })
@@ -6301,7 +6430,12 @@ local function focusFrame(opts, this, heightKey)
   end
 
   list.root.appendChild(list.tree)
-  if panel then tl.panelList = list end
+  if panel then
+    tl.panelList = list
+    -- when another page opens, SilverBullet draws the panel again and takes down every
+    -- tree with this mark in it, also when it is the same one
+    list.tree.removeAttribute("data-sb-disposable")
+  end
   -- A press on a row's icon changes the state instead of opening the task.
   -- The tree has one click for the whole row, so this looks first.
   list.root.addEventListener("click", function(e)
@@ -6312,6 +6446,14 @@ local function focusFrame(opts, this, heightKey)
     local o = list.rows[row.getAttribute("data-path")]
     if o then tl.pickRowState(o, row, icon) end
   end, true)
+  -- In a panel SilverBullet gives the keys the tree leaves to the editor: Tab would indent
+  -- a line of the page. tl.passKey has seen to the shortcuts.
+  if panel then
+    list.root.addEventListener("keydown", function(e)
+      if e.key ~= "Escape" then e.stopPropagation() end
+    end)
+  end
+  list.root.addEventListener("keydown", function(e) tl.findKey(list, e) end, true)
   -- Enter on a link in a title follows the link; the tree would open the task
   list.root.addEventListener("keydown", function(e)
     if e.key == "Enter" and e.target.closest(".tl-task a[href]") then e.stopPropagation() end
@@ -6360,10 +6502,10 @@ end
 -- Its filter, folds and open filter bar are the same on every page. A panel that covers
 -- the page, as on a phone, closes when a row is opened.
 --
--- SilverBullet takes the tree down when another page opens, so the panel is built again
--- then, with what was in the find box and where it was scrolled to.
+-- The list is made once and stays for as long as the browser tab does.
 tl.focusPanelKey = "#panel" -- no page has a # in its name
 tl.panelStore = "throughline.focusPanel:"
+tl.panelList = nil -- one made before Throughline was loaded again is no use
 
 function tl.panelFilterButton()
   return dom.button {
@@ -6388,14 +6530,22 @@ function tl.keepPanelFolds(host, stateKey)
     local folded = last and datastore.get(where(last))
     if folded then
       datastore.set(where(host), folded)
-      datastore.del(where(last))
+      datastore.delete(where(last))
     end
     storeSet(tl.panelStore .. "page", host)
   end)
 end
 
--- a row of `list` in the panel was opened: when the panel covers the page, close it
-function tl.leavePanel(list)
+-- A row of `list` in the panel was opened. When the panel covers the page, close it. Else
+-- it stays where it was scrolled to, `top`: SilverBullet puts the list in anew for the
+-- other page, within a moment.
+function tl.leavePanel(list, top)
+  local function keep(tries)
+    local body = list.root.closest(".sb-nav-body")
+    if body and body.scrollTop == 0 then body.scrollTop = top end
+    if tries > 0 then js.window.setTimeout(function() keep(tries - 1) end, 100) end
+  end
+  if top > 0 then keep(6) end
   local nav = list.root.closest(".sb-nav-root")
   local close = nav and nav.querySelector(".sb-nav-close")
   if not close then return end
@@ -6403,19 +6553,13 @@ function tl.leavePanel(list)
   if box.width > w.innerWidth * 0.8 and box.height > w.innerHeight * 0.6 then close.click() end
 end
 
--- The scroll of the panel, and the focus: SilverBullet gives it to a hidden field in the
--- panel's title bar, where arrows and Tab go nowhere useful. It goes to the find box,
--- except on a touch screen, where that opens the keyboard.
-function tl.mountPanel(list, scroll)
+-- The panel of `list` is on screen; false when it is not yet. SilverBullet gives the focus
+-- to a hidden field in the panel's title bar, where arrows and Tab go nowhere useful. It
+-- goes to the find box, except on a touch screen, where that opens the keyboard.
+function tl.mountPanel(list)
+  if not list.root.isConnected or not list.root.querySelector(".sb-nav-input") then return false end
   local nav = list.root.closest(".sb-nav-root")
-  local input = list.root.querySelector(".sb-nav-input")
-  if not input or not list.root.querySelector(".sb-tree") then return false end
-  if list.phrase ~= "" and input.value == "" then
-    input.value = list.phrase
-    input.dispatchEvent(js.new(js.window.Event, "input", js.tojs({ bubbles = true })))
-  end
   if not nav then return true end -- at the top of the page
-  if scroll > 0 then tl.panelScroll(list, scroll) end
   local function toFind(el)
     local box = nav.querySelector(".tl-focus-panel .sb-nav-input")
     if box and el.matches("input") and not el.closest(".tl-focus") and not js.window.matchMedia("(pointer: coarse)").matches then
@@ -6433,12 +6577,20 @@ function tl.mountPanel(list, scroll)
   return true
 end
 
--- how far the panel of `list` is scrolled, after scrolling it to `to`; at the top of the
--- page it does not scroll
-function tl.panelScroll(list, to)
-  local body = list.root.closest(".sb-nav-body")
-  if body and to then body.scrollTop = to end
-  return body and body.scrollTop or 0
+-- Bring the panel up to date, when it is open and its rows no longer hold. `changedPage`
+-- is the page that was indexed; when that is the one you are typing in, once you pause.
+function tl.loadPanel(changedPage)
+  local list = tl.panelList
+  if not list or not list.root.isConnected then return end
+  local at = js.window.document.activeElement
+  local typing = changedPage and at and at.matches(".cm-content") and changedPage == editor.getCurrentPage()
+  if list.timer then js.window.clearTimeout(list.timer) end
+  list.timer = js.window.setTimeout(function()
+    list.timer = nil
+    if not list.root.isConnected then return end
+    if not tl.focusLast or not tl.focusFresh(tl.focusLast) then tl.focusLast = focusData() end
+    if list.data ~= tl.focusLast then event.dispatch(list.refresh) end
+  end, typing and 1500 or changedPage and 100 or 0)
 end
 
 view.define {
@@ -6449,20 +6601,19 @@ view.define {
   dock = "rhs",
   -- not "bhs": the bottom panel is outside #sb-main, where no list style reaches
   supportedDocks = { "rhs", "lhs", "page-top" },
-  refreshOn = { "navigate" },
   content = function()
-    local was = tl.panelList
-    local open = was and was.root.isConnected
-    local root = focusFrame({}, false)
+    if not tl.panelList then focusFrame({}, false) end
     local list = tl.panelList
-    if open then list.phrase = was.phrase end
     local function mount(tries)
-      if not tl.mountPanel(list, open and was.scroll or 0) and tries > 0 then
+      if tl.mountPanel(list) then
+        tl.loadPanel()
+      elseif tries > 0 then
         js.window.setTimeout(function() mount(tries - 1) end, 50)
       end
     end
     js.window.setTimeout(function() mount(40) end, 0)
-    return widget.html(root)
+    -- an element of its own each time: the old one is taken away after this
+    return widget.html(dom.div { list.root })
   end,
 }
 command.define { name = "Throughline: Toggle Focus", icon = "panel-right" }
@@ -7013,6 +7164,8 @@ event.listen {
   name = "page:indexed",
   run = function(e)
     local page = tostring(e.data or "")
+    if tl.focusChanged then tl.focusChanged[page] = true end
+    tl.loadPanel(page)
     tl.projectSet, tl.projectTurn = nil, tl.projectTurn + 1
     if startsWith(page, tl.taskFolder()) then
       tl.stateMap = nil
@@ -7029,7 +7182,11 @@ event.listen {
 }
 event.listen {
   name = "file:deleted",
-  run = function() tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1 end,
+  run = function()
+    tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1
+    tl.focusChanged = nil
+    tl.loadPanel()
+  end,
 }
 
 event.listen {
@@ -8876,6 +9033,7 @@ html[data-sb-scheme="dark"] {
 /* the same list in a panel beside the page: narrow */
 .tl-focus-panel { margin: 0; white-space: normal; font-family: var(--tl-font); }
 .tl-focus-panel .tl-filter-button { margin-left: auto; }
+#sb-main .tl-focus-panel .tl-filterbar { flex-wrap: wrap; overflow: visible; }
 /* at the top of the page SilverBullet gives rows a bullet, and the colour of links */
 .tl-focus-panel .sb-treeitem::before { content: none !important; }
 .sb-page-widget-body .tl-focus-panel :is(.tl-sec:not(.tl-sec-overdue), .tl-task) > .sb-nav-primary { color: inherit; }

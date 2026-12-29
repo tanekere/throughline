@@ -30,6 +30,53 @@ return function(t)
     eq({ at["done lately"].closed, at["done lately"].open }, { true, false })
   end)
 
+  test("a task with a $word is opened at its place, not at that word", function()
+    fake.tasks = { task("J", 40, "anchored $myanc", " ", { ref = "myanc" }) }
+    eq(tl.findRows()[1].at, "J@40")
+    eq(fn.focusData().rows[2].ref, "J@40")
+  end)
+
+  test("the rows hold until a task they are made from changes", function()
+    fake.pages["P"] = "notes\n"
+    local function index(more)
+      fake.tasks = { task("J", 0, "one", " ", { due = D, text = "one" }), task("J", 20, "two", "DOING", more), task("K", 0, "three", " ") }
+    end
+    index()
+    local data = fn.focusData()
+    eq(tl.focusFresh(data), true)
+    -- typing above the tasks moves them
+    index()
+    fake.tasks[1].pos, fake.tasks[2].pos = 7, 27
+    tl.focusChanged["J"] = true
+    eq(tl.focusFresh(data), true)
+    local at = {}
+    for _, r in ipairs(data.rows) do if r.label then at[r.label] = r.ref end end
+    eq({ at.one, at.two }, { "J@7", "J@27" })
+    for _, more in ipairs({ { state = " " }, { due = D }, { name = "2" }, { tags = { "home" } }, { links = { "P" } }, { ["repeat"] = "weekly" } }) do
+      index(more)
+      eq(tl.focusFresh(data), false)
+    end
+    index()
+    table.remove(fake.tasks, 1)
+    eq(tl.focusFresh(data), false)
+    index()
+    eq(tl.focusFresh(data), true)
+    -- a page that became a project
+    tl.focusChanged["P"] = true
+    eq(tl.focusFresh(data), true)
+    fake.pages["P"] = "---\ntags: project\n---\n"
+    eq(tl.focusFresh(data), false)
+    fake.pages["P"] = "notes\n"
+    tl.deleting["Tasks/a"] = true
+    eq(tl.focusFresh(data), false)
+    tl.deleting["Tasks/a"] = nil
+    eq(tl.focusFresh(data), true)
+    for i = 1, 6 do tl.focusChanged["page" .. i] = true end
+    eq(tl.focusFresh(data), false)
+    fn.focusData()
+    eq(tl.focusFresh(data), false) -- not the last one
+  end)
+
   test("the find box keeps the sections with a match, and counts those", function()
     fake.tasks = {
       task("J", 0, "Water the plants", " ", { due = day(-1) }),
