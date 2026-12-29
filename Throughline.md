@@ -7738,7 +7738,14 @@ local function isTaskPage(page)
   local own
   if tl.known.task then
     own = tl.ownTask(tl.indexed("task").pages[page] or {})
-  else -- as the page loads: this page's tasks alone are quicker
+  else -- as the page loads
+    --[==[ A task read straight from the index's storage will do, and is there at once: the
+    -- query looks at every task. It decides when there is none, or no such storage. ]==]
+    tl.kinds.task.ask()
+    local ok, there = pcall(function() return tl.byPage(tl.kinds.task, tl.stored(tl.kinds.task, page))[page] end)
+    own = ok and there and tl.ownTask(there)
+  end
+  if not own and not tl.known.task then
     local current = page
     own = #query[[from t = index.tasks() where t.tag == "task" and t.page == current and not t.parent limit 1]] > 0
   end
@@ -8740,6 +8747,7 @@ tl._test = {
   cleanTasks = cleanTasks, projectData = projectData, isUnknownState = isUnknownState,
   subtasksByPage = subtasksByPage, taskProgress = taskProgress, listedOn = listedOn,
   dateChips = dateChips, focusFilters = focusFilters, shortDate = shortDate,
+  isTaskPage = isTaskPage,
 }
 ```
 

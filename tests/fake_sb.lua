@@ -199,14 +199,15 @@ function fake.install()
     end
     if string.find(q, "index.tasks()", 1, true) then
       local only = string.find(q, 'tag == "task"', 1, true)
-      local top = string.find(q, "not _.parent", 1, true)
+      local top = string.find(q, "not _.parent", 1, true) or string.find(q, "not t.parent", 1, true)
+      local on = string.find(q, "t.page == current", 1, true) and callerLocal("current")
       local nested = not top and string.find(q, "_.parent", 1, true)
       local timed = string.find(q, "_.time", 1, true)
       local set = string.find(q, "set[_.page] == true", 1, true) and callerLocal("set")
       fake.asked = (fake.asked or 0) + 1
       local out = {}
       for _, o in ipairs(fake.tasks) do
-        if not (set and not set[o.page]) and not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
+        if not (set and not set[o.page]) and not (on and on ~= o.page) and not (only and o.tag and o.tag ~= "task") and not (top and o.parent)
           and not (nested and not o.parent) and not (timed and not o.time) then
           out[#out + 1] = fake.copy(o)
         end

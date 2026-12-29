@@ -326,6 +326,24 @@ return function(t)
     eq(#tl.findRows(), 3)
   end)
 
+  test("whether a page has a task, as it loads: its own entries, else the query", function()
+    local function ask(page)
+      tl.known, tl.taskPageSeen, tl.stateMap, fake.asked = {}, {}, nil, 0
+      return fn.isTaskPage(page), fake.asked
+    end
+    fake.tasks = { task("Tasks/a", 0, "a", " "), task("Tasks/b", 0, "s", " ", { parent = "Tasks/b@9" }) }
+    eq({ ask("Tasks/a") }, { true, 0 })
+    eq({ ask("Tasks/c") }, { false, 1 })
+    eq({ ask("Tasks/b") }, { false, 1 })
+    fake.noStore = true
+    eq({ ask("Tasks/a") }, { true, 1 })
+    fake.noStore = nil
+    local was = datastore.batchGet
+    datastore.batchGet = function() error("no such call") end
+    eq({ ask("Tasks/a") }, { true, 1 })
+    datastore.batchGet = was
+  end)
+
   test("a title that begins another comes first, in Focus and in Find task", function()
     fake.tasks = { task("N", 0, "call Sam back", " ", { due = D }), task("N", 40, "call Sam", " ", { due = D }) }
     local names = {}
