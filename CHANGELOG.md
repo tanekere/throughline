@@ -7,8 +7,206 @@ the same as 0.1.0.
 
 Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
-## Unreleased
+## 0.3.0
 
+- Faster in a space with many tasks: Throughline keeps what it read from the index and
+  reads only the pages that changed. A change shows in the Focus panel sooner and
+  without the pause while you type, project pages open faster, and so does
+  Throughline: Find task. (#40)
+- Fixed: a page that stops being a project, or becomes one, changes the chips in a
+  Focus list on a page at once. (#40)
+- Fixed (#76): with a library that makes SilverBullet's widget wrappers scroll,
+  such as AdvancedPanelControl, a board on a project page was cut off on both
+  sides on a wide screen, and the cards in To do could not be clicked.
+- Fixed: of several tasks with the same text on a page, a state picked in Focus goes
+  to the one you clicked, also when lines above it moved. When that cannot be told,
+  nothing is written and Focus says so. (#40)
+- Fixed: the tasks on a deleted page leave Focus at once. (#40)
+- Fixed: on a task whose text goes on over indented lines, `/task`, `/due`,
+  `/scheduled`, `/progress`, `/blocked`, the task panel and Delete task page
+  keeping subtasks put the link or attribute at the end of the first line, in
+  the middle of the sentence, and titles were cut there. The indented lines are
+  now part of the task's text: it goes after the last of them (#75).
+- Fixed: an impossible date such as `[due: 2026-13-45]` showed as another date
+  (Feb 14) on cards and in the Focus list. It shows as written, underlined
+  (#77).
+- Fixed: Throughline: Post update with an empty text wrote a heading with
+  nothing under it. It now says "Give the update some text" (#78).
+- Fixed: Backspace, Enter or a letter pressed just after a state button moved a
+  card went into the page. The button now keeps the focus while the card moves,
+  and a key pressed while the board is drawn again is dropped. A card moved into
+  a folded column leaves the focus on the line that unfolds it. (#74)
+- Fixed: shortcuts such as `Ctrl+.` then `z` did nothing with the focus on a
+  control inside a board card or a project card, or on a row of Focus. (#65)
+- New: a task finished or cancelled from Throughline gets the date,
+  `[completed: 2026-12-28]` or `[cancelled: 2026-12-28]`, and loses it when it is
+  opened again. The Done column shows the last one first, with the date on the
+  card, and a project card says how many tasks were done this week. A state typed
+  by hand gets no date. Dragging a card into Done no longer adds it to the project
+  page's list. (#17)
+- New: recurring tasks. `[repeat: weekly]` (or daily, monthly, yearly, `3d`, `2w`)
+  on a task opens it again when you finish it from Throughline, with its due and
+  scheduled dates moved to the next time, and writes `[lastCompleted: ...]`. Set it
+  with Repeat in the task panel or an open card, or with `/repeat`. (#24)
+- New: Throughline: Find task (`Ctrl+.` `f`) finds any task by its title or project,
+  open or closed, and opens it. Focus has a find box beside its title, which leaves
+  the tasks with your words in the title. (#26)
+- Throughline's commands have icons in the palette, and its slash commands a group
+  of their own with icons and other names that find them: `/todo` for `/task`,
+  `/deadline` for `/due`, `/start`, `/recurring`, `/waiting-on` and `/overview`. The
+  pickers show the icon of a state or project status, the state a task has, and the
+  project of a task. (#39)
+- New: Throughline: Toggle Focus (`Ctrl+.` `m`) shows the Focus list in a panel
+  beside whichever page is open. It can also sit on the left or at the top of the
+  page. (#40)
+- New: an AI that connects over SilverBullet's MCP server gets Throughline's
+  rules. A second page, `Throughline-Skill.md`, is installed with the library;
+  it says how tasks, projects and updates are written, which functions to call
+  and how to check the result. If you save the library by hand, save both
+  files. MCP is off by default in SilverBullet; the README says how to turn it
+  on.
+- New: `throughline.newProject`, `newTask`, `postUpdate` and `deleteTaskPage`
+  ask nothing when they are given their values, and return the page's name, or
+  `nil` and the reason. When `newTask` wrote the page but could not list it on
+  the project, it returns the name and what is missing. Called over MCP without
+  them, they and `pickProjectStatus` and `makeTaskPage` say so at once, where the
+  call hung before. A change made over MCP is saved at once.
+- Fixed: a board on a project page that is embedded in another page, or read
+  rendered over MCP, shows that project's tasks. It showed those of the page
+  that was open, often none. `throughline.focus { project = "this" }` does the
+  same.
+- Fixed: a key pressed in the task panel no longer changes the page behind it,
+  where Tab indented the task's line and Enter split it. Tab stays in the
+  panel, Enter and Space press its buttons. When it closes, the focus goes back
+  to where it was, or to the editor if that is gone. SilverBullet's shortcuts
+  still work. The panel no longer closes by itself when a board on the page is
+  drawn again.
+- Fixed: a date typed slowly in an open card was saved half typed, and the
+  rest went into the wrong part of the date. A typed date is written when you
+  leave the field or press Enter, as one change with one Undo, and the board
+  waits with drawing itself again until then.
+- Fixed: a deleted task page that no page lists stayed on the board and in
+  Focus until it was gone for good. It disappears at once, and comes back on
+  Undo or when the page is kept because it changed.
+- Fixed: dragging the Progress slider in an open card dragged the card. An
+  open card is dragged by its top part. Nothing else dropped on a board, such as
+  text or a file, does anything.
+- Fixed: after Ctrl+Z, a hand edit or a change from another device, the board,
+  Focus and the links could show for 20 seconds, or until the next visit, what
+  Throughline had written before.
+- Fixed: a click on the last part of a projection's title opened the panel, not
+  the page. A right click on its icon opened the panel too, and the next click
+  did nothing.
+- Fixed: one odd value no longer breaks or empties a view. A due date that was a
+  number, `true` or a day like `2026-13-45` could replace the board with an
+  error, and tags such as `[tags: [a, true]]` emptied Focus. A date or progress
+  that cannot be read shows as written, underlined, with the reason as its
+  tooltip, and is never overdue. The date and Progress fields of a card and the
+  task panel say it too, and nothing changes on the page until you set a value.
+- Fixed: a date with a time, `[due: 2026-12-25 14:00]`, or in quotes is filled in
+  in the form, and counts as today or overdue on its day. `[progress: 60%]`
+  counts as 60, and `[due: 2026-1-5]` is January 5 in every view.
+- Fixed: promoting a subtask to a page of its own took it out of its parent's
+  progress. A task page whose `partOf` links the parent now counts like a
+  subtask on the parent's page, and so do its own subtasks: done as done,
+  cancelled ones not at all. This also changes the percentage of tasks whose
+  subtasks were promoted before.
+- Changed: `due`, `scheduled` and `progress` of the tasks `throughline.sources`
+  returns are an ISO date without its time, a number from 0 to 100, or `nil`. A
+  value written in another way is in the task's `written`, under the same key.
+- Fixed: a starting filter that Focus does not know, such as a state that is not
+  in your settings, was dropped and every task showed. It stays set, marked
+  "(unknown)". The overview says when no project has the status in its options,
+  and a board when the page it is given does not exist.
+- Fixed: a state without a `label` broke the board and the overview. It shows by
+  its name. An entry without a name, or with a category that does not exist, is
+  said in a notification, and the rest of the list is used. A setting of the
+  wrong type, such as `"soon"` for the update cadence, counts as not set; when it
+  is one of the lists, one state or status is left, and a notification says so.
+- Changed: column titles and the labels of states and statuses are plain text;
+  Markdown in them shows as written.
+- Fixed: a card's title and the task panel's are drawn as in Focus. Before,
+  `${...}` was run, HTML was applied, and `1.`, `#`, `>` or `-` at its start made
+  a list, heading or quote.
+- Fixed: an update with another attribute before its health, such as
+  `### 2026-12-20 [by: Ann] [health: at-risk]`, showed the text of another
+  update, or "No text.".
+- Fixed: a task's progress counted the subtasks of other lists on its page.
+  Only those nested under the page's own task count, so the percentage of some
+  tasks changes.
+- Fixed: a card dropped among cards that the project page does not list jumped
+  above them. The ones above it are added to the list with it, each after the
+  card above it, also when the page has several lists. In the Done column only
+  the dropped card is added, so there it still goes above them. Cards that are
+  not listed and have the same or no due date are in the order of their names.
+- Fixed: dragging a card whose task is named in an update moved the update's
+  line. Nothing is moved from or added to an update, and a link there no longer
+  gives a card its place. A `# comment` in a code block or a `#tag` at the start of
+  a line no longer ends an update.
+- Changed: a list item that links to a task and says more, such as
+  `- [[Tasks/x]] waits for Bob`, is a note, which dragging a card neither moves nor
+  adds to. Only under a `## Tasks` heading does it still list the task. A task that
+  has no other line on the project page now shows after the listed ones and counts
+  as "not in the list": press Add, or put your list under `## Tasks`. A line under
+  `## Tasks` gives a card its place before one elsewhere.
+- Fixed: a task added after a group in a numbered list could turn the next group
+  into text, and so could moving the first item of a numbered list right under
+  text. The item that comes first there gets the number 1.
+- Fixed: Undo after a drag to another column on the project's own page put the
+  state back but left the lines added to the list.
+- Fixed: a card moved between a bullet list and a numbered list could become part
+  of the text above it. Its line takes the kind of marker of its neighbour, also
+  when it is added to the end of a list.
+- Fixed: a title with `]]` in it, or `]` at its end, broke the line that lists the
+  task. Such brackets get a space between them. Deleting a task with a bracket
+  in its title removes its lines too; before, they stayed and the page was kept.
+- Fixed: "not in the list" counted tasks that are done by a `done:` attribute, and
+  for a moment those just deleted.
+- Fixed: `[time: 1h30]` counted as one hour and `[time: 1,5h]` as five. They are 90
+  minutes. A time that cannot be read whole, such as `1:30` or `about 2h`, is not
+  counted, and the project's expanded card shows it. Days to come no longer count
+  for this week and the last four weeks.
+- Fixed: `${throughline.projects { status = "done" }}` showed no project until you
+  pressed Show completed. Done and Dropped show from the start when `status` names
+  them.
+- Fixed: a task that is only a link had no title. It shows the name of the linked
+  page or, for a link to its project, of its own page.
+- Changed: a link without an alias stays in a title, by the last part of its name:
+  `Call [[People/Bob]] about invoice` shows as "Call Bob about invoice", where it was
+  "Call about invoice". A link to a project without an alias is still left out, and
+  so is an embed such as `![[shot.png]]`, which left a "!". List lines written before
+  keep their text.
+- Fixed: the overview counted a task that is done by a `done:` attribute as To do.
+  Such a subtask did not count as done in its parent's progress; a task blocked by
+  such a task still looked blocked, and its link's due date was red.
+- Fixed: a task that links to a heading or a place in its project,
+  `[[Projects/Website#Goals]]`, was not on the project's board, and Make task page and
+  New task did not list it. A project named only in a `project:` attribute,
+  `[project: [[Projects/Website]]]`, gets a link on the new task's line as well.
+- Fixed: a link to a project in another attribute, such as `blockedBy`, could decide
+  the project of a task that gets a page of its own. The order is: a link in its text,
+  its `project:` attribute, the task it is nested under, the page it is on. Links in
+  code and in comments do not count, nor, on a task page, those of its other tasks.
+- Fixed: Delete task page, keeping the subtasks, lost a line at the margin that goes on
+  a subtask's text, and all subtasks after it. They are kept now, and so are subtasks
+  that stand deeper than a heading, quote or text above them. The confirmation says
+  which subtasks go to a project of their own.
+- Fixed: a table right under a task became text when the task got a page of its own.
+  A blank line is put after the link where what follows needs one.
+- Fixed: a board that is scrolled sideways, as on a phone, jumped back to its first
+  column after every change.
+- Fixed: after `Ctrl+.` `z` and other commands in the task panel, and right after a
+  card's Delete or a change that Focus' filter hides, keys could change the page.
+- Fixed: the Progress slider changed its length while it was dragged, so the value
+  ended elsewhere than aimed. Dragged back to where it was, it said a value that is
+  not on the page.
+- Fixed: a wide gap between the icon of a state such as `[DOING]` and the text.
+- Fixed: a task on two boards of one page opened on both; a notification could name
+  the page of a task just written, not the task; a project with only cancelled
+  tasks said "No tasks"; and a blank state that is not in the settings had an empty
+  label.
+- Changed: a mistake in the settings is said again when it is made again, and not
+  when another entry is inserted above it.
 - Changed: one look instead of two themes. Cards, panels and shadows are
   lineish's; backgrounds, text, lines and the accent come from your
   SilverBullet theme, and follow it and light/dark without a reload. Status
@@ -34,6 +232,28 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   to get length of a nil value" and then draw itself again (#60).
 - Fixed: short vertical bars before and after the board and the overview
   (#68).
+- Fixed: the board and the overview no longer have an extra blank line above
+  and below, and do not move when a card is opened. While a page loads they
+  and Focus keep their place, without a bar or an empty box. SilverBullet's
+  three-dot handle is to the left of the board. The keyboard's focus ring in
+  Focus is whole again.
+- Fixed: a new project, and three of the demo's, opened with the source of the
+  board instead of the board. For a project you already have, add an empty line
+  above `${throughline.board()}`.
+- Fixed: the board of a project page embedded in another page was cut off on
+  both sides. It is as wide as the embed now.
+- Fixed: in a short window, or low on a phone's screen, the task panel covered
+  the task it belongs to. It goes beside it or to the top, or scrolls.
+- Fixed: on a phone the state icon in Focus is level with the first line of a
+  long title, and the overview's two buttons wrap together. Focus is as wide as
+  the overview, and cards without dates or tasks have no empty space at the
+  bottom.
+- Fixed: in the dark theme the Progress slider had a bright white track. A
+  board's and the task panel's scroll bars follow the theme too.
+- Fixed: small text, such as the overdue and today chips, stays readable in a
+  theme with a coloured background (at least 4.5:1 in the themes tested). The
+  grey icons and the arrow of Focus's filters take their grey from the theme.
+- Fixed: the focus ring of a board's "not in the list" button is whole.
 - New: a Project icon setting, `folder-kanban` by default, for the icon of
   project pages (#68).
 - Faster: a project card in the overview builds its expanded half (latest

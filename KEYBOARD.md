@@ -23,6 +23,7 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Create a task from any page | `Ctrl+.` then `n`, the pen button in the top bar, or palette: Throughline: New task | normal |
 | Change a state | type inside the brackets; a list of states appears | `ci[`, then a letter |
 | Due or scheduled date | `/due`, `/scheduled` | insert |
+| Repeat | `/repeat` | insert |
 | Blocked by | `/blocked` | insert |
 | Progress | `/progress` | insert |
 | Open the task on this line | `Ctrl+.` then `o` | normal |
@@ -30,6 +31,8 @@ nothing else: if typing does a job well, there is no shortcut for it.
 | Back, forward | `Alt+Left`, `Alt+Right` | any |
 | Move a task up or down | `Alt+Up`, `Alt+Down`, or `Ctrl+.` then `k` / `j` | any |
 | Indent or outdent a subtask | `Tab`, `Shift+Tab`, or `Ctrl+.` then `l` / `h` | insert |
+| Find a task by title or project | `Ctrl+.` then `f` (Throughline: Find task) | normal |
+| Focus panel: open, go to it, or close it from inside | `Ctrl+.` then `m` (Throughline: Toggle Focus) | normal |
 | Filter the Focus list | palette: Throughline: Filter Focus | |
 | Post an update | palette: Throughline: Post update | |
 | Set a project's status | palette: Throughline: Set project status | |
@@ -84,6 +87,8 @@ Type these on a task line, after a space:
 - `/due`, `/scheduled`: writes `[due: <today>]` with the date selected. Type
   the date you want over it. If the task has a date already, it stays and is
   selected.
+- `/repeat`: writes `[repeat: weekly]` with the value selected: `daily`,
+  `weekly`, `monthly`, `yearly`, or `3d`, `2w`, `6m`, `1y`.
 - `/progress`: writes `[progress: ]` with the cursor where the number goes,
   0 to 100.
 - `/blocked`: pick the blocking task by its title, among open tasks. It writes
@@ -119,6 +124,11 @@ pickers come back for the next filter, so you can set several. Escape when
 done. Reset goes back to the list's starting filter. The Focus list must be on
 screen; with two on one page, the command asks which.
 
+## Finding in the Focus list
+
+Tab from the list's filters, or a click, gets into "Find in Focus…". Escape
+empties it, Down goes to the rows, and Enter opens the first task found.
+
 ## Focus list rows
 
 Tab in the page's text indents, so get into the list with a click first: on
@@ -130,6 +140,15 @@ one of its dropdowns, or on a section, which folds or unfolds it. Then:
 | Enter | opens the task; on a link in a title, follows the link; on a section, folds or unfolds it |
 | Left / Right | folds or unfolds a section |
 | Shift+F10 | the row's menu: Change state…, Open |
+
+Change state… opens the task panel, as a click on a projection's icon does.
+While it is open it has the keys, and none of them changes the page:
+
+| Key | Does |
+| --- | --- |
+| Tab / Shift+Tab | next or previous control of the panel, round and round |
+| Enter or Space | presses the button; in a date, Enter writes what you typed, as leaving the field does |
+| Escape | closes the panel and goes back to where you were |
 
 ## Delete a task page
 
