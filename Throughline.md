@@ -7729,7 +7729,14 @@ local function isTaskPage(page)
   if tl.stateMap and tl.stateMap[page] then return true end
   local seen = tl.taskPageSeen[page]
   if seen and clock() - seen <= 20 then return true end
-  if tl.ownTask(tl.indexed("task").pages[page] or {}) then
+  local own
+  if tl.known.task then
+    own = tl.ownTask(tl.indexed("task").pages[page] or {})
+  else -- as the page loads: this page's tasks alone are quicker
+    local current = page
+    own = #query[[from t = index.tasks() where t.tag == "task" and t.page == current and not t.parent limit 1]] > 0
+  end
+  if own then
     tl.taskPageSeen[page] = clock()
     return true
   end
