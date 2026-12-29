@@ -7,7 +7,7 @@ the same as 0.1.0.
 
 Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 
-## Unreleased
+## 0.3.0
 
 - Faster in a space with many tasks: Throughline keeps what it read from the index and
   reads only the pages that changed. A change shows in the Focus panel sooner and

@@ -46,7 +46,7 @@ local tl = throughline
 
 -- The release this file belongs to. A release tag vX.Y.Z must match it (see
 -- scripts/check-version.py), and so must the "Version" line above the code.
-tl.version = "0.3.0-dev"
+tl.version = "0.3.0-beta1"
 
 --[==[ -------------------------------------------------------------------------
 -- Configuration

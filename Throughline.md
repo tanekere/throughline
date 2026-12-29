@@ -27,7 +27,7 @@ documentation: https://github.com/tanekere/throughline
 Commands start with `Throughline:`. Settings are under Throughline in
 Configuration: Open.
 
-Version 0.3.0-dev. Throughline: About shows the version you have loaded.
+Version 0.3.0-beta1. Throughline: About shows the version you have loaded.
 
 ## How it fits together
 
@@ -142,7 +142,7 @@ local tl = throughline
 
 -- The release this file belongs to. A release tag vX.Y.Z must match it (see
 -- scripts/check-version.py), and so must the "Version" line above the code.
-tl.version = "0.3.0-dev"
+tl.version = "0.3.0-beta1"
 
 --[==[ -------------------------------------------------------------------------
 -- Configuration
