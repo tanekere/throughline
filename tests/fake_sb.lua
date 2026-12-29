@@ -256,6 +256,9 @@ function fake.install()
   datastore = setmetatable({
     ["query"] = function(opts)
       local out, at = {}, opts.prefix
+      local during = fake.during -- what happens while this is read, once
+      fake.during = nil
+      if during then during() end
       for _, o in ipairs(fake.tasks) do
         if at[1] == "ridx" and at[2] == o.page and at[3] == "task" and not fake.noStore then
           out[#out + 1] = { key = { "ridx", o.page, "task", tostring(o.pos) }, value = true }

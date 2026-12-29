@@ -6398,9 +6398,11 @@ end
 -- pending (the pages Throughline had just written).
 local function focusData()
   tl.checkAllPending()
-  local from, known = tl.focusFrom(), tl.indexed("task")
-  local data = { from = from, turn = known.turn, made = known.made, tasks = {}, sections = {},
+  local known = tl.indexed("task") -- before the projects: see tl.focusPatch
+  local data = { turn = known.turn, made = known.made, tasks = {}, sections = {},
     hidden = tl.setOf(tl.deleting), pending = tl.setOf(tl.pending) }
+  local from = tl.focusFrom()
+  data.from = from
   local found, bySection, byKey = {}, {}, {}
   for _, page in ipairs(tl.pageNames(known)) do
     local list, own = tl.shownTasks(page, known.pages[page] or {}, from.folder)
@@ -6443,7 +6445,13 @@ function tl.focusPatch(data)
   tl.checkAllPending()
   local from, turn = data.from, data.turn
   if from.now ~= today() or from.folder ~= tl.taskFolder() then return nil end
-  if turn ~= tl.turn then
+  -- The index first, and only then what changed and up to which turn: pages are indexed
+  -- while it is read, and another call can have read those by the time this one is done.
+  local known = tl.indexed("task")
+  local upTo, changed = known.turn, tl.changedSince(turn, 50)
+  local hidden, pending = tl.setOf(tl.deleting), tl.setOf(tl.pending)
+  if not changed or known.made ~= data.made then return nil end
+  if turn ~= upTo or #changed > 0 then
     local n, was = 0, 0
     for _, p in ipairs(tl.projectList()) do
       if not from.projects[p.name] then return nil end
@@ -6452,10 +6460,7 @@ function tl.focusPatch(data)
     for _ in pairs(from.projects) do was = was + 1 end
     if n ~= was then return nil end
   end
-  local changed = tl.changedSince(turn, 50)
-  local known = tl.indexed("task")
-  if not changed or known.made ~= data.made then return nil end
-  local pages = tl.setOf(tl.pending, data.pending)
+  local pages = tl.setOf(pending, data.pending)
   for _, page in ipairs(changed) do pages[page] = true end
   for page in pairs(tl.deleting) do if not data.hidden[page] then pages[page] = true end end
   for page in pairs(data.hidden) do if not tl.deleting[page] then pages[page] = true end end
@@ -6479,7 +6484,7 @@ function tl.focusPatch(data)
   -- while this read, another call can have been faster
   if data.turn ~= turn then return tl.focusLast and tl.focusLast.turn >= data.turn and tl.focusLast or nil end
   if not any then
-    data.turn, data.hidden, data.pending = known.turn, tl.setOf(tl.deleting), tl.setOf(tl.pending)
+    data.turn, data.hidden, data.pending = upTo, hidden, pending
     return data
   end
 
@@ -6502,7 +6507,7 @@ function tl.focusPatch(data)
     for page, m in pairs(moved) do data.tasks[page] = m.list end
   end
   if not next(differ) then
-    data.turn, data.hidden, data.pending = known.turn, tl.setOf(tl.deleting), tl.setOf(tl.pending)
+    data.turn, data.hidden, data.pending = upTo, hidden, pending
     return data
   end
 
@@ -6515,8 +6520,7 @@ function tl.focusPatch(data)
     end
   end
 
-  local new = { from = from, turn = known.turn, made = known.made, tasks = {}, sections = {},
-    hidden = tl.setOf(tl.deleting), pending = tl.setOf(tl.pending) }
+  local new = { from = from, turn = upTo, made = known.made, tasks = {}, sections = {}, hidden = hidden, pending = pending }
   for page, list in pairs(data.tasks) do new.tasks[page] = list end
   local added, touched = {}, {}
   for page, list in pairs(differ) do
@@ -6694,6 +6698,7 @@ local function focusRows(list, phrase)
     else
       list.reload = nil
       data = tl.focusNow(now)
+      tl.projectsDrawn = data.from.projects
     end
   end
   if data == list.data and phrase == list.phrase then return list.shown.rows end
@@ -6754,7 +6759,7 @@ end
 tl.foundOn = {}
 function tl.findRows()
   tl.checkAllPending()
-  local from, known = tl.focusFrom(), tl.indexed("task")
+  local known, from = tl.indexed("task"), tl.focusFrom()
   local now, rank = from.now, { active = 1, planned = 2, held = 2, backlog = 3, done = 4, cancelled = 5 }
   local id = now .. "\n" .. from.folder .. "\n" .. table.concat(sortedKeys(from.projects), "\n")
   if tl.foundOn.id ~= id then tl.foundOn = { id = id, pages = {} } end
@@ -7216,7 +7221,7 @@ end
 
 function tl.stateOf(page)
   if not stateCacheFresh() then
-    local m, due, tasks = {}, {}, {}
+    local turn, m, due, tasks = tl.turn, {}, {}, {}
     for _, t in ipairs(tl.sources(nil)) do
       m[t.page] = t.state
       tasks[t.page] = t
@@ -7234,7 +7239,8 @@ function tl.stateOf(page)
         due[p] = w.due
       end
     end
-    tl.stateMap, tl.dueMap, tl.sourceMap, tl.titleMap, tl.stateMapAt = m, due, tasks, {}, clock()
+    -- a page indexed meanwhile may be missing: then the map is made again next time
+    tl.stateMap, tl.dueMap, tl.sourceMap, tl.titleMap, tl.stateMapAt = m, due, tasks, {}, clock() - (turn == tl.turn and 0 or 1000)
   end
   return tl.stateMap[page]
 end
@@ -7777,7 +7783,7 @@ event.listen {
   run = function(e)
     local page = tostring(e.data or "")
     tl.pageChanged(page) -- one that was deleted is there again
-    if tl.channel then tl.channel.postMessage(page) end
+    tl.tellTabs(page)
     tl.loadPanel(page)
     tl.projectSet, tl.projectTurn = nil, tl.projectTurn + 1
     if startsWith(page, tl.taskFolder()) then
@@ -7791,21 +7797,41 @@ event.listen {
       end
     end
     pcall(tl.relist, page)
+    pcall(tl.projectChanged, page)
   end,
 }
+-- A page that became a project, or is none any more, changes the chips in the Focus lists
+-- on pages. SilverBullet draws those again for tasks only.
+function tl.projectChanged(page)
+  local drawn = tl.projectsDrawn
+  if not drawn or not js.window.document.querySelector(".tl-focus:not(.tl-focus-panel)") then return end
+  if (tl.projectPages()[page] ~= nil) ~= (drawn[page] ~= nil) then event.dispatch("throughline:page-gone") end
+end
 -- The tabs of one browser share the index, and only the tab that indexed a page hears of
--- it: it tells the others, so that they do not go on with what they kept (tl.known).
+-- it: it tells the others, so that they do not go on with what they kept (tl.known). A
+-- page that was deleted goes with a line break before its name, which no name has.
+function tl.tellTabs(page, gone)
+  if tl.channel then tl.channel.postMessage((gone and "\n" or "") .. page) end
+end
+function tl.heard(said)
+  local gone = string.sub(said, 1, 1) == "\n"
+  tl.pageChanged(gone and string.sub(said, 2) or said, gone)
+  tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1
+end
 pcall(function()
   if tl.channel then tl.channel.close() end
   tl.channel = js.new(js.window.BroadcastChannel, "throughline:" .. js.window.document.baseURI)
-  tl.channel.onmessage = function(e) tl.pageChanged(tostring(e.data or "")) end
+  tl.channel.onmessage = function(e) tl.heard(tostring(e.data or "")) end
 end)
 event.listen {
   name = "file:deleted",
   run = function(e)
     -- the index has its tasks for a moment more, and does not say when they are gone
     local page = string.match(tostring(e.data or ""), "^(.*)%.md$")
-    if page then tl.pageChanged(page, true) end
+    if page then
+      tl.pageChanged(page, true)
+      tl.tellTabs(page, true)
+    end
     tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1
     tl.loadPanel()
     event.dispatch("throughline:page-gone") -- the Focus lists on pages
@@ -8431,6 +8457,7 @@ function tl.finishDelete(target, run)
   local ok, err = pcall(space.deletePage, target)
   if ok then
     tl.pageChanged(target, true)
+    tl.tellTabs(target, true)
     -- the lists on screen are a moment behind, and would show it once more
     js.window.setTimeout(function() tl.showDeleting(true) end, 2000)
   else

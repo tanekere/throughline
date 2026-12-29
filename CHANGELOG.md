@@ -13,6 +13,8 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
   reads only the pages that changed. A change shows in the Focus panel sooner and
   without the pause while you type, project pages open faster, and so does
   Throughline: Find task. (#40)
+- Fixed: a page that stops being a project, or becomes one, changes the chips in a
+  Focus list on a page at once. (#40)
 - Fixed (#76): with a library that makes SilverBullet's widget wrappers scroll,
   such as AdvancedPanelControl, a board on a project page was cut off on both
   sides on a wide screen, and the cards in To do could not be clicked.

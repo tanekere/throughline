@@ -244,6 +244,88 @@ return function(t)
     end
   end)
 
+  -- While one call reads page J, `what` happens and another call brings the index up to date.
+  local function whileReading(what)
+    put("J", { task("J", 0, "one", " "), task("J", 20, "two", " ") })
+    fake.during = function()
+      what()
+      tl.indexed("task")
+    end
+  end
+  local function start()
+    keep()
+    fake.pages["Projects/P"] = "---\ntags: project\n---\n"
+    fake.tasks = { task("J", 0, "one", " "), task("J", 20, "tow", " "), task("K", 0, "old", " ", { links = { "Projects/P" } }), task("K", 20, "k", " ") }
+    tl.focusLast = nil
+    local data = tl.focusNow()
+    eq(tl.storedOk, true)
+    return data
+  end
+
+  test("a page indexed while Focus reads another is not lost", function()
+    start()
+    whileReading(function() put("K", { task("K", 0, "new", " "), task("K", 20, "k", " ") }) end)
+    tl.focusNow()
+    eq(fake.during, nil)
+    eq(shown(tl.focusNow()), shown(fn.focusData()))
+    eq(tl.focusNow().index.total, 4)
+  end)
+
+  test("nor is one that became, or was, a project", function()
+    start()
+    whileReading(function()
+      fake.pages["Projects/P"] = "no project now\n"
+      indexed("Projects/P")
+    end)
+    tl.focusNow()
+    eq(shown(tl.focusNow()), shown(fn.focusData()))
+    eq(next(tl.focusNow().used.projects), nil)
+  end)
+
+  test("nor while the whole list is made", function()
+    start()
+    whileReading(function()
+      fake.pages["Projects/P"] = "no project now\n"
+      indexed("Projects/P")
+      put("K", { task("K", 0, "new", " ", { links = { "Projects/P" } }), task("K", 20, "k", " ") })
+    end)
+    tl.focusLast = nil
+    tl.focusNow()
+    eq(shown(tl.focusNow()), shown(fn.focusData()))
+    eq(next(tl.focusNow().used.projects), nil)
+  end)
+
+  test("nor by the map of states", function()
+    keep()
+    fake.tasks = { task("Tasks/a", 0, "a", " "), task("Tasks/a", 9, "s", " ", { parent = "Tasks/a@0" }), task("Tasks/b", 0, "b", " ") }
+    eq(tl.stateOf("Tasks/b"), " ")
+    put("Tasks/a", { task("Tasks/a", 0, "a", "DOING") })
+    fake.during = function() put("Tasks/b", { task("Tasks/b", 0, "b", "DOING") }) end
+    tl.stateOf("Tasks/b")
+    eq(fake.during, nil)
+    eq({ tl.stateOf("Tasks/a"), tl.stateOf("Tasks/b") }, { "DOING", "DOING" })
+  end)
+
+  test("another tab hears of pages indexed and deleted", function()
+    keep()
+    fake.tasks = { task("Tasks/a", 0, "a", " "), task("Tasks/a", 9, "s", " ", { parent = "Tasks/a@0" }), task("Tasks/b", 0, "b", " ") }
+    local was, said = tl.channel, {}
+    tl.channel = { postMessage = function(m) table.insert(said, m) end }
+    eq(tl.stateOf("Tasks/b"), " ")
+    event.dispatch("file:deleted", "Tasks/b.md")
+    indexed("Tasks/a")
+    tl.channel = was
+    eq(#said, 2)
+    -- as the other tab: it knows nothing yet, and the index still has the page
+    tl.gonePages, tl.known = {}, {}
+    eq(#tl.findRows(), 3)
+    for _, m in ipairs(said) do tl.heard(m) end
+    eq(#tl.findRows(), 2)
+    eq(tl.stateOf("Tasks/b"), nil)
+    tl.heard("Tasks/b") -- written again
+    eq(#tl.findRows(), 3)
+  end)
+
   test("a title that begins another comes first, in Focus and in Find task", function()
     fake.tasks = { task("N", 0, "call Sam back", " ", { due = D }), task("N", 40, "call Sam", " ", { due = D }) }
     local names = {}
