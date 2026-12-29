@@ -36,54 +36,6 @@ return function(t)
     eq(fn.focusData().rows[2].ref, "J@40")
   end)
 
-  test("the rows hold until a task they are made from changes", function()
-    fake.pages["P"] = "notes\n"
-    local function index(more)
-      fake.tasks = { task("J", 0, "one", " ", { due = D, text = "one" }), task("J", 20, "two", "DOING", more), task("K", 0, "three", " ") }
-    end
-    index()
-    local data = fn.focusData()
-    eq(tl.focusFresh(data), true)
-    -- typing above the tasks moves them
-    index()
-    fake.tasks[1].pos, fake.tasks[2].pos = 7, 27
-    tl.focusChanged["J"] = true
-    eq(tl.focusFresh(data), true)
-    local at = {}
-    for _, r in ipairs(data.rows) do if r.label then at[r.label] = r.ref end end
-    eq({ at.one, at.two }, { "J@7", "J@27" })
-    -- where a row's task is now, also when the rows were not looked at since
-    fake.tasks[2].pos = 40
-    for _, r in ipairs(data.rows) do if r.label == "two" then eq(tl.placeNow(r, data.tasks["J"]), "J@40") end end
-    -- the page is deleted, and the index still has its tasks
-    tl.gonePages["J"] = true
-    eq(#fn.focusData().rows, 2)
-    tl.gonePages["J"], tl.focusChanged = nil, data.pages
-    for _, more in ipairs({ { state = " " }, { due = D }, { name = "2" }, { tags = { "home" } }, { links = { "P" } }, { ["repeat"] = "weekly" } }) do
-      index(more)
-      eq(tl.focusFresh(data), false)
-    end
-    index()
-    table.remove(fake.tasks, 1)
-    eq(tl.focusFresh(data), false)
-    index()
-    eq(tl.focusFresh(data), true)
-    -- a page that became a project
-    tl.focusChanged["P"] = true
-    eq(tl.focusFresh(data), true)
-    fake.pages["P"] = "---\ntags: project\n---\n"
-    eq(tl.focusFresh(data), false)
-    fake.pages["P"] = "notes\n"
-    tl.deleting["Tasks/a"] = true
-    eq(tl.focusFresh(data), false)
-    tl.deleting["Tasks/a"] = nil
-    eq(tl.focusFresh(data), true)
-    for i = 1, 6 do tl.focusChanged["page" .. i] = true end
-    eq(tl.focusFresh(data), false)
-    fn.focusData()
-    eq(tl.focusFresh(data), false) -- not the last one
-  end)
-
   test("the find box keeps the sections with a match, and counts those", function()
     fake.tasks = {
       task("J", 0, "Water the plants", " ", { due = day(-1) }),
