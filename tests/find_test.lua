@@ -52,6 +52,13 @@ return function(t)
     local at = {}
     for _, r in ipairs(data.rows) do if r.label then at[r.label] = r.ref end end
     eq({ at.one, at.two }, { "J@7", "J@27" })
+    -- where a row's task is now, also when the rows were not looked at since
+    fake.tasks[2].pos = 40
+    for _, r in ipairs(data.rows) do if r.label == "two" then eq(tl.placeNow(r, data.tasks["J"]), "J@40") end end
+    -- the page is deleted, and the index still has its tasks
+    tl.gonePages["J"] = true
+    eq(#fn.focusData().rows, 2)
+    tl.gonePages["J"], tl.focusChanged = nil, data.pages
     for _, more in ipairs({ { state = " " }, { due = D }, { name = "2" }, { tags = { "home" } }, { links = { "P" } }, { ["repeat"] = "weekly" } }) do
       index(more)
       eq(tl.focusFresh(data), false)

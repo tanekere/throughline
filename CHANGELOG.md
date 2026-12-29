@@ -12,6 +12,10 @@ Versions are released by pushing a tag `vX.Y.Z`; see Development in the README.
 - Fixed (#76): with a library that makes SilverBullet's widget wrappers scroll,
   such as AdvancedPanelControl, a board on a project page was cut off on both
   sides on a wide screen, and the cards in To do could not be clicked.
+- Fixed: of several tasks with the same text on a page, a state picked in Focus goes
+  to the one you clicked, also when lines above it moved. When that cannot be told,
+  nothing is written and Focus says so. (#40)
+- Fixed: the tasks on a deleted page leave Focus at once. (#40)
 - Fixed: on a task whose text goes on over indented lines, `/task`, `/due`,
   `/scheduled`, `/progress`, `/blocked`, the task panel and Delete task page
   keeping subtasks put the link or attribute at the end of the first line, in

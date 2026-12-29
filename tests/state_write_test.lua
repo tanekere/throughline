@@ -148,4 +148,42 @@ return function(t)
       eq(fake.pages["Notes/n"], text)
     end
   end)
+
+  test("of tasks with the same text, a Focus row changes its own, wherever the lines went", function()
+    local function index(...)
+      local out = {}
+      for i, pos in ipairs({ ... }) do
+        out[i] = { page = "J", pos = pos, name = "call Bob", text = "call Bob" .. (i == 2 and " [due: 2026-12-01]" or ""), state = " " }
+      end
+      return out
+    end
+    local page = "- [ ] call Bob\n- [ ] call Bob [due: 2026-12-01]\n- [ ] call Bob\n"
+    local function twins(nth) return tl.twinsOf(index(0, 15, 48), ({ 0, 15, 48 })[nth]) end
+    -- the first now stands where the second was
+    fake.pages["J"] = "- [ ] a line x\n" .. page
+    local w = twins(2)
+    eq(tl.setTaskStateAt("J", 15, "call Bob", "DOING", nil, nil, w), " ")
+    eq(fake.pages["J"], "- [ ] a line x\n- [ ] call Bob\n- [DOING] call Bob [due: 2026-12-01]\n- [ ] call Bob\n")
+    -- the Undo as well, after more lines
+    fake.pages["J"] = "more\n" .. fake.pages["J"]
+    eq(tl.setTaskStateAt("J", 15, "call Bob", " ", "DOING", nil, w.after), "DOING")
+    eq(fake.pages["J"], "more\n- [ ] a line x\n" .. page)
+    -- one more, one less, one changed or in another order: which is it?
+    for _, text in ipairs({
+      "- [ ] call Bob\n" .. page,
+      "- [ ] call Bob\n- [ ] call Bob [due: 2026-12-01]\n",
+      "- [ ] call Bob\n",
+      (string.gsub(page, "2026%-12%-01", "2026-12-02")),
+      "- [ ] call Bob [due: 2026-12-01]\n- [ ] call Bob\n- [ ] call Bob\n",
+      "- [x] call Bob\n- [ ] call Bob [due: 2026-12-01]\n- [ ] call Bob\n",
+    }) do
+      fake.pages["J"] = text
+      eq(tl.setTaskStateAt("J", 0, "call Bob", "x", nil, nil, twins(1)), nil)
+      eq(fake.pages["J"], text)
+    end
+    -- one in a code block is none
+    fake.pages["J"] = "```\n- [ ] call Bob\n```\n" .. page
+    eq(tl.setTaskStateAt("J", 0, "call Bob", "DOING", nil, nil, twins(1)), " ")
+    eq(fake.pages["J"], "```\n- [ ] call Bob\n```\n- [DOING] call Bob\n" .. string.sub(page, 16))
+  end)
 end

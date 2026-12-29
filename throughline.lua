@@ -892,7 +892,10 @@ function tl.undoLast()
     editor.flashNotification("Nothing to undo")
     return
   end
+  local at = js.window.document.activeElement
+  local list = at and at.closest(".tl-focus-panel")
   u.run()
+  if list then tl.holdFocus(list, at.closest(".tl-task")) end
 end
 
 -- Write `state` into the task that starts at offset `pos` of `page` (its "-"
@@ -1321,6 +1324,8 @@ tl.pendingDue = tl.pendingDue or {}
 -- Task pages deleted moments ago, whose page goes once its Undo is no
 -- longer offered: page -> true. The widgets leave them out meanwhile.
 tl.deleting = tl.deleting or {}
+-- pages deleted since Throughline was loaded, page -> true
+tl.gonePages = tl.gonePages or {}
 -- What each of those deletes was started with: page -> { title, text, pages }.
 -- Its timer acts only while this is still its own, not one started after it.
 tl.deleteRuns = tl.deleteRuns or {}
@@ -5189,7 +5194,7 @@ local function focusTasks()
   for _, t in ipairs(all) do
     local list = onPage[t.page]
     if list then table.insert(list, t) else onPage[t.page] = { t } end
-    if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] then
+    if not startsWith(t.page, "Library/") and not isClosed(t) and not gone[t.page] and not tl.gonePages[t.page] then
       local own = sourceOf[t.page]
       local odd = t.written or {}
       if not startsWith(t.page, folder) or (own and own.pos == t.pos) or t.due or t.scheduled or odd.due or odd.scheduled then
@@ -5257,6 +5262,47 @@ local function sameTask(text, from, e, name)
   return startsWith(tight(string.sub(text, from, stop - 1)), want)
 end
 
+-- Keep the focus in Focus list `list`, an element. A picker that closes, a command that
+-- ran, or a row that is gone gives it to the editor or to nothing, now or a moment
+-- later, and the next keys would go into the page. It goes to the row of the task `row`
+-- was for, else to the list. With `lost`, only when nothing has it, not the editor.
+function tl.holdFocus(list, row, lost)
+  local path = row and string.match(tostring(row.getAttribute("data-path") or ""), "\t.*$")
+  local function hold()
+    local at = js.window.document.activeElement
+    if not list or not list.isConnected or tl.popover then return end
+    if at and at ~= js.window.document.body and (lost or not at.matches(".cm-content")) then return end
+    local to = path and list.querySelector(".tl-task" .. string.gsub(attrSelector("data-path", path), "=", "$=", 1))
+    if not to or to.getClientRects().length == 0 then to = list end
+    to.focus(js.tojs({ preventScroll = true }))
+  end
+  hold()
+  js.window.setTimeout(hold, 400)
+end
+
+-- What tells a task from another with the same text: its state and its attributes.
+function tl.twinPrint(state, text)
+  local out = { state }
+  for _, a in ipairs(attrsIn(text)) do table.insert(out, a.key .. "=" .. a.value) end
+  return table.concat(out, "\t")
+end
+
+-- Where the task at `pos` stands among those with its text in `tasks`, those the index
+-- has on its page: { nth =, prints = }, for tl.setTaskStateAt. nil when it is not there.
+function tl.twinsOf(tasks, pos)
+  local name
+  for _, t in ipairs(tasks or {}) do if t.pos == pos then name = taskWords(t.name) end end
+  if not name then return nil end
+  local same, twins = {}, { prints = {} }
+  for _, t in ipairs(tasks) do if taskWords(t.name) == name then table.insert(same, t) end end
+  table.sort(same, function(a, b) return a.pos < b.pos end)
+  for i, t in ipairs(same) do
+    if t.pos == pos then twins.nth = i end
+    twins.prints[i] = tl.twinPrint(t.state, t.text or "")
+  end
+  return twins
+end
+
 -- Set the state of the task at `pos` on `page`, for tasks that are not a task
 -- page's own. `name` is the task's text as the index has it. The position
 -- comes from the index and goes stale once an earlier line on the page
@@ -5265,7 +5311,12 @@ end
 -- it had, or nil and why nothing was written; with `expect`, writes only
 -- while the task is in that state (an Undo). The edit and `undo` are as for
 -- tl.setTaskPageState.
-function tl.setTaskStateAt(page, pos, name, state, expect, undo)
+--
+-- With `twins`, from tl.twinsOf, the position is not asked: the tasks on the page with
+-- that text must be as many as the index has, and when there are several, in the same
+-- states and with the same attributes. Then it is the one at the same place among them.
+-- For an Undo, `twins.after` is what they are once this is written.
+function tl.setTaskStateAt(page, pos, name, state, expect, undo, twins)
   return attempt(page, function()
     local text = tl.read(page)
     local want = taskWords(name or "")
@@ -5294,6 +5345,30 @@ function tl.setTaskStateAt(page, pos, name, state, expect, undo)
       task = taskAt(st)
       if task and task.words ~= want then task = nil end
     end
+    -- the tasks on the page with this text, not those in code
+    local function alike()
+      local pg, out = tl.readPage(text), {}
+      for i, from in ipairs(pg.starts) do
+        local other = pg.ls[i] and pg.kinds[i] ~= "code" and taskAt(from)
+        if other and other.words == want then table.insert(out, other) end
+      end
+      return out
+    end
+    local function prints(list)
+      local out = {}
+      for i, o in ipairs(list) do out[i] = tl.twinPrint(o.cur, string.sub(text, o.from, taskEndIn(text, o.at, o.to))) end
+      return out
+    end
+    if twins and want ~= "" then
+      local all = alike()
+      local same = #all == #twins.prints
+      if same and #all > 1 then same = table.concat(prints(all), "\n") == table.concat(twins.prints, "\n") end
+      if same then
+        task = all[twins.nth]
+      elseif #all > 0 or #twins.prints > 1 then
+        return nil, "The tasks on " .. page .. " with that text have changed since. Nothing was changed."
+      end
+    end
     if not task and want ~= "" then
       local p = 1
       while p <= #text do
@@ -5313,8 +5388,12 @@ function tl.setTaskStateAt(page, pos, name, state, expect, undo)
       return task.cur
     end
     if undo and undo.repeated then return nil, "That task has changed since. Nothing was changed." end
-    return task.cur, task.cur ~= state
-      and writeState(page, task.at - 1, task.cur, state, text, undo and undo.dates) or nil
+    local edit = task.cur ~= state and writeState(page, task.at - 1, task.cur, state, text, undo and undo.dates) or nil
+    if twins and not undo then
+      text = tl.read(page)
+      twins.after = { nth = twins.nth, prints = prints(alike()) }
+    end
+    return task.cur, edit
   end)
 end
 
@@ -5343,7 +5422,7 @@ end
 -- the state is written, the row updated in place, and a notification offers
 -- to undo it when the task is on another page. `anchor` is what the panel
 -- opens under; `keyboard`: focus goes to the panel, and back to the row.
-function tl.pickRowState(o, row, anchor, keyboard)
+function tl.pickRowState(o, row, anchor, keyboard, twins)
   local page, pos, title, text = o.page, o.pos, o.label, o.text or o.label
   if o.source then
     tl.openTaskPopover(page, anchor, keyboard)
@@ -5351,19 +5430,10 @@ function tl.pickRowState(o, row, anchor, keyboard)
   end
   local list = row.closest(".tl-focus")
   local choice = pickState("State: " .. title, o.state)
-  -- closing the picker gives the editor the focus, now and a moment later: keys would go
-  -- into the page
-  local function refocus()
-    local at = js.window.document.activeElement
-    if list and list.isConnected and not list.contains(at) and (at == js.window.document.body or at.matches(".cm-content")) then
-      (row.isConnected and row or list).focus(js.tojs({ preventScroll = true }))
-    end
-  end
-  refocus()
-  js.window.setTimeout(refocus, 400)
+  tl.holdFocus(list, row)
   if not choice then return end
   local state = choice.state
-  local old, why = tl.setTaskStateAt(page, pos, text, state)
+  local old, why = tl.setTaskStateAt(page, pos, text, state, nil, nil, twins)
   if not old then return tl.failed(row, why) end
   tl.clearFailed(row)
   local now = why and why.repeated and why.state or state
@@ -5371,7 +5441,7 @@ function tl.pickRowState(o, row, anchor, keyboard)
   tl.refreshStates()
   if old ~= state then
     tl.sayMoved(page, title, state, why, function()
-      local back, err = tl.setTaskStateAt(page, pos, text, old, now, why)
+      local back, err = tl.setTaskStateAt(page, pos, text, old, now, why, twins and twins.after)
       if not back then return tl.failed(nil, "Could not undo: " .. err) end
       if row.isConnected then markRow(row, old) end
       return true
@@ -6122,6 +6192,17 @@ end
 -- $word in it, and opens a page of that name.
 function tl.placeOf(t) return t.page .. "@" .. t.pos end
 
+-- The same for Focus row `o`, from the index as it is now: lines may have moved since the
+-- rows were made from `tasks`, those on its page.
+function tl.placeNow(o, tasks)
+  local twins, changedPage, now = tl.twinsOf(tasks, o.pos), o.page, {}
+  for _, t in ipairs(cleanTasks(query[[from index.tasks() where _.tag == "task" and _.page == changedPage]])) do
+    if t.name == o.text then table.insert(now, t) end
+  end
+  table.sort(now, function(a, b) return a.pos < b.pos end)
+  return tl.placeOf(twins and #now == #twins.prints and now[twins.nth] or o)
+end
+
 -- Every task for Throughline: Find task, as rows for the picker: what is being worked on,
 -- planned or on hold, backlog, done, cancelled; in each by due date, then title, and
 -- the closed ones by the day they were closed, the last one first. Task pages, tasks on
@@ -6133,7 +6214,7 @@ function tl.findRows()
   for _, t in ipairs(tl.sources(nil, all)) do sourceOf[t.page] = t end
   for _, p in ipairs(tl.projectList()) do projects[p.name] = true end
   for _, t in ipairs(all) do
-    if not startsWith(t.page, "Library/") and not tl.deleting[t.page] then
+    if not startsWith(t.page, "Library/") and not tl.deleting[t.page] and not tl.gonePages[t.page] then
       local closed, own = isClosed(t), sourceOf[t.page]
       local isSource = own ~= nil and own.pos == t.pos
       local project, chips = focusProjectOf(t, projects, sourceOf), {}
@@ -6276,10 +6357,18 @@ local function focusFrame(opts, this, heightKey)
 
   -- the element of the row for `o`, one of focusRows' rows
   local function rowOf(o) return list.root.querySelector(".tl-task" .. attrSelector("data-path", o.name)) end
+  -- the row the list has now for `o`: the tree has copies, which are not told when lines
+  -- on a page move, nor are those the find box made
+  local function live(o) return list.data.byName[string.gsub(o.name, "^find:", "")] or o end
+  local function pickState(o, row, anchor, keyboard)
+    o = live(o)
+    tl.pickRowState(o, row, anchor, keyboard, tl.twinsOf(list.data.tasks[o.page], o.pos))
+  end
   local function openRow(o)
+    o = live(o)
     local body = panel and list.root.closest(".sb-nav-body")
     local top = body and body.scrollTop or 0
-    editor.navigate(o.source and o.page or o.ref)
+    editor.navigate(o.source and o.page or tl.placeNow(o, list.data.tasks[o.page]))
     if panel then tl.leavePanel(list, top) end
   end
   local stateKey = panel and "throughline.focus-panel" or "throughline.focus" .. (opts.id and ":" .. opts.id or "")
@@ -6292,7 +6381,7 @@ local function focusFrame(opts, this, heightKey)
     search = "source",
     filter = { inline = true },
     placeholder = "Find in Focus…",
-    refreshOn = { list.refresh },
+    refreshOn = panel and { list.refresh } or { list.refresh, "throughline:page-gone" }, -- no nil in it: SilverBullet fails on one
     presentation = {
       mode = "tree",
       expandAll = true,
@@ -6316,7 +6405,7 @@ local function focusFrame(opts, this, heightKey)
         when = function(o) return not o.isFolder end,
         run = function(o)
           local row = rowOf(o)
-          if row then tl.pickRowState(o, row, row, true) end
+          if row then pickState(o, row, row, true) end
         end,
       },
       {
@@ -6348,7 +6437,7 @@ local function focusFrame(opts, this, heightKey)
     e.stopPropagation()
     local row = icon.parentElement
     local o = list.rows[row.getAttribute("data-path")]
-    if o then tl.pickRowState(o, row, icon) end
+    if o then pickState(o, row, icon) end
   end, true)
   -- In a panel SilverBullet gives the keys the tree leaves to the editor: Tab would indent
   -- a line of the page. tl.passKey has seen to the shortcuts.
@@ -6493,7 +6582,12 @@ function tl.loadPanel(changedPage)
     list.timer = nil
     if not list.root.isConnected then return end
     if not tl.focusLast or not tl.focusFresh(tl.focusLast) then tl.focusLast = focusData() end
-    if list.data ~= tl.focusLast then event.dispatch(list.refresh) end
+    if list.data == tl.focusLast then return end
+    local had = js.window.document.activeElement
+    had = had and list.root.contains(had) and had
+    event.dispatch(list.refresh)
+    -- the row with the focus may go
+    if had then js.window.setTimeout(function() tl.holdFocus(list.root, had.closest(".tl-task"), true) end, 200) end
   end, typing and 1500 or changedPage and 100 or 0)
 end
 
@@ -7068,7 +7162,11 @@ event.listen {
   name = "page:indexed",
   run = function(e)
     local page = tostring(e.data or "")
-    if tl.focusChanged then tl.focusChanged[page] = true end
+    if tl.gonePages[page] then
+      tl.gonePages[page], tl.focusChanged = nil, nil -- it is there again
+    elseif tl.focusChanged then
+      tl.focusChanged[page] = true
+    end
     tl.loadPanel(page)
     tl.projectSet, tl.projectTurn = nil, tl.projectTurn + 1
     if startsWith(page, tl.taskFolder()) then
@@ -7086,10 +7184,14 @@ event.listen {
 }
 event.listen {
   name = "file:deleted",
-  run = function()
+  run = function(e)
+    -- the index has its tasks for a moment more, and does not say when they are gone
+    local page = string.match(tostring(e.data or ""), "^(.*)%.md$")
+    if page then tl.gonePages[page] = true end
     tl.stateMap, tl.projectSet, tl.projectTurn = nil, nil, tl.projectTurn + 1
     tl.focusChanged = nil
     tl.loadPanel()
+    event.dispatch("throughline:page-gone") -- the Focus lists on pages
   end,
 }
 
@@ -7710,8 +7812,12 @@ function tl.finishDelete(target, run)
     return
   end
   local ok, err = pcall(space.deletePage, target)
-  tl.showDeleting(ok)
-  if not ok then
+  if ok then
+    tl.gonePages[target] = true
+    -- the lists on screen are a moment behind, and would show it once more
+    js.window.setTimeout(function() tl.showDeleting(true) end, 2000)
+  else
+    tl.showDeleting()
     editor.flashNotification("Could not delete " .. target .. ": " .. tostring(err) ..
       ". The page is still there; its projections are gone.", "error")
   end
